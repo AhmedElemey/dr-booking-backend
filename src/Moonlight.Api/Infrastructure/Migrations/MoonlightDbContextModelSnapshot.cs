@@ -1585,6 +1585,95 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.ToothEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AppointmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appointment_id");
+
+                    b.Property<Guid>("AuthorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_user_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<string>("Condition")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("condition");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<Guid?>("FamilyMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("family_member_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("PatientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_user_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Surfaces")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)")
+                        .HasColumnName("surfaces");
+
+                    b.Property<int>("Tooth")
+                        .HasColumnType("integer")
+                        .HasColumnName("tooth");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tooth_entries");
+
+                    b.HasIndex("AppointmentId")
+                        .HasDatabaseName("ix_tooth_entries_appointment_id");
+
+                    b.HasIndex("AuthorUserId")
+                        .HasDatabaseName("ix_tooth_entries_author_user_id");
+
+                    b.HasIndex("DoctorId")
+                        .HasDatabaseName("ix_tooth_entries_doctor_id");
+
+                    b.HasIndex("FamilyMemberId")
+                        .HasDatabaseName("ix_tooth_entries_family_member_id");
+
+                    b.HasIndex("PatientUserId", "ClinicId", "Tooth")
+                        .HasDatabaseName("ix_tooth_entries_patient_user_id_clinic_id_tooth");
+
+                    b.ToTable("tooth_entries", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_tooth_entries_tooth", "tooth BETWEEN 11 AND 85");
+                        });
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2143,6 +2232,41 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_slots_doctors_doctor_id");
 
                     b.Navigation("Doctor");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.ToothEntry", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Appointment", null)
+                        .WithMany()
+                        .HasForeignKey("AppointmentId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_tooth_entries_appointments_appointment_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tooth_entries_users_author_user_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Doctor", null)
+                        .WithMany()
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_tooth_entries_doctors_doctor_id");
+
+                    b.HasOne("Moonlight.Api.Domain.FamilyMember", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyMemberId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_tooth_entries_family_members_family_member_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_tooth_entries_users_patient_user_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.WaitingListEntry", b =>
