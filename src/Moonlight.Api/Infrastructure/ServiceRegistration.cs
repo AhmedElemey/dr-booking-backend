@@ -197,6 +197,7 @@ public static class ServiceRegistration
         services.AddScoped<PaymentService>();
         services.AddScoped<InsuranceService>();
         services.AddScoped<RecordsService>();
+        services.AddScoped<ChartService>();
         services.AddScoped<ReviewService>();
         services.AddScoped<CouponService>();
         services.AddScoped<RecallService>();
