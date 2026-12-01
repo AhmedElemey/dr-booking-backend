@@ -54,6 +54,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
 
     public DbSet<PatientRecordEntry> PatientRecordEntries => Set<PatientRecordEntry>();
 
+    public DbSet<ToothEntry> ToothEntries => Set<ToothEntry>();
+
     public DbSet<Review> Reviews => Set<Review>();
 
     public DbSet<Coupon> Coupons => Set<Coupon>();
@@ -323,6 +325,21 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
             e.HasOne<FamilyMember>().WithMany().HasForeignKey(r => r.FamilyMemberId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Appointment>().WithMany().HasForeignKey(r => r.AppointmentId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Doctor>().WithMany().HasForeignKey(r => r.DoctorId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<ToothEntry>(e =>
+        {
+            e.Property(t => t.Condition).HasConversion<string>().HasMaxLength(20);
+            e.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(t => t.Surfaces).HasMaxLength(6);
+            e.Property(t => t.Note).HasMaxLength(1000);
+            e.HasIndex(t => new { t.PatientUserId, t.ClinicId, t.Tooth });
+            e.HasOne<User>().WithMany().HasForeignKey(t => t.PatientUserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(t => t.AuthorUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<FamilyMember>().WithMany().HasForeignKey(t => t.FamilyMemberId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Appointment>().WithMany().HasForeignKey(t => t.AppointmentId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Doctor>().WithMany().HasForeignKey(t => t.DoctorId).OnDelete(DeleteBehavior.SetNull);
+            e.ToTable(t => t.HasCheckConstraint("ck_tooth_entries_tooth", "tooth BETWEEN 11 AND 85"));
         });
 
         modelBuilder.Entity<Review>(e =>
