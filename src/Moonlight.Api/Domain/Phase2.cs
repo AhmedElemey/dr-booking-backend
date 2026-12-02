@@ -276,6 +276,9 @@ public enum RecordKind
     Diagnosis,
     Prescription,
     Attachment,
+
+    // A signed consent form. Once its signed image is attached the entry is locked: it can not be edited, deleted or replaced.
+    Consent,
 }
 
 public class PatientRecordEntry
@@ -307,6 +310,9 @@ public class PatientRecordEntry
     public string? AttachmentContentType { get; set; }
 
     public bool VisibleToPatient { get; set; }
+
+    // A consent for a child family member is signed by the guardian (the account owner). Set by the server.
+    public bool SignedByGuardian { get; set; }
 
     public DateTime CreatedAt { get; set; }
 
