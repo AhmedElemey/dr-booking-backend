@@ -1,0 +1,237 @@
+using System.Net.Mime;
+
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+using Moonlight.Api.Common;
+using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Infrastructure;
+
+namespace Moonlight.Api.Features.Records;
+
+public sealed record ToothEntryDto(
+    Guid Id,
+    Guid PatientUserId,
+    Guid? FamilyMemberId,
+    Guid? AppointmentId,
+    Guid? DoctorId,
+    Guid AuthorUserId,
+    string? AuthorName,
+    int Tooth,
+    string? Surfaces,
+    ToothCondition Condition,
+    ToothEntryStatus Status,
+    string? Note,
+    DateTime CreatedAt,
+    DateTime UpdatedAt);
+
+public sealed record ToothEntryInputDto(
+    Guid? FamilyMemberId,
+    Guid? AppointmentId,
+    int? Tooth,
+    string? Surfaces,
+    ToothCondition? Condition,
+    ToothEntryStatus? Status,
+    string? Note);
+
+public sealed record ChartDto(IReadOnlyList<ToothEntryDto> Entries);
+
+/// <summary>The dental chart of a patient: findings and treatments per tooth (FDI numbering), newest first.</summary>
+public sealed class ChartService(MoonlightDbContext db, CurrentUser current, DashboardScope scope, TimeProvider clock)
+{
+    private const string SurfaceLetters = "MODBLI";
+
+    private DateTime Now => clock.GetUtcNow().UtcDateTime;
+
+    // FDI: permanent teeth 11-18, 21-28, 31-38, 41-48; primary teeth 51-55, 61-65, 71-75, 81-85.
+    public static bool IsValidTooth(int tooth)
+    {
+        var quadrant = tooth / 10;
+        var position = tooth % 10;
+        return quadrant switch
+        {
+            >= 1 and <= 4 => position is >= 1 and <= 8,
+            >= 5 and <= 8 => position is >= 1 and <= 5,
+            _ => false,
+        };
+    }
+
+    public async Task<ChartDto> GetAsync(Guid userId, Guid? familyMemberId, CancellationToken ct)
+    {
+        await RequirePatientAsync(userId, familyMemberId, ct);
+        var clinicId = scope.ClinicId;
+        var entries = await db.ToothEntries.AsNoTracking()
+            .Where(t => t.ClinicId == clinicId && t.PatientUserId == userId && t.FamilyMemberId == familyMemberId)
+            .OrderByDescending(t => t.CreatedAt).ThenBy(t => t.Id).ToListAsync(ct);
+        return new ChartDto(await ToDtosAsync(entries, ct));
+    }
+
+    public async Task<ToothEntryDto> CreateAsync(Guid userId, ToothEntryInputDto request, CancellationToken ct)
+    {
+        var surfaces = Validate(request);
+        await RequirePatientAsync(userId, request.FamilyMemberId, ct);
+
+        Guid? doctorId = scope.IsDoctor ? current.DoctorId : null;
+        if (request.AppointmentId is { } appointmentId)
+        {
+            var appointment = await scope.Appointments().AsNoTracking()
+                .Where(a => a.Id == appointmentId && a.PatientUserId == userId)
+                .Select(a => new { a.Slot!.DoctorId }).FirstOrDefaultAsync(ct)
+                ?? throw ApiException.Validation("appointmentId", "The appointment does not belong to this patient.");
+            doctorId ??= appointment.DoctorId;
+        }
+
+        var now = Now;
+        var entry = new ToothEntry
+        {
+            PatientUserId = userId,
+            FamilyMemberId = request.FamilyMemberId,
+            AppointmentId = request.AppointmentId,
+            DoctorId = doctorId,
+            ClinicId = scope.ClinicId,
+            AuthorUserId = current.Id,
+            Tooth = request.Tooth!.Value,
+            Surfaces = surfaces,
+            Condition = request.Condition!.Value,
+            Status = request.Status ?? ToothEntryStatus.Planned,
+            Note = Clean(request.Note),
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.ToothEntries.Add(entry);
+        await db.SaveChangesAsync(ct);
+        return (await ToDtosAsync([entry], ct))[0];
+    }
+
+    public async Task<ToothEntryDto> UpdateAsync(Guid id, ToothEntryInputDto request, CancellationToken ct)
+    {
+        var surfaces = Validate(request);
+        var entry = await LoadEditableAsync(id, ct);
+        entry.Tooth = request.Tooth!.Value;
+        entry.Surfaces = surfaces;
+        entry.Condition = request.Condition!.Value;
+        entry.Status = request.Status ?? entry.Status;
+        entry.Note = Clean(request.Note);
+        entry.UpdatedAt = Now;
+        await db.SaveChangesAsync(ct);
+        return (await ToDtosAsync([entry], ct))[0];
+    }
+
+    public async Task DeleteAsync(Guid id, CancellationToken ct)
+    {
+        var entry = await LoadEditableAsync(id, ct);
+        db.ToothEntries.Remove(entry);
+        await db.SaveChangesAsync(ct);
+    }
+
+    // The author or clinic staff may change an entry; other doctors may read it only.
+    private async Task<ToothEntry> LoadEditableAsync(Guid id, CancellationToken ct)
+    {
+        var clinicId = scope.ClinicId;
+        var entry = await db.ToothEntries.FirstOrDefaultAsync(t => t.Id == id && t.ClinicId == clinicId, ct) ?? throw ApiException.NotFound();
+        if (!await scope.Appointments().AnyAsync(a => a.PatientUserId == entry.PatientUserId, ct))
+        {
+            throw ApiException.NotFound();
+        }
+
+        if (scope.IsDoctor && entry.AuthorUserId != current.Id)
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+
+        return entry;
+    }
+
+    private async Task RequirePatientAsync(Guid userId, Guid? familyMemberId, CancellationToken ct)
+    {
+        if (!await scope.Appointments().AnyAsync(a => a.PatientUserId == userId, ct))
+        {
+            throw ApiException.NotFound();
+        }
+
+        if (familyMemberId is { } member && !await db.FamilyMembers.AnyAsync(f => f.Id == member && f.OwnerUserId == userId, ct))
+        {
+            throw ApiException.Validation("familyMemberId", "The family member does not belong to this patient.");
+        }
+    }
+
+    // Returns the surfaces normalised to the canonical order (e.g. "DOM" becomes "MOD"), or null for the whole tooth.
+    private static string? Validate(ToothEntryInputDto request)
+    {
+        var errors = new ValidationErrors()
+            .Require(request.Tooth is { } t && IsValidTooth(t), "tooth", "tooth must be an FDI number: 11-18, 21-28, 31-38, 41-48 or 51-55, 61-65, 71-75, 81-85.")
+            .Require(request.Condition is not null, "condition", "condition is required.")
+            .RequireText(request.Note, "note", 1000, required: false);
+        string? surfaces = null;
+        if (!string.IsNullOrWhiteSpace(request.Surfaces))
+        {
+            var letters = request.Surfaces.Trim().ToUpperInvariant();
+            var valid = letters.All(c => SurfaceLetters.Contains(c)) && letters.Distinct().Count() == letters.Length;
+            errors.Require(valid, "surfaces", "surfaces may only contain M, O, D, B, L and I, each once.");
+            if (valid)
+            {
+                surfaces = new string(SurfaceLetters.Where(letters.Contains).ToArray());
+            }
+        }
+
+        errors.ThrowIfAny();
+        return surfaces;
+    }
+
+    private async Task<List<ToothEntryDto>> ToDtosAsync(IReadOnlyCollection<ToothEntry> entries, CancellationToken ct)
+    {
+        var authorIds = entries.Select(e => e.AuthorUserId).Distinct().ToList();
+        var authors = await db.Users.AsNoTracking().Where(u => authorIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
+        return entries.Select(e => new ToothEntryDto(
+            e.Id, e.PatientUserId, e.FamilyMemberId, e.AppointmentId, e.DoctorId, e.AuthorUserId, authors.GetValueOrDefault(e.AuthorUserId),
+            e.Tooth, e.Surfaces, e.Condition, e.Status, e.Note, e.CreatedAt, e.UpdatedAt)).ToList();
+    }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+}
+
+[ApiController]
+[Authorize(Roles = Roles.Dashboard)]
+[RequireFeature(FeatureKeys.PatientRecords)]
+[Produces(MediaTypeNames.Application.Json)]
+[ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
+[ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+public class DashboardChartController(ChartService chart) : ControllerBase
+{
+    /// <summary>The patient's dental chart (or the family member's, with <c>familyMemberId</c>): every tooth entry, newest first.</summary>
+    [HttpGet("api/v1/dashboard/patients/{userId:guid}/chart")]
+    [ProducesResponseType(typeof(ChartDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public Task<ChartDto> Get(Guid userId, Guid? familyMemberId, CancellationToken ct) => chart.GetAsync(userId, familyMemberId, ct);
+
+    /// <summary>Add a finding or treatment to a tooth (FDI number, optional surfaces M/O/D/B/L/I).</summary>
+    [HttpPost("api/v1/dashboard/patients/{userId:guid}/chart")]
+    [ProducesResponseType(typeof(ToothEntryDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Create(Guid userId, ToothEntryInputDto request, CancellationToken ct)
+    {
+        var created = await chart.CreateAsync(userId, request, ct);
+        return Created($"/api/v1/dashboard/chart/{created.Id}", created);
+    }
+
+    /// <summary>Edit a tooth entry (its author, or staff).</summary>
+    [HttpPut("api/v1/dashboard/chart/{id:guid}")]
+    [ProducesResponseType(typeof(ToothEntryDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public Task<ToothEntryDto> Update(Guid id, ToothEntryInputDto request, CancellationToken ct) => chart.UpdateAsync(id, request, ct);
+
+    /// <summary>Delete a tooth entry (its author, or staff).</summary>
+    [HttpDelete("api/v1/dashboard/chart/{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
+    {
+        await chart.DeleteAsync(id, ct);
+        return NoContent();
+    }
+}

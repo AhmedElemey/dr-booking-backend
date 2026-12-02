@@ -70,6 +70,10 @@ public class FeatureOffTests(PostgresFixture db) : Phase2TestBase(db)
         yield return E(FeatureKeys.PatientRecords, "PUT", $"/api/v1/dashboard/records/{Id}", Who.Staff);
         yield return E(FeatureKeys.PatientRecords, "DELETE", $"/api/v1/dashboard/records/{Id}", Who.Staff);
         yield return E(FeatureKeys.PatientRecords, "GET", "/api/v1/me/records", Who.Patient);
+        yield return E(FeatureKeys.PatientRecords, "GET", $"/api/v1/dashboard/patients/{Id}/chart", Who.Staff);
+        yield return E(FeatureKeys.PatientRecords, "POST", $"/api/v1/dashboard/patients/{Id}/chart", Who.Staff);
+        yield return E(FeatureKeys.PatientRecords, "PUT", $"/api/v1/dashboard/chart/{Id}", Who.Staff);
+        yield return E(FeatureKeys.PatientRecords, "DELETE", $"/api/v1/dashboard/chart/{Id}", Who.Staff);
 
         // reviews
         yield return E(FeatureKeys.Reviews, "POST", $"/api/v1/appointments/{Id}/review", Who.Patient);

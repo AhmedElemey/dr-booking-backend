@@ -479,3 +479,60 @@ public enum AppointmentMode
     InPerson,
     Video,
 }
+
+public enum ToothCondition
+{
+    Caries,
+    Filling,
+    Crown,
+    RootCanal,
+    Implant,
+    Bridge,
+    Veneer,
+    Sealant,
+    Fracture,
+    Missing,
+    Extracted,
+    Other,
+}
+
+public enum ToothEntryStatus
+{
+    Planned,
+    InProgress,
+    Done,
+}
+
+// One finding or treatment on a tooth. The chart of a patient is the list of these entries; the newest entries per tooth
+// are the current state and the older ones are that tooth's history. Teeth use FDI numbering (11-48 adult, 51-85 child).
+public class ToothEntry
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid PatientUserId { get; set; }
+
+    public Guid? FamilyMemberId { get; set; }
+
+    public Guid? AppointmentId { get; set; }
+
+    public Guid? DoctorId { get; set; }
+
+    public Guid ClinicId { get; set; }
+
+    public Guid AuthorUserId { get; set; }
+
+    public int Tooth { get; set; }
+
+    // Any of M (mesial), O (occlusal), D (distal), B (buccal), L (lingual), I (incisal); null for the whole tooth.
+    public string? Surfaces { get; set; }
+
+    public ToothCondition Condition { get; set; }
+
+    public ToothEntryStatus Status { get; set; }
+
+    public string? Note { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    public DateTime UpdatedAt { get; set; }
+}

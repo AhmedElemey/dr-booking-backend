@@ -138,6 +138,17 @@ author or staff can edit/delete an entry.
   `PUT /api/v1/dashboard/records/{id}/attachment` (multipart, pdf/jpg/png ≤ 10 MB, uses the existing storage abstraction)
 - Patient: `GET /api/v1/me/records?familyMemberId=` → entries with `visibleToPatient=true` + own medical info.
 
+### 8b. Dental chart (same `patientRecords` switch)
+Entity `ToothEntry { id, patientUserId, familyMemberId?, appointmentId?, doctorId?, authorUserId, tooth (FDI), surfaces?,
+condition, status: Planned|InProgress|Done, note?, createdAt, updatedAt }`. Teeth use FDI numbering: adult 11-18, 21-28,
+31-38, 41-48; child 51-55, 61-65, 71-75, 81-85. `surfaces` is any of `M O D B L I` (stored in that order, null = whole tooth).
+`condition`: Caries, Filling, Crown, RootCanal, Implant, Bridge, Veneer, Sealant, Fracture, Missing, Extracted, Other.
+The chart is the list of entries; the newest entry per tooth is its current state, older ones are its history.
+Same access rules as record entries (clinic scope; only the author or staff can edit or delete).
+- `GET /api/v1/dashboard/patients/{userId}/chart?familyMemberId=` → `{entries[]}` newest first
+- `POST /api/v1/dashboard/patients/{userId}/chart` `{tooth, surfaces?, condition, status?, note?, familyMemberId?, appointmentId?}`
+- `PUT/DELETE /api/v1/dashboard/chart/{id}`
+
 ## 9. Reviews — `reviews`
 Entity `Review { id, appointmentId (unique), doctorId, patientUserId, rating 1..5, comment? (≤1000), status: Published|Hidden,
 reply?, repliedAt?, createdAt }`.
