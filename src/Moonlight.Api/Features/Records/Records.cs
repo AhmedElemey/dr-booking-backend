@@ -36,6 +36,7 @@ public sealed record RecordDto(
     string? Body,
     string? AttachmentUrl,
     bool VisibleToPatient,
+    bool SignedByGuardian,
     DateTime CreatedAt,
     DateTime UpdatedAt);
 
@@ -185,9 +186,13 @@ public sealed partial class RecordsService(
     {
         ValidateRecord(request);
         await RequirePatientAsync(userId, ct);
+        var signedByGuardian = false;
         if (request.FamilyMemberId is { } member)
         {
             await RequireMemberAsync(userId, member, ct);
+            // A consent for a child is signed by the guardian, whoever the form says. The server decides, not the client.
+            signedByGuardian = request.Kind == RecordKind.Consent
+                && await db.FamilyMembers.AnyAsync(f => f.Id == member && f.Relation == FamilyRelation.Child, ct);
         }
 
         Guid? doctorId = scope.IsDoctor ? current.DoctorId : null;
@@ -213,6 +218,7 @@ public sealed partial class RecordsService(
             Title = request.Title!.Trim(),
             Body = Clean(request.Body),
             VisibleToPatient = request.VisibleToPatient ?? false,
+            SignedByGuardian = signedByGuardian,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -225,6 +231,7 @@ public sealed partial class RecordsService(
     {
         ValidateRecord(request);
         var entry = await LoadEditableAsync(id, ct);
+        EnsureNotLocked(entry);
         entry.Kind = request.Kind!.Value;
         entry.Title = request.Title!.Trim();
         entry.Body = Clean(request.Body);
@@ -237,6 +244,7 @@ public sealed partial class RecordsService(
     public async Task DeleteRecordAsync(Guid id, CancellationToken ct)
     {
         var entry = await LoadEditableAsync(id, ct);
+        EnsureNotLocked(entry);
         var file = entry.AttachmentFile;
         db.PatientRecordEntries.Remove(entry);
         await db.SaveChangesAsync(ct);
@@ -249,6 +257,7 @@ public sealed partial class RecordsService(
     public async Task<string> UploadAttachmentAsync(Guid id, IFormFile? file, CancellationToken ct)
     {
         var entry = await LoadEditableAsync(id, ct);
+        EnsureNotLocked(entry);
         if (file is null || file.Length == 0)
         {
             throw ApiException.Validation("file", "A pdf, jpg or png file is required.");
@@ -381,6 +390,15 @@ public sealed partial class RecordsService(
         return entry;
     }
 
+    // A consent is locked once its signed image is attached: no edit, no delete, no replacing the file.
+    private static void EnsureNotLocked(PatientRecordEntry entry)
+    {
+        if (entry.Kind == RecordKind.Consent && entry.AttachmentFile is not null)
+        {
+            throw new ApiException(ErrorCodes.RecordLocked);
+        }
+    }
+
     private async Task<User> RequirePatientAsync(Guid userId, CancellationToken ct)
     {
         var visible = await scope.Appointments().AnyAsync(a => a.PatientUserId == userId, ct);
@@ -403,12 +421,12 @@ public sealed partial class RecordsService(
         var authors = await db.Users.AsNoTracking().Where(u => authorIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
         return entries.Select(e => new RecordDto(
             e.Id, e.PatientUserId, e.FamilyMemberId, e.AppointmentId, e.DoctorId, e.AuthorUserId, authors.GetValueOrDefault(e.AuthorUserId),
-            e.Kind, e.Title, e.Body, e.AttachmentFile is null ? null : DashboardUrl(e.Id), e.VisibleToPatient, e.CreatedAt, e.UpdatedAt)).ToList();
+            e.Kind, e.Title, e.Body, e.AttachmentFile is null ? null : DashboardUrl(e.Id), e.VisibleToPatient, e.SignedByGuardian, e.CreatedAt, e.UpdatedAt)).ToList();
     }
 
     private static void ValidateRecord(RecordInputDto request) =>
         new ValidationErrors()
-            .Require(request.Kind is not null, "kind", "kind must be Note, Diagnosis, Prescription or Attachment.")
+            .Require(request.Kind is not null, "kind", "kind must be Note, Diagnosis, Prescription, Attachment or Consent.")
             .RequireText(request.Title, "title", 200)
             .RequireText(request.Body, "body", 8000, required: false)
             .ThrowIfAny();
