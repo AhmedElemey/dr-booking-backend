@@ -319,6 +319,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
             e.Property(r => r.Body).HasMaxLength(8000);
             e.Property(r => r.AttachmentFile).HasMaxLength(200);
             e.Property(r => r.AttachmentContentType).HasMaxLength(100);
+            e.Property(r => r.SignedByGuardian).HasDefaultValue(false);
             e.HasIndex(r => new { r.PatientUserId, r.ClinicId });
             e.HasOne<User>().WithMany().HasForeignKey(r => r.PatientUserId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<User>().WithMany().HasForeignKey(r => r.AuthorUserId).OnDelete(DeleteBehavior.Restrict);
