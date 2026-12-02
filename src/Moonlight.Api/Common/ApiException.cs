@@ -55,6 +55,7 @@ public static class ErrorCodes
     public const string VideoNotOpen = "VIDEO_NOT_OPEN";
     public const string AlreadyWaiting = "ALREADY_WAITING";
     public const string ProviderError = "PROVIDER_ERROR";
+    public const string RecordLocked = "RECORD_LOCKED";
 
     private sealed record Entry(int Status, string TitleEn, string TitleAr, string DetailEn, string DetailAr);
 
@@ -83,6 +84,7 @@ public static class ErrorCodes
         [PaymentNotAllowed] = new(409, "Payment not allowed", "الدفع غير متاح", "This appointment cannot be paid online (it must be confirmed, upcoming, unpaid and have an amount due).", "لا يمكن دفع هذا الحجز إلكترونيا (يجب أن يكون مؤكدا وقادما وغير مدفوع وله مبلغ مستحق)."),
         [VideoNotOpen] = new(409, "Video room not open", "غرفة الفيديو غير متاحة", "The video room opens 15 minutes before the visit and closes 30 minutes after it ends.", "تفتح غرفة الفيديو قبل الموعد بـ 15 دقيقة وتغلق بعد انتهائه بـ 30 دقيقة."),
         [AlreadyWaiting] = new(409, "Already on the waiting list", "أنت في قائمة الانتظار بالفعل", "You are already waiting for this doctor on that day.", "أنت في قائمة الانتظار لهذا الطبيب في هذا اليوم بالفعل."),
+        [RecordLocked] = new(409, "Record is locked", "السجل مقفول", "A signed consent can not be edited, replaced or deleted.", "لا يمكن تعديل الإقرار الموقّع أو استبداله أو حذفه."),
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
         [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),
     };
