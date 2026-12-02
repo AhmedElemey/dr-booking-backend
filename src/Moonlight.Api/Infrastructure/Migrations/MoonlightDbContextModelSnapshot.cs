@@ -1063,6 +1063,12 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("patient_user_id");
 
+                    b.Property<bool>("SignedByGuardian")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("signed_by_guardian");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)
