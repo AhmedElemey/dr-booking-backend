@@ -368,6 +368,31 @@ public class RecordAttachmentTests(PostgresFixture db) : Phase2TestBase(db, new 
         Assert.Equal(204, (await Staff.DeleteAsync($"/api/v1/dashboard/records/{entry}")).StatusCode);
         Assert.Equal(0, FileCount());
     }
+
+    [Fact]
+    public async Task A_storage_failure_after_the_delete_is_saved_does_not_fail_the_request()
+    {
+        if (!OperatingSystem.IsLinux() || Environment.UserName == "root")
+        {
+            return; // The failure is simulated with a read-only folder, which root ignores.
+        }
+
+        var (_, _, entry) = await EntryAsync(visible: true);
+        await UploadAsync(entry);
+        var mode = File.GetUnixFileMode(RecordsDir);
+        File.SetUnixFileMode(RecordsDir, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            Assert.Equal(204, (await Staff.DeleteAsync($"/api/v1/dashboard/records/{entry}")).StatusCode);
+            Assert.Equal(1, FileCount()); // orphaned, not deleted
+        }
+        finally
+        {
+            File.SetUnixFileMode(RecordsDir, mode);
+        }
+
+        Assert.Equal(404, (await Staff.GetAsync($"/api/v1/dashboard/records/{entry}/attachment")).StatusCode);
+    }
 }
 
 public class FamilySoftDeleteTests(PostgresFixture db) : Phase2TestBase(db)
