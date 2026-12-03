@@ -43,6 +43,9 @@ builder.AddMoonlight();
 
 var app = builder.Build();
 
+// Resolve the patient-file storage now so incomplete S3 settings stop the host at startup instead of failing the first upload.
+_ = app.Services.GetRequiredService<IRecordFileStorage>();
+
 app.WarnIfForwardingUntrusted();
 
 app.UseForwardedHeaders();
