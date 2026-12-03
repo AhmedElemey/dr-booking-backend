@@ -121,7 +121,7 @@ public sealed partial class RecordsService(
         }
 
         // Opening the file is one row per open, not one per entry in it.
-        LogAccess(MedicalRecordResource.PatientRecord, userId, MedicalRecordAction.Viewed);
+        LogAccess(MedicalRecordResource.PatientRecord, userId, MedicalRecordAction.Viewed, familyMemberId: familyMemberId);
         await db.SaveChangesAsync(ct);
 
         var members = await db.FamilyMembers.AsNoTracking().Where(f => f.OwnerUserId == userId).OrderBy(f => f.CreatedAt).ToListAsync(ct);
@@ -183,7 +183,7 @@ public sealed partial class RecordsService(
             throw new ApiException(ErrorCodes.InvalidTransition, "The medical info was changed by someone else. Reload and try again.");
         }
 
-        LogAccess(MedicalRecordResource.MedicalInfo, userId, MedicalRecordAction.Updated);
+        LogAccess(MedicalRecordResource.MedicalInfo, userId, MedicalRecordAction.Updated, familyMemberId: request.FamilyMemberId);
         await db.SaveChangesAsync(ct);
         return ToDto(info);
     }
@@ -362,11 +362,12 @@ public sealed partial class RecordsService(
     }
 
     // Append-only audit row: who touched what in this patient's record, in which clinic, when.
-    private void LogAccess(MedicalRecordResource resource, Guid resourceId, MedicalRecordAction action, PatientRecordEntry? entry = null) =>
+    private void LogAccess(MedicalRecordResource resource, Guid resourceId, MedicalRecordAction action, PatientRecordEntry? entry = null, Guid? familyMemberId = null, Guid? clinicId = null) =>
         db.MedicalRecordAccesses.Add(new MedicalRecordAccess
         {
-            ClinicId = entry?.ClinicId ?? scope.ClinicId,
+            ClinicId = entry?.ClinicId ?? clinicId ?? scope.ClinicId,
             PatientUserId = entry?.PatientUserId ?? current.Id,
+            FamilyMemberId = entry?.FamilyMemberId ?? familyMemberId,
             Resource = resource,
             ResourceId = resourceId,
             ActorUserId = current.Id,
@@ -415,14 +416,24 @@ public sealed partial class RecordsService(
             throw ApiException.NotFound();
         }
 
-        LogAccess(MedicalRecordResource.PatientRecord, userId, MedicalRecordAction.Viewed);
-
         var entries = await db.PatientRecordEntries.AsNoTracking()
             .Where(r => r.PatientUserId == userId && r.VisibleToPatient && (familyMemberId == null || r.FamilyMemberId == familyMemberId))
             .OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync(ct);
         var doctorIds = entries.Where(e => e.DoctorId != null).Select(e => e.DoctorId!.Value).Distinct().ToList();
         var doctors = await db.Doctors.AsNoTracking().Where(d => doctorIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, ct);
         var info = await db.PatientMedicalInfos.AsNoTracking().FirstOrDefaultAsync(m => m.PatientUserId == userId && m.FamilyMemberId == familyMemberId, ct);
+        // A patient can have entries in more than one clinic: one Viewed row per clinic (and family member) shown.
+        // Nothing shown, nothing logged.
+        foreach (var shown in entries.Select(e => (e.ClinicId, e.FamilyMemberId)).Distinct())
+        {
+            LogAccess(MedicalRecordResource.PatientRecord, userId, MedicalRecordAction.Viewed, familyMemberId: shown.FamilyMemberId, clinicId: shown.ClinicId);
+        }
+
+        if (entries.Count > 0)
+        {
+            await db.SaveChangesAsync(ct);
+        }
+
         return new MyRecordsDto(
             entries.Select(e => new PatientRecordDto(
                 e.Id,
