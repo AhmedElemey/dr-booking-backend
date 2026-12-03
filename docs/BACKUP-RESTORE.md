@@ -29,7 +29,7 @@ connection string.
 **2. Where it is stored, whether it is encrypted, and for how long.**
 Stored in a private bucket that you own, in an S3-compatible provider (Cloudflare R2 or Backblaze B2
 both have a free tier). Encrypted before upload with [age](https://age-encryption.org) using a public
-key that lives in the repo settings; a leaked bucket token alone cannot read a single row; the backup job can't either. Only the restore-test job in the main-only backups environment holds the private key. Dumps go under `daily/`, and the first
+key that lives in the backups environment; a leaked bucket token alone cannot read a single row; the backup job can't either. Only the restore-test job in the main-only backups environment holds the private key. Dumps go under `daily/`, and the first
 dump of each month is also copied to `monthly/`. Retention is 30 days for `daily/` and 365 days for
 `monthly/`, enforced by lifecycle rules on the bucket, not by the workflow.
 
