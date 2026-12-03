@@ -50,8 +50,8 @@ public class MedicalRecordAccessTests(PostgresFixture db) : Phase2TestBase(db, n
         Assert.Equal(200, (int)(await patient.Client.GetAsync("/api/v1/me/records")).StatusCode);
 
         var log = await LogAsync(userId);
-        Assert.Contains(("Entry", "Created"), log);
-        Assert.Contains(("Entry", "Updated"), log);
+        Assert.Contains(("Attachment", "Created"), log);
+        Assert.Contains(("Attachment", "Updated"), log);
         Assert.Contains(("Attachment", "Uploaded"), log);
         Assert.Contains(("Attachment", "Downloaded"), log);
         Assert.Contains(("MedicalInfo", "Updated"), log);
