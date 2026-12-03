@@ -180,3 +180,16 @@ public sealed class RecordFileStorageTests
         public void Dispose() => listener.Close();
     }
 }
+
+public sealed class RecordStorageStartupTests(PostgresFixture db) : IClassFixture<PostgresFixture>
+{
+    [Fact]
+    public void The_host_does_not_start_when_the_s3_settings_are_incomplete()
+    {
+        using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new() { ["Storage:RecordsBucket"] = "patient-files" });
+
+        var error = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        Assert.Contains("Storage:RecordsBucket", error.ToString());
+    }
+}
