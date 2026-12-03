@@ -838,6 +838,60 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("insurance_providers", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.MedicalRecordAccess", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("PatientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_user_id");
+
+                    b.Property<string>("Resource")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("resource");
+
+                    b.Property<Guid>("ResourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resource_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_medical_record_accesses");
+
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("ix_medical_record_accesses_actor_user_id");
+
+                    b.HasIndex("ResourceId")
+                        .HasDatabaseName("ix_medical_record_accesses_resource_id");
+
+                    b.HasIndex("ClinicId", "PatientUserId", "CreatedAt")
+                        .HasDatabaseName("ix_medical_record_accesses_clinic_id_patient_user_id_created_at");
+
+                    b.ToTable("medical_record_accesses", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.OtpCode", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2071,6 +2125,18 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_family_members_users_owner_user_id");
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.MedicalRecordAccess", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.User", "Actor")
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_medical_record_accesses_users_actor_user_id");
+
+                    b.Navigation("Actor");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.PatientMedicalInfo", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.FamilyMember", null)
@@ -2318,67 +2384,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
                     b.Navigation("Review");
                 });
-            modelBuilder.Entity("Moonlight.Api.Domain.MedicalFileAccess", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<string>("Action")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("action");
-
-                    b.Property<Guid>("ActorUserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("actor_user_id");
-
-                    b.Property<Guid>("ClinicId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("clinic_id");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Guid>("PatientUserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("patient_user_id");
-
-                    b.Property<Guid>("RecordEntryId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("record_entry_id");
-
-                    b.HasKey("Id")
-                        .HasName("pk_medical_file_accesses");
-
-                    b.HasIndex("ActorUserId")
-                        .HasDatabaseName("ix_medical_file_accesses_actor_user_id");
-
-                    b.HasIndex("PatientUserId")
-                        .HasDatabaseName("ix_medical_file_accesses_patient_user_id");
-
-                    b.HasIndex("RecordEntryId")
-                        .HasDatabaseName("ix_medical_file_accesses_record_entry_id");
-
-                    b.HasIndex("ClinicId", "CreatedAt")
-                        .HasDatabaseName("ix_medical_file_accesses_clinic_id_created_at");
-
-                    b.ToTable("medical_file_accesses", (string)null);
-                });
-
-            modelBuilder.Entity("Moonlight.Api.Domain.MedicalFileAccess", b =>
-                {
-                    b.HasOne("Moonlight.Api.Domain.User", "Actor")
-                        .WithMany()
-                        .HasForeignKey("ActorUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_medical_file_accesses_users_actor_user_id");
-                });
-
 #pragma warning restore 612, 618
         }
     }
