@@ -121,7 +121,7 @@ public sealed partial class RecordsService(
         }
 
         // Opening the file is one row per open, not one per entry in it.
-        LogAccess(MedicalRecordResource.PatientRecord, userId, MedicalRecordAction.Viewed, familyMemberId: familyMemberId);
+        LogAccess(MedicalRecordResource.PatientRecord, userId, MedicalRecordAction.Viewed, familyMemberId: familyMemberId, patientUserId: userId);
         await db.SaveChangesAsync(ct);
 
         var members = await db.FamilyMembers.AsNoTracking().Where(f => f.OwnerUserId == userId).OrderBy(f => f.CreatedAt).ToListAsync(ct);
@@ -183,7 +183,7 @@ public sealed partial class RecordsService(
             throw new ApiException(ErrorCodes.InvalidTransition, "The medical info was changed by someone else. Reload and try again.");
         }
 
-        LogAccess(MedicalRecordResource.MedicalInfo, userId, MedicalRecordAction.Updated, familyMemberId: request.FamilyMemberId);
+        LogAccess(MedicalRecordResource.MedicalInfo, userId, MedicalRecordAction.Updated, familyMemberId: request.FamilyMemberId, patientUserId: userId);
         await db.SaveChangesAsync(ct);
         return ToDto(info);
     }
@@ -362,11 +362,11 @@ public sealed partial class RecordsService(
     }
 
     // Append-only audit row: who touched what in this patient's record, in which clinic, when.
-    private void LogAccess(MedicalRecordResource resource, Guid resourceId, MedicalRecordAction action, PatientRecordEntry? entry = null, Guid? familyMemberId = null, Guid? clinicId = null) =>
+    private void LogAccess(MedicalRecordResource resource, Guid resourceId, MedicalRecordAction action, PatientRecordEntry? entry = null, Guid? familyMemberId = null, Guid? clinicId = null, Guid? patientUserId = null) =>
         db.MedicalRecordAccesses.Add(new MedicalRecordAccess
         {
             ClinicId = entry?.ClinicId ?? clinicId ?? scope.ClinicId,
-            PatientUserId = entry?.PatientUserId ?? current.Id,
+            PatientUserId = entry?.PatientUserId ?? patientUserId ?? current.Id,
             FamilyMemberId = entry?.FamilyMemberId ?? familyMemberId,
             Resource = resource,
             ResourceId = resourceId,
