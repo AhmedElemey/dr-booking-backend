@@ -1,0 +1,207 @@
+name: Database restore test
+
+# Proves the stored backup can be restored: downloads the newest encrypted dump from the private
+# bucket, decrypts it, restores it into a throwaway Postgres container and compares the result.
+# The throwaway database is dropped at the end of every run, pass or fail.
+#
+# Secrets live in the GitHub Environment "backups", which only the main branch may use.
+
+on:
+  schedule:
+    - cron: "0 3 1 * *" # 03:00 UTC on the first of each month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RESTORE_DB: restore_check
+  AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+  AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    environment: backups
+    timeout-minutes: 30
+    services:
+      postgres:
+        # Same major version as Neon (16), so the restore behaves like a real recovery.
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check the required secrets exist
+        env:
+          S1: ${{ secrets.DATABASE_URL }}
+          S2: ${{ secrets.BACKUP_AGE_IDENTITY }}
+          S3: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          S4: ${{ secrets.BACKUP_S3_BUCKET }}
+          S5: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          S6: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -z "$S1" ] && missing="$missing DATABASE_URL"
+          [ -z "$S2" ] && missing="$missing BACKUP_AGE_IDENTITY"
+          [ -z "$S3" ] && missing="$missing BACKUP_S3_ENDPOINT"
+          [ -z "$S4" ] && missing="$missing BACKUP_S3_BUCKET"
+          [ -z "$S5" ] && missing="$missing BACKUP_S3_ACCESS_KEY_ID"
+          [ -z "$S6" ] && missing="$missing BACKUP_S3_SECRET_ACCESS_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets in the backups environment:$missing. See docs/BACKUP-RESTORE.md."
+            exit 1
+          fi
+          case "$S2" in AGE-SECRET-KEY-*) ;; *) echo "::error::BACKUP_AGE_IDENTITY must be the private key, starting with AGE-SECRET-KEY-."; exit 1 ;; esac
+
+      - name: Install the Postgres client and age
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-16 age
+
+      - name: Create the throwaway database
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          psql --host localhost --port 5432 --username postgres --dbname postgres \
+            -v ON_ERROR_STOP=1 -c "create database $RESTORE_DB"
+
+      - name: Download, decrypt and restore the newest backup
+        env:
+          AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+          S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          # Never "set -x" in this step: it handles the private key.
+          set -euo pipefail
+
+          workdir="$RUNNER_TEMP/restore"
+          rm -rf "$workdir"
+          mkdir -p "$workdir"
+          chmod 700 "$workdir"
+
+          key="$workdir/age.key"
+          ( umask 077; printf '%s' "$AGE_IDENTITY" > "$key" )
+
+          latest="$(aws s3 ls "s3://$S3_BUCKET/daily/" --endpoint-url "$S3_ENDPOINT" \
+            | awk '{print $4}' | sort | tail -1)"
+          if [ -z "$latest" ]; then
+            echo "::error::No backup object found under daily/ in the bucket. Has the nightly backup ever run?"
+            exit 1
+          fi
+          echo "Newest backup object: daily/$latest"
+
+          aws s3 cp "s3://$S3_BUCKET/daily/$latest" "$workdir/$latest" \
+            --endpoint-url "$S3_ENDPOINT" --only-show-errors
+
+          age --decrypt --identity "$key" --output "$workdir/dump" "$workdir/$latest"
+          rm -f "$key" "$workdir/$latest"
+
+          PGPASSWORD=postgres PGSSLMODE=disable pg_restore \
+            --host localhost --port 5432 --username postgres --dbname "$RESTORE_DB" \
+            --no-owner --no-privileges --exit-on-error "$workdir/dump"
+
+          echo "Decrypted and restored daily/$latest."
+
+      - name: Compare the restored database with production
+        env:
+          DB_CONN: ${{ secrets.DATABASE_URL }}
+        run: |
+          # Never "set -x" in this step: it handles the connection string.
+          set -euo pipefail
+          # Parse the Npgsql connection string into the PG* variables libpq reads.
+          # The value is never echoed, never written to $GITHUB_ENV, and never passed as an argument.
+          # Accepted keys (any case, spaces around keys and values are trimmed):
+          #   Host or Server, Port, Database or Initial Catalog, Username or User Id or UID, Password or Pwd.
+          trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"; printf '%s' "$v"; }
+          IFS=';' read -ra parts <<< "$DB_CONN"
+          for part in "${parts[@]}"; do
+            [ -z "$(trim "$part")" ] && continue
+            case "$part" in *=*) ;; *) echo "::error::DATABASE_URL has a segment without an equals sign. Expected Host=...;Port=...;Database=...;Username=...;Password=..."; exit 1 ;; esac
+            key="$(trim "${part%%=*}")"
+            value="$(trim "${part#*=}")"
+            key="${key,,}"
+            case "$key" in
+              host | server) export PGHOST="$value" ;;
+              port) export PGPORT="$value" ;;
+              database | "initial catalog") export PGDATABASE="$value" ;;
+              username | "user id" | userid | uid | user) export PGUSER="$value" ;;
+              password | pwd) export PGPASSWORD="$value" ;;
+            esac
+          done
+          for name in PGHOST PGDATABASE PGUSER PGPASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::DATABASE_URL is missing its ${name#PG} part. Expected Host=...;Port=...;Database=...;Username=...;Password=..."
+              exit 1
+            fi
+          done
+          # Mask the secret parts in every later log line, in case a client error ever quotes them.
+          echo "::add-mask::$PGPASSWORD"
+          echo "::add-mask::$PGHOST"
+          # The backup must use the direct host and a read-only role, never the pooler or the owner.
+          case "$PGHOST" in
+            *-pooler*) echo "::error::DATABASE_URL points at the pooled host. Use the direct host (no -pooler), as docs/BACKUP-RESTORE.md says."; exit 1 ;;
+          esac
+          export PGSSLMODE=verify-full
+          export PGSSLROOTCERT=system
+
+          source_password="$PGPASSWORD"
+
+          src_psql() { PGPASSWORD="$source_password" psql --no-psqlrc -tAc "$1"; }
+          dst_psql() { PGPASSWORD=postgres PGSSLMODE=disable PGSSLROOTCERT= PGHOST=localhost PGPORT=5432 PGUSER=postgres PGDATABASE="$RESTORE_DB" psql --no-psqlrc -tAc "$1"; }
+
+          source_tables="$(src_psql "select tablename from pg_tables where schemaname = 'public' order by 1" | sed '/^$/d')"
+          restored_tables="$(dst_psql "select tablename from pg_tables where schemaname = 'public' order by 1" | sed '/^$/d')"
+          if [ "$source_tables" != "$restored_tables" ]; then
+            echo "::error::The restored database does not have the same tables as production."
+            diff <(echo "$source_tables") <(echo "$restored_tables") || true
+            exit 1
+          fi
+
+          failures=0
+          rows=0
+          while IFS= read -r table; do
+            [ -z "$table" ] && continue
+            src="$(src_psql "select count(*) from \"$table\"")"
+            dst="$(dst_psql "select count(*) from \"$table\"")"
+            rows=$((rows + dst))
+            # Counts drift while a backup ages; a table that came back empty cannot be right.
+            if [ "$src" -gt 0 ] && [ "$dst" -eq 0 ]; then
+              echo "::error::Table $table has $src rows in production but none after the restore."
+              failures=$((failures + 1))
+            fi
+            printf '%-40s production=%-8s restored=%s\n' "$table" "$src" "$dst"
+          done <<< "$source_tables"
+
+          [ "$failures" -gt 0 ] && exit 1
+          echo "Restore test passed: $(echo "$source_tables" | wc -l | tr -d ' ') tables, $rows rows restored."
+
+      - name: Drop the throwaway database and the decrypted dump
+        if: always()
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/restore"
+          psql --host localhost --port 5432 --username postgres --dbname postgres \
+            -v ON_ERROR_STOP=1 -c "drop database if exists $RESTORE_DB with (force)"
+          remaining="$(psql --host localhost --port 5432 --username postgres --dbname postgres \
+            --no-psqlrc -tAc "select count(*) from pg_database where datname = '$RESTORE_DB'")"
+          if [ "$remaining" != "0" ]; then
+            echo "::error::The throwaway database $RESTORE_DB still exists."
+            exit 1
+          fi
+          echo "Throwaway database $RESTORE_DB removed."

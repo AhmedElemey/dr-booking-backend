@@ -1,0 +1,169 @@
+name: Database backup
+
+# Nightly encrypted logical backup of the clinic database to private object storage.
+# Nothing is kept in GitHub: the dump is encrypted on the runner and the ciphertext goes
+# straight to a private bucket. See docs/BACKUP-RESTORE.md for the design and the runbook.
+#
+# Secrets live in the GitHub Environment "backups", which only the main branch may use.
+
+on:
+  schedule:
+    - cron: "0 2 * * *" # 02:00 UTC every day
+  workflow_dispatch:
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # Cloudflare R2 and some other S3-compatible stores reject the newer default AWS checksums.
+  AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+  AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    environment: backups
+    timeout-minutes: 30
+    steps:
+      - name: Check the required secrets exist
+        env:
+          S1: ${{ secrets.DATABASE_URL }}
+          S2: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+          S3: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          S4: ${{ secrets.BACKUP_S3_BUCKET }}
+          S5: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          S6: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -z "$S1" ] && missing="$missing DATABASE_URL"
+          [ -z "$S2" ] && missing="$missing BACKUP_AGE_RECIPIENT"
+          [ -z "$S3" ] && missing="$missing BACKUP_S3_ENDPOINT"
+          [ -z "$S4" ] && missing="$missing BACKUP_S3_BUCKET"
+          [ -z "$S5" ] && missing="$missing BACKUP_S3_ACCESS_KEY_ID"
+          [ -z "$S6" ] && missing="$missing BACKUP_S3_SECRET_ACCESS_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets in the backups environment:$missing. See docs/BACKUP-RESTORE.md."
+            exit 1
+          fi
+          case "$S2" in age1*) ;; *) echo "::error::BACKUP_AGE_RECIPIENT must be the public key, starting with age1."; exit 1 ;; esac
+
+      - name: Install the Postgres client and age
+        run: |
+          # Neon runs Postgres 16 (checked on the project's Overview page), so the client is 16 too.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-16 age
+
+      - name: Dump and encrypt
+        env:
+          DB_CONN: ${{ secrets.DATABASE_URL }}
+          AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+        run: |
+          # Never "set -x" in this step: it handles the connection string.
+          set -euo pipefail
+
+          # Print a client error with the connection string and password masked.
+          redact() {
+            sed -E 's/([Pp]assword)=[^;[:space:]]+/\1=***/g; s/[A-Za-z0-9._-]+:[^@[:space:]]+@/***:***@/g' "$1" | tail -20
+          }
+
+          workdir="$RUNNER_TEMP/backup"
+          rm -rf "$workdir"
+          mkdir -p "$workdir"
+          chmod 700 "$workdir"
+
+          # Parse the Npgsql connection string into the PG* variables libpq reads.
+          # The value is never echoed, never written to $GITHUB_ENV, and never passed as an argument.
+          # Accepted keys (any case, spaces around keys and values are trimmed):
+          #   Host or Server, Port, Database or Initial Catalog, Username or User Id or UID, Password or Pwd.
+          trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"; printf '%s' "$v"; }
+          IFS=';' read -ra parts <<< "$DB_CONN"
+          for part in "${parts[@]}"; do
+            [ -z "$(trim "$part")" ] && continue
+            case "$part" in *=*) ;; *) echo "::error::DATABASE_URL has a segment without an equals sign. Expected Host=...;Port=...;Database=...;Username=...;Password=..."; exit 1 ;; esac
+            key="$(trim "${part%%=*}")"
+            value="$(trim "${part#*=}")"
+            key="${key,,}"
+            case "$key" in
+              host | server) export PGHOST="$value" ;;
+              port) export PGPORT="$value" ;;
+              database | "initial catalog") export PGDATABASE="$value" ;;
+              username | "user id" | userid | uid | user) export PGUSER="$value" ;;
+              password | pwd) export PGPASSWORD="$value" ;;
+            esac
+          done
+          for name in PGHOST PGDATABASE PGUSER PGPASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::DATABASE_URL is missing its ${name#PG} part. Expected Host=...;Port=...;Database=...;Username=...;Password=..."
+              exit 1
+            fi
+          done
+          # Mask the secret parts in every later log line, in case a client error ever quotes them.
+          echo "::add-mask::$PGPASSWORD"
+          echo "::add-mask::$PGHOST"
+          # The backup must use the direct host and a read-only role, never the pooler or the owner.
+          case "$PGHOST" in
+            *-pooler*) echo "::error::DATABASE_URL points at the pooled host. Use the direct host (no -pooler), as docs/BACKUP-RESTORE.md says."; exit 1 ;;
+          esac
+          export PGSSLMODE=verify-full
+          export PGSSLROOTCERT=system
+
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          plain="$workdir/moonlight-$stamp.dump"
+          encrypted="$plain.age"
+
+          if ! pg_dump --format=custom --no-owner --no-privileges --file "$plain" 2> "$workdir/err.txt"; then
+            redact "$workdir/err.txt"
+            echo "::error::pg_dump failed; the redacted error is above."
+            exit 1
+          fi
+
+          bytes="$(wc -c < "$plain")"
+          tables="$(pg_restore --list "$plain" | grep -c 'TABLE DATA' || true)"
+          if [ "$bytes" -lt 10000 ] || [ "$tables" -lt 1 ]; then
+            echo "::error::Refusing to upload a dump of $bytes bytes holding $tables tables with data."
+            exit 1
+          fi
+
+          # Encrypt before the file leaves the runner. The bucket only ever holds ciphertext.
+          age --encrypt --recipient "$AGE_RECIPIENT" --output "$encrypted" "$plain"
+          rm -f "$plain"
+
+          {
+            echo "DUMP_FILE=$encrypted"
+            echo "DUMP_NAME=$stamp.dump.age"
+          } >> "$GITHUB_ENV"
+
+          echo "Dump: $bytes bytes, $tables tables with data."
+          echo "Encrypted: $(wc -c < "$encrypted") bytes, sha256 $(sha256sum "$encrypted" | cut -d' ' -f1)"
+
+      - name: Upload the encrypted dump
+        env:
+          S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          DUMP_FILE: ${{ env.DUMP_FILE }}
+          DUMP_NAME: ${{ env.DUMP_NAME }}
+        run: |
+          set -euo pipefail
+          aws s3 cp "$DUMP_FILE" "s3://$S3_BUCKET/daily/$DUMP_NAME" \
+            --endpoint-url "$S3_ENDPOINT" --only-show-errors
+          echo "Uploaded daily/$DUMP_NAME to the private bucket."
+
+          # The first dump of each month is also kept under monthly/, with its own, longer, lifecycle rule.
+          if [ "$(date -u +%d)" = "01" ]; then
+            aws s3 cp "s3://$S3_BUCKET/daily/$DUMP_NAME" "s3://$S3_BUCKET/monthly/$DUMP_NAME" \
+              --endpoint-url "$S3_ENDPOINT" --only-show-errors
+            echo "Copied it to monthly/$DUMP_NAME."
+          fi
+
+      - name: Delete the local ciphertext
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/backup"
