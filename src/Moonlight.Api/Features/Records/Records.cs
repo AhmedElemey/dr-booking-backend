@@ -74,6 +74,7 @@ public sealed partial class RecordsService(
     Language lang,
     IRecordFileStorage storage,
     IOptions<StorageOptions> storageOptions,
+    ILogger<RecordsService> log,
     TimeProvider clock)
 {
     public const int MaxAttachmentBytes = 10 * 1024 * 1024;
@@ -261,7 +262,7 @@ public sealed partial class RecordsService(
         await db.SaveChangesAsync(ct);
         if (file is not null)
         {
-            await storage.DeleteAsync(file, ct);
+            await TryDeleteFileAsync(file);
         }
     }
 
@@ -301,13 +302,13 @@ public sealed partial class RecordsService(
         }
         catch
         {
-            await storage.DeleteAsync(key, ct);
+            await TryDeleteFileAsync(key);
             throw;
         }
 
         if (previous is not null)
         {
-            await storage.DeleteAsync(previous, ct);
+            await TryDeleteFileAsync(previous);
         }
 
         return DashboardUrl(entry.Id);
@@ -383,6 +384,20 @@ public sealed partial class RecordsService(
         RecordKind.Attachment => MedicalRecordResource.Attachment,
         _ => MedicalRecordResource.Entry,
     };
+
+    // The database change is already saved when a file is removed, so a storage outage must not turn that into a 500.
+    // The file is left behind (orphaned) and only its key is logged, never the exception text or the endpoint.
+    private async Task TryDeleteFileAsync(string key)
+    {
+        try
+        {
+            await storage.DeleteAsync(key, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            log.LogWarning("Could not delete patient file {Key} from storage; it is orphaned.", key);
+        }
+    }
 
     private async Task<AttachmentFileResult> OpenAsync(PatientRecordEntry entry, CancellationToken ct)
     {
