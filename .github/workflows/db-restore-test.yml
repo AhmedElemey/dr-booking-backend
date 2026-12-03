@@ -1,8 +1,8 @@
 name: Database restore test
 
-# Proves the nightly backup can actually be restored: dumps the live database,
-# restores it into a throwaway Postgres service container and compares what
-# came back. Runs monthly and on demand.
+# Proves the stored backup can be restored: downloads the newest encrypted dump from the private
+# bucket, decrypts it, restores it into a throwaway Postgres container and compares the result.
+# The throwaway database is dropped at the end of every run, pass or fail.
 
 on:
   schedule:
@@ -12,6 +12,9 @@ on:
 permissions:
   contents: read
 
+env:
+  RESTORE_DB: restore_check
+
 jobs:
   restore:
     runs-on: ubuntu-latest
@@ -20,7 +23,7 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_DB: restore_target
+          POSTGRES_DB: postgres
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports:
@@ -31,28 +34,81 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - name: Check the database secret is configured
+      - name: Check the required secrets exist
         env:
-          CONN: ${{ secrets.DATABASE_URL }}
+          DB_CONN: ${{ secrets.DATABASE_URL }}
+          AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+          S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
         run: |
-          if [ -z "$CONN" ]; then
-            echo "::error::Repository secret DATABASE_URL is not set. Add the production Npgsql connection string under Settings > Secrets and variables > Actions."
+          set -euo pipefail
+          missing=""
+          [ -z "$DB_CONN" ] && missing="$missing DATABASE_URL"
+          [ -z "$AGE_IDENTITY" ] && missing="$missing BACKUP_AGE_IDENTITY"
+          [ -z "$S3_BUCKET" ] && missing="$missing BACKUP_S3_BUCKET"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing. See docs/BACKUP-RESTORE.md."
             exit 1
           fi
 
-      - name: Install the Postgres client
+      - name: Install the Postgres client and age
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client-16
+          sudo apt-get install -y --no-install-recommends postgresql-client-16 age
 
-      - name: Dump, restore and compare
+      - name: Create the throwaway database
         env:
-          CONN: ${{ secrets.DATABASE_URL }}
+          PGPASSWORD: postgres
         run: |
           set -euo pipefail
+          psql --host localhost --port 5432 --username postgres --dbname postgres \
+            -v ON_ERROR_STOP=1 -c "create database $RESTORE_DB"
 
-          # Exported in this step: values written to $GITHUB_ENV only reach later steps.
-          IFS=';' read -ra parts <<< "$CONN"
+      - name: Download, decrypt and restore the newest backup
+        env:
+          AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }}
+          S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+        run: |
+          # Never "set -x" in this step: it handles the private key.
+          set -euo pipefail
+
+          workdir="$RUNNER_TEMP/restore"
+          rm -rf "$workdir"
+          mkdir -p "$workdir"
+          chmod 700 "$workdir"
+
+          key="$workdir/age.key"
+          ( umask 077; printf '%s' "$AGE_IDENTITY" > "$key" )
+
+          latest="$(aws s3 ls "s3://$S3_BUCKET/moonlight/" --endpoint-url "$S3_ENDPOINT" \
+            | awk '{print $4}' | sort | tail -1)"
+          if [ -z "$latest" ]; then
+            echo "::error::No backup object found in the bucket. Has the nightly backup ever run?"
+            exit 1
+          fi
+          echo "Newest backup object: moonlight/$latest"
+
+          aws s3 cp "s3://$S3_BUCKET/moonlight/$latest" "$workdir/$latest" \
+            --endpoint-url "$S3_ENDPOINT" --only-show-errors
+
+          age --decrypt --identity "$key" --output "$workdir/dump" "$workdir/$latest"
+          rm -f "$key" "$workdir/$latest"
+
+          PGPASSWORD=postgres PGSSLMODE=disable pg_restore \
+            --host localhost --port 5432 --username postgres --dbname "$RESTORE_DB" \
+            --no-owner --no-privileges --exit-on-error "$workdir/dump"
+
+          echo "Decrypted and restored moonlight/$latest."
+
+      - name: Compare the restored database with production
+        env:
+          DB_CONN: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          IFS=';' read -ra parts <<< "$DB_CONN"
           for part in "${parts[@]}"; do
             key="${part%%=*}"
             value="${part#*=}"
@@ -65,46 +121,50 @@ jobs:
             esac
           done
           export PGSSLMODE=require
-          SOURCE_PASSWORD="$PGPASSWORD"
+          source_password="$PGPASSWORD"
 
-          # 1. Take a fresh dump of the live database.
-          pg_dump --format=custom --no-owner --no-privileges --file restore-test.dump
-          echo "Dump: $(wc -c < restore-test.dump) bytes"
+          src_psql() { PGPASSWORD="$source_password" PGSSLMODE=require psql --no-psqlrc -tAc "$1"; }
+          dst_psql() { PGPASSWORD=postgres PGSSLMODE=disable psql --host localhost --port 5432 --username postgres --dbname "$RESTORE_DB" --no-psqlrc -tAc "$1"; }
 
-          # 2. Restore it into the throwaway container. The local server has no TLS, and the
-          #    source credentials must not leak into the local connection.
-          PGPASSWORD=postgres PGSSLMODE=disable pg_restore --host localhost --port 5432 \
-            --username postgres --dbname restore_target \
-            --no-owner --no-privileges --exit-on-error --clean --if-exists restore-test.dump
-          echo "Restore into the throwaway database succeeded."
-
-          # 3. Compare the shape of the two databases.
-          source_tables="$(PGPASSWORD="$SOURCE_PASSWORD" PGSSLMODE=require psql --no-psqlrc -tAc "select tablename from pg_tables where schemaname = 'public' order by 1" | sed '/^$/d')"
-          target_tables="$(PGPASSWORD=postgres PGSSLMODE=disable psql --host localhost --port 5432 --username postgres --dbname restore_target --no-psqlrc -tAc "select tablename from pg_tables where schemaname = 'public' order by 1" | sed '/^$/d')"
-
-          if [ "$source_tables" != "$target_tables" ]; then
-            echo "::error::The restored database does not have the same tables as the source."
-            diff <(echo "$source_tables") <(echo "$target_tables") || true
+          source_tables="$(src_psql "select tablename from pg_tables where schemaname = 'public' order by 1" | sed '/^$/d')"
+          restored_tables="$(dst_psql "select tablename from pg_tables where schemaname = 'public' order by 1" | sed '/^$/d')"
+          if [ "$source_tables" != "$restored_tables" ]; then
+            echo "::error::The restored database does not have the same tables as production."
+            diff <(echo "$source_tables") <(echo "$restored_tables") || true
             exit 1
           fi
 
           failures=0
-          total_rows=0
+          rows=0
           while IFS= read -r table; do
             [ -z "$table" ] && continue
-            src="$(PGPASSWORD="$SOURCE_PASSWORD" PGSSLMODE=require psql --no-psqlrc -tAc "select count(*) from \"$table\"")"
-            dst="$(PGPASSWORD=postgres PGSSLMODE=disable psql --host localhost --port 5432 --username postgres --dbname restore_target --no-psqlrc -tAc "select count(*) from \"$table\"")"
-            total_rows=$((total_rows + dst))
-            # Row counts can drift while the dump runs; a table that lost everything cannot.
+            src="$(src_psql "select count(*) from \"$table\"")"
+            dst="$(dst_psql "select count(*) from \"$table\"")"
+            rows=$((rows + dst))
+            # Counts drift while a backup ages; a table that came back empty cannot be right.
             if [ "$src" -gt 0 ] && [ "$dst" -eq 0 ]; then
-              echo "::error::Table $table has $src rows in the source but none after the restore."
+              echo "::error::Table $table has $src rows in production but none after the restore."
               failures=$((failures + 1))
             fi
-            printf '%-40s source=%-8s restored=%s\n' "$table" "$src" "$dst"
+            printf '%-40s production=%-8s restored=%s\n' "$table" "$src" "$dst"
           done <<< "$source_tables"
 
-          if [ "$failures" -gt 0 ]; then
+          [ "$failures" -gt 0 ] && exit 1
+          echo "Restore test passed: $(echo "$source_tables" | wc -l | tr -d ' ') tables, $rows rows restored."
+
+      - name: Drop the throwaway database and the decrypted dump
+        if: always()
+        env:
+          PGPASSWORD: postgres
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/restore"
+          psql --host localhost --port 5432 --username postgres --dbname postgres \
+            -v ON_ERROR_STOP=1 -c "drop database if exists $RESTORE_DB with (force)"
+          remaining="$(psql --host localhost --port 5432 --username postgres --dbname postgres \
+            --no-psqlrc -tAc "select count(*) from pg_database where datname = '$RESTORE_DB'")"
+          if [ "$remaining" != "0" ]; then
+            echo "::error::The throwaway database $RESTORE_DB still exists."
             exit 1
           fi
-
-          echo "Restore test passed: $(echo "$source_tables" | wc -l | tr -d ' ') tables, $total_rows rows restored."
+          echo "Throwaway database $RESTORE_DB removed."
