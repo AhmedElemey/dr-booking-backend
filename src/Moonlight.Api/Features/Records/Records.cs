@@ -261,7 +261,7 @@ public sealed partial class RecordsService(
         await db.SaveChangesAsync(ct);
         if (file is not null)
         {
-            storage.Delete(file);
+            await storage.DeleteAsync(file, ct);
         }
     }
 
@@ -301,13 +301,13 @@ public sealed partial class RecordsService(
         }
         catch
         {
-            storage.Delete(key);
+            await storage.DeleteAsync(key, ct);
             throw;
         }
 
         if (previous is not null)
         {
-            storage.Delete(previous);
+            await storage.DeleteAsync(previous, ct);
         }
 
         return DashboardUrl(entry.Id);
@@ -323,7 +323,7 @@ public sealed partial class RecordsService(
         }
 
         // Open first: a missing file must not be recorded as a download.
-        var result = Open(entry);
+        var result = await OpenAsync(entry, ct);
         LogAccess(MedicalRecordResource.Attachment, entry.Id, MedicalRecordAction.Downloaded, entry);
         await db.SaveChangesAsync(ct);
         return result;
@@ -335,7 +335,7 @@ public sealed partial class RecordsService(
         var userId = current.Id;
         var entry = await db.PatientRecordEntries.AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == id && r.PatientUserId == userId && r.VisibleToPatient, ct) ?? throw ApiException.NotFound();
-        var mine = Open(entry);
+        var mine = await OpenAsync(entry, ct);
         LogAccess(MedicalRecordResource.Attachment, entry.Id, MedicalRecordAction.Downloaded, entry);
         await db.SaveChangesAsync(ct);
         return mine;
@@ -384,9 +384,9 @@ public sealed partial class RecordsService(
         _ => MedicalRecordResource.Entry,
     };
 
-    private AttachmentFileResult Open(PatientRecordEntry entry)
+    private async Task<AttachmentFileResult> OpenAsync(PatientRecordEntry entry, CancellationToken ct)
     {
-        var stream = entry.AttachmentFile is null ? null : storage.Open(entry.AttachmentFile);
+        var stream = entry.AttachmentFile is null ? null : await storage.OpenAsync(entry.AttachmentFile, ct);
         return stream is null
             ? throw ApiException.NotFound()
             : new AttachmentFileResult(stream, entry.AttachmentContentType ?? "application/octet-stream", entry.AttachmentFile!);
