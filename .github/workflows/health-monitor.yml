@@ -1,0 +1,90 @@
+name: Health monitor
+
+# Hourly probe of the hosted test backend. A failure opens (or comments on) one
+# "[uptime]" issue; the first success after a failure closes it. The issue history is
+# the uptime record. See docs/MONITORING.md.
+#
+# Free-tier budget: every probe keeps the sleeping Render instance awake for about
+# 15 minutes, so this hourly schedule costs roughly 185 of the 750 free instance-hours
+# a month. Do not tighten the interval below ~20 minutes: that keeps the instance awake
+# around the clock (~744 hours) and burns the whole free quota on monitoring alone.
+
+on:
+  schedule:
+    - cron: "23 * * * *" # hourly, at :23 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: health-monitor
+  cancel-in-progress: false
+
+permissions:
+  issues: write
+
+env:
+  HEALTH_URL: https://moonlight-backend-test.onrender.com/health
+  ISSUE_TITLE: "[uptime] backend-test /health failing"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Probe /health
+        id: probe
+        run: |
+          set -u
+          : > probe.log
+          healthy=false
+          code=000
+          for attempt in 1 2 3; do
+            # A sleeping free instance can take about a minute to wake; allow 150s per try.
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 150 "$HEALTH_URL" 2>>probe.log || echo 000)
+            echo "attempt $attempt: HTTP $code" | tee -a probe.log
+            if [ "$code" = 200 ]; then
+              healthy=true
+              break
+            fi
+            [ "$attempt" -lt 3 ] && sleep 30
+          done
+          {
+            echo "healthy=$healthy"
+            echo "http_code=$code"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the uptime issue on failure
+        if: steps.probe.outputs.healthy != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HTTP_CODE: ${{ steps.probe.outputs.http_code }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          existing=$(gh issue list --state open --limit 100 --json number,title \
+            --jq --arg t "$ISSUE_TITLE" '[.[] | select(.title == $t)] | .[0].number // empty')
+          {
+            printf 'Probe failed at %s UTC.\n\n' "$(date -u +'%Y-%m-%d %H:%M')"
+            printf -- '- URL: %s\n- HTTP status: %s (3 attempts)\n- Run: %s\n\n' "$HEALTH_URL" "$HTTP_CODE" "$RUN_URL"
+            printf 'Probe log:\n```\n'
+            cat probe.log
+            printf '\n```\n'
+          } > alert.md
+          echo "::error title=Health probe failed::HTTP $HTTP_CODE after 3 attempts, see the uptime issue"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file alert.md
+          else
+            gh issue create --title "$ISSUE_TITLE" --body-file alert.md
+          fi
+
+      - name: Close the uptime issue once healthy again
+        if: steps.probe.outputs.healthy == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          existing=$(gh issue list --state open --limit 100 --json number,title \
+            --jq --arg t "$ISSUE_TITLE" '[.[] | select(.title == $t)] | .[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "Healthy again at $(date -u +'%Y-%m-%d %H:%M') UTC."
+            gh issue close "$existing"
+          fi
