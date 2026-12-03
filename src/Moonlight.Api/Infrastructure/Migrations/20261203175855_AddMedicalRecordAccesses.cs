@@ -19,6 +19,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     id = table.Column<Guid>(type: "uuid", nullable: false),
                     clinic_id = table.Column<Guid>(type: "uuid", nullable: false),
                     patient_user_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    family_member_id = table.Column<Guid>(type: "uuid", nullable: true),
                     resource_id = table.Column<Guid>(type: "uuid", nullable: false),
                     resource = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                     actor_user_id = table.Column<Guid>(type: "uuid", nullable: false),
@@ -63,6 +64,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                 CREATE TRIGGER medical_record_accesses_append_only
                     BEFORE UPDATE OR DELETE ON medical_record_accesses
                     FOR EACH ROW EXECUTE FUNCTION medical_record_accesses_append_only();
+
+                CREATE TRIGGER medical_record_accesses_no_truncate
+                    BEFORE TRUNCATE ON medical_record_accesses
+                    FOR EACH STATEMENT EXECUTE FUNCTION medical_record_accesses_append_only();
                 """);
         }
 
@@ -70,6 +75,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql("DROP TRIGGER IF EXISTS medical_record_accesses_append_only ON medical_record_accesses;");
+            migrationBuilder.Sql("DROP TRIGGER IF EXISTS medical_record_accesses_no_truncate ON medical_record_accesses;");
             migrationBuilder.Sql("DROP FUNCTION IF EXISTS medical_record_accesses_append_only();");
 
             migrationBuilder.DropTable(
