@@ -30,8 +30,9 @@ connection string.
 Stored in a private bucket that you own, in an S3-compatible provider (Cloudflare R2 or Backblaze B2
 both have a free tier). Encrypted before upload with [age](https://age-encryption.org) using a public
 key that lives in the repo settings; the matching private key never enters GitHub, so a leaked bucket,
-a leaked token or a leaked runner cannot read a single row. Retention is 30 daily dumps plus 12
-monthly ones, enforced by a lifecycle rule on the bucket, not by the workflow.
+a leaked token or a leaked runner cannot read a single row. Dumps go under `daily/`, and the first
+dump of each month is also copied to `monthly/`. Retention is 30 days for `daily/` and 365 days for
+`monthly/`, enforced by lifecycle rules on the bucket, not by the workflow.
 
 **3. The connection string never reaches an error message.**
 The step that touches it never runs `set -x` and never echoes it. The value is parsed in memory into
@@ -62,26 +63,47 @@ want a longer history window without owning a bucket; it still leaves you with a
 ## One-time setup
 
 1. Create a private bucket at Cloudflare R2 or Backblaze B2, and an access key limited to that bucket.
-2. Add a lifecycle rule: delete objects under `moonlight/` after 30 days, keep the first-of-month ones
-   for 365 days (both providers call this a lifecycle rule; R2 and B2 both do prefixes).
-3. Create an age key pair on your own machine: `age-keygen -o backup.key`. The output prints the public
-   key (`age1...`); the private key stays in `backup.key`.
+2. Add two lifecycle rules: delete objects under `daily/` after 30 days, and under `monthly/` after
+   365 days. Turn on object versioning if the provider offers it.
+3. Create an age key pair on your own machine: `age-keygen -o backup.key`. The file holds the private
+   key (`AGE-SECRET-KEY-1...`, this is the secret) and a comment with the public key (`age1...`, safe
+   to share). The command also prints the public key.
 4. Keep the private key like a passport: in the password manager **and** on paper somewhere safe. If it
    is lost, every stored backup becomes unreadable. That is the cost of encrypting them.
-5. Add these repository secrets under **Settings → Secrets and variables → Actions**:
+5. Create a read-only database role for the backup, so the secret in GitHub cannot change data. In the
+   Neon SQL editor (or any admin connection):
+
+   ```sql
+   create role backup_reader with login password '<generate a long random password>';
+   grant pg_read_all_data to backup_reader;
+   ```
+
+   `pg_read_all_data` reads every table and sequence and writes nothing. Use the **direct** host in
+   `DATABASE_URL` (Neon's host without `-pooler`): the pooler does not support `pg_dump` reliably, and
+   the workflow refuses a pooled host. The connection uses `sslmode=verify-full` against the system
+   certificate store.
+6. Create a GitHub **Environment** named `backups` under **Settings → Environments**. Under
+   "Deployment branches and tags" choose "Selected branches and tags" and add only `main`. Put all
+   seven secrets below in that environment, not in the repository-wide secrets. Both jobs declare
+   `environment: backups`, so a branch, a fork or a pull request cannot read them.
 
 | Secret | What it holds |
 | --- | --- |
-| `DATABASE_URL` | Production connection string in the Npgsql form the app already uses |
-| `BACKUP_AGE_RECIPIENT` | The `age1...` public key |
-| `BACKUP_AGE_IDENTITY` | The private key file contents, used only by the restore test |
+| Secret | What it holds |
+| --- | --- |
+| `DATABASE_URL` | Connection string of the read-only `backup_reader` role on the direct host, in the Npgsql form: `Host=...;Port=5432;Database=...;Username=backup_reader;Password=...`. `Server`, `User Id`, `Initial Catalog` and `Pwd` are accepted as well. A password containing `;` is not supported |
+| `BACKUP_AGE_RECIPIENT` | The **public** key (`age1...`), used by the nightly backup. The backup refuses a value that is not a public key |
+| `BACKUP_AGE_IDENTITY` | The **private** key (`AGE-SECRET-KEY-1...`), used only by the restore test. The restore job refuses a value that is not a private key |
 | `BACKUP_S3_ENDPOINT` | The provider endpoint, e.g. `https://<account>.r2.cloudflarestorage.com` |
 | `BACKUP_S3_BUCKET` | The bucket name |
 | `BACKUP_S3_ACCESS_KEY_ID` | Bucket-scoped access key |
 | `BACKUP_S3_SECRET_ACCESS_KEY` | Bucket-scoped secret key |
 
 Until the secrets exist, both workflows stop on their first step with a message naming the missing
-ones, instead of failing somewhere confusing.
+ones, instead of failing somewhere confusing. The workflows also mask the database host and password
+in the log, set `AWS_REQUEST_CHECKSUM_CALCULATION` and `AWS_RESPONSE_CHECKSUM_VALIDATION` to
+`when_required` so R2 and other S3-compatible stores accept the upload, and use Postgres 16 (Neon's
+major version, read from the project's Overview page).
 
 ## Restoring
 
@@ -90,10 +112,11 @@ is in the target database.
 
 ```bash
 # 1. Download the newest object from the bucket
-aws s3 cp s3://<bucket>/moonlight/<stamp>.dump.age . --endpoint-url <endpoint>
+aws s3 cp s3://<bucket>/daily/<stamp>.dump.age . --endpoint-url <endpoint>
+#    (older ones kept for a year are under monthly/)
 
 # 2. Decrypt with the private key
-age --decrypt --identity backup.key --output moonlight.dump moonlight-<stamp>.dump.age
+age --decrypt --identity backup.key --output moonlight.dump <stamp>.dump.age
 
 # 3. Restore into a scratch database first, never straight into production
 createdb moonlight_restore
