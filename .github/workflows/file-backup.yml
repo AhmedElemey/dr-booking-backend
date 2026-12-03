@@ -1,0 +1,154 @@
+name: Patient files backup
+
+# Nightly age-encrypted copy of every object in the patient-files bucket into the backup bucket.
+# Copies land under daily/files/<date>/ (and monthly/files/<date>/ on the first of the month), inside
+# the same daily/ and monthly/ prefixes as the database dump, so the same bucket lifecycle rules
+# (30 and 365 days) expire them. Nothing readable leaves the runner: every file is encrypted with
+# age before it is written to the backup bucket. See docs/BACKUP-RESTORE.md.
+#
+# Secrets live in the GitHub Environment "backups", which only the main branch may use.
+
+on:
+  schedule:
+    - cron: "30 2 * * *" # 02:30 UTC every day, after the 02:00 database backup
+  workflow_dispatch:
+
+concurrency:
+  group: file-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # Cloudflare R2 and some other S3-compatible stores reject the newer default AWS checksums.
+  AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+  AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    environment: backups
+    timeout-minutes: 30
+    steps:
+      - name: Check the required secrets exist
+        env:
+          S1: ${{ secrets.FILES_S3_ENDPOINT }}
+          S2: ${{ secrets.FILES_S3_BUCKET }}
+          S3: ${{ secrets.FILES_S3_ACCESS_KEY_ID }}
+          S4: ${{ secrets.FILES_S3_SECRET_ACCESS_KEY }}
+          S5: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          S6: ${{ secrets.BACKUP_S3_BUCKET }}
+          S7: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          S8: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          S9: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          missing=""
+          [ -z "$S1" ] && missing="$missing FILES_S3_ENDPOINT"
+          [ -z "$S2" ] && missing="$missing FILES_S3_BUCKET"
+          [ -z "$S3" ] && missing="$missing FILES_S3_ACCESS_KEY_ID"
+          [ -z "$S4" ] && missing="$missing FILES_S3_SECRET_ACCESS_KEY"
+          [ -z "$S5" ] && missing="$missing BACKUP_S3_ENDPOINT"
+          [ -z "$S6" ] && missing="$missing BACKUP_S3_BUCKET"
+          [ -z "$S7" ] && missing="$missing BACKUP_S3_ACCESS_KEY_ID"
+          [ -z "$S8" ] && missing="$missing BACKUP_S3_SECRET_ACCESS_KEY"
+          [ -z "$S9" ] && missing="$missing BACKUP_AGE_RECIPIENT"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing secrets in the backups environment:$missing. See docs/BACKUP-RESTORE.md."
+            exit 1
+          fi
+          case "$S9" in age1*) ;; *) echo "::error::BACKUP_AGE_RECIPIENT must be the public key, starting with age1."; exit 1 ;; esac
+          if [ "$S2" = "$S6" ]; then
+            echo "::error::FILES_S3_BUCKET and BACKUP_S3_BUCKET must be different buckets."
+            exit 1
+          fi
+
+      - name: Install age
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends age
+
+      - name: Copy and encrypt every patient file
+        env:
+          FILES_ENDPOINT: ${{ secrets.FILES_S3_ENDPOINT }}
+          FILES_BUCKET: ${{ secrets.FILES_S3_BUCKET }}
+          FILES_KEY: ${{ secrets.FILES_S3_ACCESS_KEY_ID }}
+          FILES_SECRET: ${{ secrets.FILES_S3_SECRET_ACCESS_KEY }}
+          BACKUP_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          BACKUP_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          BACKUP_KEY: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          BACKUP_SECRET: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+        run: |
+          # Never "set -x" in this step: it handles both bucket tokens.
+          # Object keys are app-generated file names (no newlines), so one key per line is safe.
+          set -euo pipefail
+
+          workdir="$RUNNER_TEMP/file-backup"
+          rm -rf "$workdir"
+          mkdir -p "$workdir"
+          chmod 700 "$workdir"
+
+          stamp="$(date -u +%Y-%m-%d)"
+
+          # List every object in the patient-files bucket.
+          export AWS_ACCESS_KEY_ID="$FILES_KEY" AWS_SECRET_ACCESS_KEY="$FILES_SECRET"
+          token=""
+          : > "$workdir/keys"
+          while :; do
+            if [ -n "$token" ]; then
+              page="$(aws s3api list-objects-v2 --bucket "$FILES_BUCKET" --endpoint-url "$FILES_ENDPOINT" --starting-token "$token" --output json)"
+            else
+              page="$(aws s3api list-objects-v2 --bucket "$FILES_BUCKET" --endpoint-url "$FILES_ENDPOINT" --output json)"
+            fi
+            printf '%s\n' "$page" | jq -r '.Contents[]?.Key' >> "$workdir/keys"
+            token="$(printf '%s\n' "$page" | jq -r '.NextToken // empty')"
+            [ -z "$token" ] && break
+          done
+
+          count=0
+          bytes=0
+          failed=0
+          while IFS= read -r key; do
+            [ -z "$key" ] && continue
+            plain="$workdir/plain"
+            enc="$workdir/enc.age"
+            if ! aws s3 cp "s3://$FILES_BUCKET/$key" "$plain" --endpoint-url "$FILES_ENDPOINT" --only-show-errors; then
+              failed=$((failed + 1))
+              echo "A file failed to download; skipping it."
+              continue
+            fi
+            size="$(wc -c < "$plain")"
+            age --encrypt --recipient "$AGE_RECIPIENT" --output "$enc" "$plain"
+            rm -f "$plain"
+            if ! AWS_ACCESS_KEY_ID="$BACKUP_KEY" AWS_SECRET_ACCESS_KEY="$BACKUP_SECRET" \
+                 aws s3 cp "$enc" "s3://$BACKUP_BUCKET/daily/files/$stamp/$key.age" --endpoint-url "$BACKUP_ENDPOINT" --only-show-errors; then
+              failed=$((failed + 1))
+              echo "A file failed to upload; skipping it."
+              rm -f "$enc"
+              continue
+            fi
+            if [ "$(date -u +%d)" = "01" ]; then
+              AWS_ACCESS_KEY_ID="$BACKUP_KEY" AWS_SECRET_ACCESS_KEY="$BACKUP_SECRET" \
+                aws s3 cp "$enc" "s3://$BACKUP_BUCKET/monthly/files/$stamp/$key.age" --endpoint-url "$BACKUP_ENDPOINT" --only-show-errors
+            fi
+            rm -f "$enc"
+            count=$((count + 1))
+            bytes=$((bytes + size))
+          done < "$workdir/keys"
+
+          if [ "$count" -eq 0 ] && [ "$failed" -eq 0 ]; then
+            echo "::notice::The patient-files bucket holds 0 objects; nothing to copy."
+          else
+            echo "Copied $count files ($bytes bytes) to daily/files/$stamp/ in the backup bucket."
+          fi
+          if [ "$failed" -gt 0 ]; then
+            echo "::error::$failed files failed; see the lines above."
+            exit 1
+          fi
+
+      - name: Delete the local copies
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/file-backup"
