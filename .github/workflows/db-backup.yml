@@ -1,0 +1,86 @@
+name: Database backup
+
+# Nightly logical backup of the clinic database. The dump is kept as a workflow
+# artifact for 30 days; docs/BACKUP-RESTORE.md explains how to restore it.
+
+on:
+  schedule:
+    - cron: "0 2 * * *" # 02:00 UTC every day
+  workflow_dispatch:
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check the database secret is configured
+        env:
+          CONN: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$CONN" ]; then
+            echo "::error::Repository secret DATABASE_URL is not set. Add the production Npgsql connection string (Host=...;Port=...;Database=...;Username=...;Password=...) under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Install the Postgres client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-16
+
+      - name: Dump the database
+        env:
+          CONN: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+
+          # The repo stores connection strings in Npgsql form; the client tools want PG* variables.
+          # Exported in this step: values written to $GITHUB_ENV only reach later steps.
+          IFS=';' read -ra parts <<< "$CONN"
+          for part in "${parts[@]}"; do
+            key="${part%%=*}"
+            value="${part#*=}"
+            case "${key,,}" in
+              host) export PGHOST="$value" ;;
+              port) export PGPORT="$value" ;;
+              database) export PGDATABASE="$value" ;;
+              username | user) export PGUSER="$value" ;;
+              password) export PGPASSWORD="$value" ;;
+            esac
+          done
+          export PGSSLMODE=require
+          SOURCE_PASSWORD="$PGPASSWORD"
+
+          mkdir -p backup
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          file="backup/moonlight-$stamp.dump"
+          pg_dump --format=custom --no-owner --no-privileges --file "$file"
+          echo "BACKUP_FILE=$file" >> "$GITHUB_ENV"
+
+          bytes="$(wc -c < "$file")"
+          tables="$(pg_restore --list "$file" | grep -c 'TABLE DATA' || true)"
+          echo "Dump size: $bytes bytes, $tables tables with data."
+
+          # An empty or tiny dump means the connection or the credentials are wrong; fail loudly.
+          if [ "$bytes" -lt 10000 ]; then
+            echo "::error::The dump is only $bytes bytes, which is too small to be a real backup."
+            exit 1
+          fi
+          if [ "$tables" -lt 1 ]; then
+            echo "::error::The dump contains no table data."
+            exit 1
+          fi
+
+      - name: Upload the dump
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ github.run_id }}
+          path: backup/*.dump
+          retention-days: 30
+          if-no-files-found: error
