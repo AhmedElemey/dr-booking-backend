@@ -1,4 +1,4 @@
-using System.Net.Mime;
+﻿using System.Net.Mime;
 using System.Text.RegularExpressions;
 
 using Microsoft.AspNetCore.Authorization;
@@ -63,6 +63,8 @@ public sealed record MyRecordsDto(IReadOnlyList<PatientRecordDto> Entries, Medic
 public sealed record AttachmentUrlDto(string AttachmentUrl);
 
 public sealed record AttachmentFileResult(Stream Content, string ContentType, string FileName);
+
+public sealed record MedicalFileAccessDto(Guid Id, Guid RecordEntryId, Guid PatientUserId, Guid ActorUserId, string? ActorName, MedicalFileAction Action, DateTime CreatedAt);
 
 public sealed partial class RecordsService(
     MoonlightDbContext db,
@@ -246,6 +248,11 @@ public sealed partial class RecordsService(
         var entry = await LoadEditableAsync(id, ct);
         EnsureNotLocked(entry);
         var file = entry.AttachmentFile;
+        if (file is not null)
+        {
+            LogFileAccess(entry, MedicalFileAction.Deleted);
+        }
+
         db.PatientRecordEntries.Remove(entry);
         await db.SaveChangesAsync(ct);
         if (file is not null)
@@ -279,6 +286,7 @@ public sealed partial class RecordsService(
         entry.AttachmentFile = key;
         entry.AttachmentContentType = ContentTypeOf(extension);
         entry.UpdatedAt = Now;
+        LogFileAccess(entry, previous is null ? MedicalFileAction.Uploaded : MedicalFileAction.Replaced);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -306,6 +314,8 @@ public sealed partial class RecordsService(
             throw ApiException.NotFound();
         }
 
+        LogFileAccess(entry, MedicalFileAction.Downloaded);
+        await db.SaveChangesAsync(ct);
         return Open(entry);
     }
 
@@ -315,8 +325,33 @@ public sealed partial class RecordsService(
         var userId = current.Id;
         var entry = await db.PatientRecordEntries.AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == id && r.PatientUserId == userId && r.VisibleToPatient, ct) ?? throw ApiException.NotFound();
+        LogFileAccess(entry, MedicalFileAction.Downloaded);
+        await db.SaveChangesAsync(ct);
         return Open(entry);
     }
+
+    // The audit trail of one entry's file, newest first. Scoped to the caller's clinic like the file itself.
+    public async Task<List<MedicalFileAccessDto>> ListFileAccessAsync(Guid id, CancellationToken ct)
+    {
+        var entry = await RecordQuery().AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct) ?? throw ApiException.NotFound();
+        return await db.MedicalFileAccesses.AsNoTracking()
+            .Where(a => a.RecordEntryId == entry.Id)
+            .OrderByDescending(a => a.CreatedAt)
+            .Select(a => new MedicalFileAccessDto(a.Id, a.RecordEntryId, a.PatientUserId, a.ActorUserId, a.Actor!.FullName, a.Action, a.CreatedAt))
+            .ToListAsync(ct);
+    }
+
+    // Append-only audit row for a medical file: who touched it, in which clinic, when.
+    private void LogFileAccess(PatientRecordEntry entry, MedicalFileAction action) =>
+        db.MedicalFileAccesses.Add(new MedicalFileAccess
+        {
+            RecordEntryId = entry.Id,
+            PatientUserId = entry.PatientUserId,
+            ClinicId = entry.ClinicId,
+            ActorUserId = current.Id,
+            Action = action,
+            CreatedAt = Now,
+        });
 
     private AttachmentFileResult Open(PatientRecordEntry entry)
     {
@@ -528,6 +563,12 @@ public class DashboardPatientsController(RecordsService records) : ControllerBas
     [ProducesResponseType(typeof(FileResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DownloadAttachment(Guid id, CancellationToken ct) => AttachmentResponse.Create(this, await records.OpenDashboardAttachmentAsync(id, ct));
+
+    /// <summary>Audit trail of an entry's file: every upload, replacement, download and deletion, newest first.</summary>
+    [HttpGet("api/v1/dashboard/records/{id:guid}/access-log")]
+    [ProducesResponseType(typeof(List<MedicalFileAccessDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public Task<List<MedicalFileAccessDto>> ListFileAccess(Guid id, CancellationToken ct) => records.ListFileAccessAsync(id, ct);
 }
 
 [ApiController]
