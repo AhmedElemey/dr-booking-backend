@@ -866,6 +866,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<Guid?>("FamilyMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("family_member_id");
+
                     b.Property<Guid>("PatientUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("patient_user_id");
