@@ -66,7 +66,10 @@ public sealed class ChartService(MoonlightDbContext db, CurrentUser current, Das
         var entries = await db.ToothEntries.AsNoTracking()
             .Where(t => t.ClinicId == clinicId && t.PatientUserId == userId && t.FamilyMemberId == familyMemberId)
             .OrderByDescending(t => t.CreatedAt).ThenBy(t => t.Id).ToListAsync(ct);
-        return new ChartDto(await ToDtosAsync(entries, ct));
+        var chart = new ChartDto(await ToDtosAsync(entries, ct));
+        LogAccess(MedicalRecordResource.Chart, userId, MedicalRecordAction.Viewed, userId, familyMemberId);
+        await db.SaveChangesAsync(ct);
+        return chart;
     }
 
     public async Task<ToothEntryDto> CreateAsync(Guid userId, ToothEntryInputDto request, CancellationToken ct)
@@ -102,6 +105,7 @@ public sealed class ChartService(MoonlightDbContext db, CurrentUser current, Das
             UpdatedAt = now,
         };
         db.ToothEntries.Add(entry);
+        LogAccess(MedicalRecordResource.Chart, entry.Id, MedicalRecordAction.Created, userId, request.FamilyMemberId);
         await db.SaveChangesAsync(ct);
         return (await ToDtosAsync([entry], ct))[0];
     }
@@ -116,6 +120,7 @@ public sealed class ChartService(MoonlightDbContext db, CurrentUser current, Das
         entry.Status = request.Status ?? entry.Status;
         entry.Note = Clean(request.Note);
         entry.UpdatedAt = Now;
+        LogAccess(MedicalRecordResource.Chart, entry.Id, MedicalRecordAction.Updated, entry.PatientUserId, entry.FamilyMemberId);
         await db.SaveChangesAsync(ct);
         return (await ToDtosAsync([entry], ct))[0];
     }
@@ -123,6 +128,7 @@ public sealed class ChartService(MoonlightDbContext db, CurrentUser current, Das
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
         var entry = await LoadEditableAsync(id, ct);
+        LogAccess(MedicalRecordResource.Chart, entry.Id, MedicalRecordAction.Deleted, entry.PatientUserId, entry.FamilyMemberId);
         db.ToothEntries.Remove(entry);
         await db.SaveChangesAsync(ct);
     }
@@ -191,6 +197,20 @@ public sealed class ChartService(MoonlightDbContext db, CurrentUser current, Das
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    // The chart is part of the patient's medical record, so reading or changing it is logged like the rest.
+    private void LogAccess(MedicalRecordResource resource, Guid resourceId, MedicalRecordAction action, Guid patientUserId, Guid? familyMemberId) =>
+        db.MedicalRecordAccesses.Add(new MedicalRecordAccess
+        {
+            ClinicId = scope.ClinicId,
+            PatientUserId = patientUserId,
+            FamilyMemberId = familyMemberId,
+            Resource = resource,
+            ResourceId = resourceId,
+            ActorUserId = current.Id,
+            Action = action,
+            CreatedAt = Now,
+        });
 }
 
 [ApiController]

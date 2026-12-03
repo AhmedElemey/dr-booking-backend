@@ -150,7 +150,8 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "GET /api/v1/dashboard/appointments/queue",
         "POST /api/v1/dashboard/appointments/{id}/check-in",
         "POST /api/v1/dashboard/appointments/{id}/start",
-    ];
+            "GET /api/v1/dashboard/patients/{userId}/access-log",
+];
 
     private static readonly string[] Anonymous =
     [

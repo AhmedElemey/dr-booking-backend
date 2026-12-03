@@ -64,6 +64,8 @@ public sealed record AttachmentUrlDto(string AttachmentUrl);
 
 public sealed record AttachmentFileResult(Stream Content, string ContentType, string FileName);
 
+public sealed record MedicalRecordAccessDto(Guid Id, MedicalRecordResource Resource, Guid ResourceId, Guid ActorUserId, string? ActorName, MedicalRecordAction Action, DateTime CreatedAt);
+
 public sealed partial class RecordsService(
     MoonlightDbContext db,
     CurrentUser current,
@@ -117,6 +119,10 @@ public sealed partial class RecordsService(
         {
             await RequireMemberAsync(userId, member, ct);
         }
+
+        // Opening the file is one row per open, not one per entry in it.
+        LogAccess(MedicalRecordResource.PatientRecord, userId, MedicalRecordAction.Viewed, familyMemberId: familyMemberId, patientUserId: userId);
+        await db.SaveChangesAsync(ct);
 
         var members = await db.FamilyMembers.AsNoTracking().Where(f => f.OwnerUserId == userId).OrderBy(f => f.CreatedAt).ToListAsync(ct);
         var info = await db.PatientMedicalInfos.AsNoTracking().FirstOrDefaultAsync(m => m.PatientUserId == userId && m.FamilyMemberId == familyMemberId, ct);
@@ -177,6 +183,8 @@ public sealed partial class RecordsService(
             throw new ApiException(ErrorCodes.InvalidTransition, "The medical info was changed by someone else. Reload and try again.");
         }
 
+        LogAccess(MedicalRecordResource.MedicalInfo, userId, MedicalRecordAction.Updated, familyMemberId: request.FamilyMemberId, patientUserId: userId);
+        await db.SaveChangesAsync(ct);
         return ToDto(info);
     }
 
@@ -223,6 +231,7 @@ public sealed partial class RecordsService(
             UpdatedAt = now,
         };
         db.PatientRecordEntries.Add(entry);
+        LogAccess(ResourceOf(entry.Kind), entry.Id, MedicalRecordAction.Created, entry);
         await db.SaveChangesAsync(ct);
         return (await ToRecordDtosAsync([entry], ct))[0];
     }
@@ -237,6 +246,7 @@ public sealed partial class RecordsService(
         entry.Body = Clean(request.Body);
         entry.VisibleToPatient = request.VisibleToPatient ?? entry.VisibleToPatient;
         entry.UpdatedAt = Now;
+        LogAccess(ResourceOf(entry.Kind), entry.Id, MedicalRecordAction.Updated, entry);
         await db.SaveChangesAsync(ct);
         return (await ToRecordDtosAsync([entry], ct))[0];
     }
@@ -246,6 +256,7 @@ public sealed partial class RecordsService(
         var entry = await LoadEditableAsync(id, ct);
         EnsureNotLocked(entry);
         var file = entry.AttachmentFile;
+        LogAccess(ResourceOf(entry.Kind), entry.Id, MedicalRecordAction.Deleted, entry);
         db.PatientRecordEntries.Remove(entry);
         await db.SaveChangesAsync(ct);
         if (file is not null)
@@ -279,6 +290,11 @@ public sealed partial class RecordsService(
         entry.AttachmentFile = key;
         entry.AttachmentContentType = ContentTypeOf(extension);
         entry.UpdatedAt = Now;
+        LogAccess(
+            MedicalRecordResource.Attachment,
+            entry.Id,
+            previous is null ? MedicalRecordAction.Uploaded : MedicalRecordAction.Replaced,
+            entry);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -306,7 +322,11 @@ public sealed partial class RecordsService(
             throw ApiException.NotFound();
         }
 
-        return Open(entry);
+        // Open first: a missing file must not be recorded as a download.
+        var result = Open(entry);
+        LogAccess(MedicalRecordResource.Attachment, entry.Id, MedicalRecordAction.Downloaded, entry);
+        await db.SaveChangesAsync(ct);
+        return result;
     }
 
     // The patient's own entry, only when the clinic shared it.
@@ -315,8 +335,54 @@ public sealed partial class RecordsService(
         var userId = current.Id;
         var entry = await db.PatientRecordEntries.AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == id && r.PatientUserId == userId && r.VisibleToPatient, ct) ?? throw ApiException.NotFound();
-        return Open(entry);
+        var mine = Open(entry);
+        LogAccess(MedicalRecordResource.Attachment, entry.Id, MedicalRecordAction.Downloaded, entry);
+        await db.SaveChangesAsync(ct);
+        return mine;
     }
+
+    // The audit trail of one patient's record, newest first. Clinic admins only, and only for a patient the
+    // caller's clinic already has in scope.
+    public async Task<List<MedicalRecordAccessDto>> ListAccessAsync(Guid userId, CancellationToken ct)
+    {
+        var isAdmin = current.Role == UserRole.ClinicStaff
+            && await db.ClinicStaff.AnyAsync(s => s.UserId == current.Id && s.ClinicId == scope.ClinicId && s.IsAdmin, ct);
+        if (!isAdmin)
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+
+        await RequirePatientAsync(userId, ct);
+        var clinicId = scope.ClinicId;
+        return await db.MedicalRecordAccesses.AsNoTracking()
+            .Where(a => a.ClinicId == clinicId && a.PatientUserId == userId)
+            .OrderByDescending(a => a.CreatedAt).ThenBy(a => a.Id)
+            .Select(a => new MedicalRecordAccessDto(a.Id, a.Resource, a.ResourceId, a.ActorUserId, a.Actor!.FullName, a.Action, a.CreatedAt))
+            .ToListAsync(ct);
+    }
+
+    // Append-only audit row: who touched what in this patient's record, in which clinic, when.
+    private void LogAccess(MedicalRecordResource resource, Guid resourceId, MedicalRecordAction action, PatientRecordEntry? entry = null, Guid? familyMemberId = null, Guid? clinicId = null, Guid? patientUserId = null) =>
+        db.MedicalRecordAccesses.Add(new MedicalRecordAccess
+        {
+            ClinicId = entry?.ClinicId ?? clinicId ?? scope.ClinicId,
+            PatientUserId = entry?.PatientUserId ?? patientUserId ?? current.Id,
+            FamilyMemberId = entry?.FamilyMemberId ?? familyMemberId,
+            Resource = resource,
+            ResourceId = resourceId,
+            ActorUserId = current.Id,
+            Action = action,
+            CreatedAt = Now,
+        });
+
+    // Prescriptions and consents are record entries too; the log names them for what they are.
+    private static MedicalRecordResource ResourceOf(RecordKind kind) => kind switch
+    {
+        RecordKind.Consent => MedicalRecordResource.Consent,
+        RecordKind.Prescription => MedicalRecordResource.Prescription,
+        RecordKind.Attachment => MedicalRecordResource.Attachment,
+        _ => MedicalRecordResource.Entry,
+    };
 
     private AttachmentFileResult Open(PatientRecordEntry entry)
     {
@@ -356,6 +422,18 @@ public sealed partial class RecordsService(
         var doctorIds = entries.Where(e => e.DoctorId != null).Select(e => e.DoctorId!.Value).Distinct().ToList();
         var doctors = await db.Doctors.AsNoTracking().Where(d => doctorIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, ct);
         var info = await db.PatientMedicalInfos.AsNoTracking().FirstOrDefaultAsync(m => m.PatientUserId == userId && m.FamilyMemberId == familyMemberId, ct);
+        // A patient can have entries in more than one clinic: one Viewed row per clinic (and family member) shown.
+        // Nothing shown, nothing logged.
+        foreach (var shown in entries.Select(e => (e.ClinicId, e.FamilyMemberId)).Distinct())
+        {
+            LogAccess(MedicalRecordResource.PatientRecord, userId, MedicalRecordAction.Viewed, familyMemberId: shown.FamilyMemberId, clinicId: shown.ClinicId);
+        }
+
+        if (entries.Count > 0)
+        {
+            await db.SaveChangesAsync(ct);
+        }
+
         return new MyRecordsDto(
             entries.Select(e => new PatientRecordDto(
                 e.Id,
@@ -528,6 +606,13 @@ public class DashboardPatientsController(RecordsService records) : ControllerBas
     [ProducesResponseType(typeof(FileResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DownloadAttachment(Guid id, CancellationToken ct) => AttachmentResponse.Create(this, await records.OpenDashboardAttachmentAsync(id, ct));
+
+    /// <summary>Who opened or changed a patient's medical record, newest first. Clinic admins only.</summary>
+    [HttpGet("api/v1/dashboard/patients/{userId:guid}/access-log")]
+    [ProducesResponseType(typeof(List<MedicalRecordAccessDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public Task<List<MedicalRecordAccessDto>> ListAccess(Guid userId, CancellationToken ct) => records.ListAccessAsync(userId, ct);
 }
 
 [ApiController]

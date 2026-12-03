@@ -24,6 +24,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
 
     public DbSet<AppointmentStatusCorrection> AppointmentStatusCorrections => Set<AppointmentStatusCorrection>();
 
+    public DbSet<MedicalRecordAccess> MedicalRecordAccesses => Set<MedicalRecordAccess>();
+
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
 
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
@@ -198,6 +200,16 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
             e.HasIndex(c => c.AppointmentId);
             e.HasOne(c => c.Appointment).WithMany().HasForeignKey(c => c.AppointmentId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(c => c.ChangedBy).WithMany().HasForeignKey(c => c.ChangedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<MedicalRecordAccess>(e =>
+        {
+            e.Property(a => a.Resource).HasConversion<string>().HasMaxLength(20);
+            e.Property(a => a.Action).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(a => a.ResourceId);
+            e.HasIndex(a => a.ActorUserId);
+            e.HasIndex(a => new { a.ClinicId, a.PatientUserId, a.CreatedAt });
+            e.HasOne(a => a.Actor).WithMany().HasForeignKey(a => a.ActorUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<User>(e =>

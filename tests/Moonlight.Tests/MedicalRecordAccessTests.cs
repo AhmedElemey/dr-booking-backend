@@ -1,0 +1,99 @@
+using Microsoft.EntityFrameworkCore;
+
+using Moonlight.Api.Features.Flags;
+
+namespace Moonlight.Tests;
+
+// The audit trail of a patient's medical record: every open and every change is recorded, only a clinic
+// admin can read it, and the rows cannot be altered or deleted afterwards.
+public class MedicalRecordAccessTests(PostgresFixture db) : Phase2TestBase(db, new Dictionary<string, string?>
+{
+    ["Storage:RecordsPath"] = Path.Combine(Path.GetTempPath(), "moonlight-records-" + Guid.NewGuid().ToString("N")),
+    ["Storage:PublicBaseUrl"] = "https://api.example.test",
+})
+{
+    private static readonly byte[] Pdf = "%PDF-1.4\n%test\n"u8.ToArray();
+
+    private async Task<(Session Patient, Guid UserId, Guid Entry)> EntryAsync()
+    {
+        Enable(FeatureKeys.PatientRecords);
+        var patient = await World.NewPatientAsync();
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
+        var entry = await Staff.PostAsync($"/api/v1/dashboard/patients/{patient.User!.Id}/records", new { kind = "Attachment", title = "X-ray", visibleToPatient = true });
+        Assert.Equal(201, entry.StatusCode);
+        return (patient, patient.User.Id, entry.Id);
+    }
+
+    private async Task UploadAsync(Guid entry)
+    {
+        using var form = new MultipartFormDataContent();
+        form.Add(new ByteArrayContent(Pdf), "file", "scan.pdf");
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/dashboard/records/{entry}/attachment") { Content = form };
+        using var response = await Staff.Client.SendAsync(request);
+        Assert.Equal(200, (int)response.StatusCode);
+    }
+
+    private async Task<List<(string Resource, string Action)>> LogAsync(Guid userId) =>
+        (await ClinicAdmin.GetAsync($"/api/v1/dashboard/patients/{userId}/access-log")).Body.EnumerateArray()
+            .Select(r => (r.GetProperty("resource").GetString()!, r.GetProperty("action").GetString()!)).ToList();
+
+    [Fact]
+    public async Task Every_open_and_change_of_a_record_is_logged()
+    {
+        var (patient, userId, entry) = await EntryAsync();
+        Assert.Equal(200, (int)(await Staff.Client.GetAsync($"/api/v1/dashboard/patients/{userId}")).StatusCode);
+        Assert.Equal(200, (await Staff.PutAsync($"/api/v1/dashboard/records/{entry}", new { kind = "Attachment", title = "X-ray 2", visibleToPatient = true })).StatusCode);
+        await UploadAsync(entry);
+        Assert.Equal(200, (int)(await Staff.Client.GetAsync($"/api/v1/dashboard/records/{entry}/attachment")).StatusCode);
+        Assert.Equal(200, (await Staff.PutAsync($"/api/v1/dashboard/patients/{userId}/medical-info", new { bloodType = "A-" })).StatusCode);
+        Assert.Equal(201, (await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 11, condition = "Caries" })).StatusCode);
+        Assert.Equal(200, (int)(await patient.Client.GetAsync("/api/v1/me/records")).StatusCode);
+
+        var log = await LogAsync(userId);
+        Assert.Contains(("Attachment", "Created"), log);
+        Assert.Contains(("Attachment", "Updated"), log);
+        Assert.Contains(("Attachment", "Uploaded"), log);
+        Assert.Contains(("Attachment", "Downloaded"), log);
+        Assert.Contains(("MedicalInfo", "Updated"), log);
+        Assert.Contains(("Chart", "Created"), log);
+        // Once for the clinic opening the file, once for the patient opening their own records.
+        Assert.Equal(2, log.Count(r => r == ("PatientRecord", "Viewed")));
+    }
+
+    [Fact]
+    public async Task Only_a_clinic_admin_can_read_the_trail()
+    {
+        var (patient, userId, _) = await EntryAsync();
+
+        Assert.Equal(200, (int)(await ClinicAdmin.Client.GetAsync($"/api/v1/dashboard/patients/{userId}/access-log")).StatusCode);
+        Assert.Equal(403, (int)(await Staff.Client.GetAsync($"/api/v1/dashboard/patients/{userId}/access-log")).StatusCode);
+        Assert.Equal(403, (int)(await patient.Client.GetAsync($"/api/v1/dashboard/patients/{userId}/access-log")).StatusCode);
+
+        var otherAdmin = await World.LoginAsync(await World.NewStaffAsync(await World.NewClinicAsync("Other"), isAdmin: true));
+        Assert.Equal(404, (int)(await otherAdmin.Client.GetAsync($"/api/v1/dashboard/patients/{userId}/access-log")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rows_cannot_be_updated_or_deleted()
+    {
+        var (_, userId, _) = await EntryAsync();
+        Assert.True(await World.WithDbAsync(d => d.MedicalRecordAccesses.CountAsync(a => a.PatientUserId == userId)) > 0);
+
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            World.WithDbAsync(d => d.Database.ExecuteSqlRawAsync("UPDATE medical_record_accesses SET action = 'Viewed'")));
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            World.WithDbAsync(d => d.Database.ExecuteSqlRawAsync("DELETE FROM medical_record_accesses")));
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            World.WithDbAsync(d => d.Database.ExecuteSqlRawAsync("TRUNCATE medical_record_accesses")));
+    }
+
+    [Fact]
+    public async Task A_patient_with_nothing_shared_opens_their_records_without_a_log_row()
+    {
+        Enable(FeatureKeys.PatientRecords);
+        var patient = await World.NewPatientAsync();
+        Assert.Equal(200, (int)(await patient.Client.GetAsync("/api/v1/me/records")).StatusCode);
+        var userId = patient.User!.Id;
+        Assert.Equal(0, await World.WithDbAsync(d => d.MedicalRecordAccesses.CountAsync(a => a.PatientUserId == userId)));
+    }
+}
