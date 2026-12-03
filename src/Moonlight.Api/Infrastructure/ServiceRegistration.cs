@@ -152,7 +152,9 @@ public static class ServiceRegistration
         AddPhase2Providers(services, configuration, environment);
 
         services.AddSingleton<IPhotoStorage, LocalDiskPhotoStorage>();
-        services.AddSingleton<IRecordFileStorage, LocalDiskRecordFileStorage>();
+        services.AddSingleton<IRecordFileStorage>(sp =>
+            S3RecordFileStorage.TryCreate(sp.GetRequiredService<IOptions<StorageOptions>>().Value)
+            ?? ActivatorUtilities.CreateInstance<LocalDiskRecordFileStorage>(sp));
         services.AddScoped<MessageDispatcher>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ReminderProcessor>();
