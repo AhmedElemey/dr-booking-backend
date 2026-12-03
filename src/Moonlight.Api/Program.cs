@@ -50,6 +50,7 @@ app.WarnIfForwardingUntrusted();
 
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
+app.UseMiddleware<ServerErrorMetricsMiddleware>();
 app.UseStatusCodePages(context => Problems.WriteAsync(context.HttpContext, ErrorCodes.FromStatus(context.HttpContext.Response.StatusCode)));
 
 var clinicName = app.Services.GetRequiredService<ClinicConfig>().Name.En;
