@@ -83,5 +83,17 @@ public class MedicalRecordAccessTests(PostgresFixture db) : Phase2TestBase(db, n
             World.WithDbAsync(d => d.Database.ExecuteSqlRawAsync("UPDATE medical_record_accesses SET action = 'Viewed'")));
         await Assert.ThrowsAnyAsync<Exception>(() =>
             World.WithDbAsync(d => d.Database.ExecuteSqlRawAsync("DELETE FROM medical_record_accesses")));
+        await Assert.ThrowsAnyAsync<Exception>(() =>
+            World.WithDbAsync(d => d.Database.ExecuteSqlRawAsync("TRUNCATE medical_record_accesses")));
+    }
+
+    [Fact]
+    public async Task A_patient_with_nothing_shared_opens_their_records_without_a_log_row()
+    {
+        Enable(FeatureKeys.PatientRecords);
+        var patient = await World.NewPatientAsync();
+        Assert.Equal(200, (int)(await patient.Client.GetAsync("/api/v1/me/records")).StatusCode);
+        var userId = patient.User!.Id;
+        Assert.Equal(0, await World.WithDbAsync(d => d.MedicalRecordAccesses.CountAsync(a => a.PatientUserId == userId)));
     }
 }
