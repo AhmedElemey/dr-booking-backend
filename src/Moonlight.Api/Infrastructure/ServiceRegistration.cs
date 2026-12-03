@@ -120,6 +120,7 @@ public static class ServiceRegistration
         // Persistence
         services.AddDbContext<MoonlightDbContext>(options => options.UseNpgsql(connectionString).UseSnakeCaseNamingConvention());
         services.AddHealthChecks().AddNpgSql(connectionString, name: "database");
+        services.AddSingleton<ServerErrorMetrics>();
 
         // Cross-cutting
         services.AddHttpContextAccessor();
