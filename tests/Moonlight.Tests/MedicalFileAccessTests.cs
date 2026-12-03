@@ -43,7 +43,7 @@ public class MedicalFileAccessTests(PostgresFixture db) : Phase2TestBase(db, new
         Assert.Equal(200, (int)(await Staff.Client.GetAsync($"/api/v1/dashboard/records/{entry}/attachment")).StatusCode);
         Assert.Equal(200, (int)(await patient.Client.GetAsync($"/api/v1/me/records/{entry}/attachment")).StatusCode);
 
-        var rows = (await Staff.GetAsync($"/api/v1/dashboard/records/{entry}/access-log")).EnumerateArray().ToList();
+        var rows = (await Staff.GetAsync($"/api/v1/dashboard/records/{entry}/access-log")).Body.EnumerateArray().ToList();
         Assert.Equal(3, rows.Count);
         Assert.Equal(1, rows.Count(r => r.GetProperty("action").GetString() == "Uploaded"));
         Assert.Equal(2, rows.Count(r => r.GetProperty("action").GetString() == "Downloaded"));
