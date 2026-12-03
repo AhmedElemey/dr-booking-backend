@@ -11,6 +11,10 @@ public class MedicalRecordAccess
 
     public Guid PatientUserId { get; set; }
 
+    // Set when the row is about a family member's record rather than the account holder's. No foreign key,
+    // for the same reason as ResourceId.
+    public Guid? FamilyMemberId { get; set; }
+
     // No foreign key on purpose: the row has to outlive the record it describes.
     public Guid ResourceId { get; set; }
 
