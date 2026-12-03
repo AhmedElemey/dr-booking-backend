@@ -1,7 +1,8 @@
 name: Database backup
 
-# Nightly logical backup of the clinic database. The dump is kept as a workflow
-# artifact for 30 days; docs/BACKUP-RESTORE.md explains how to restore it.
+# Nightly encrypted logical backup of the clinic database to private object storage.
+# Nothing is kept in GitHub: the dump is encrypted on the runner and the ciphertext goes
+# straight to a private bucket. See docs/BACKUP-RESTORE.md for the design and the runbook.
 
 on:
   schedule:
@@ -16,33 +17,52 @@ permissions:
   contents: read
 
 jobs:
-  dump:
+  backup:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Check the database secret is configured
+      - name: Check the required secrets exist
         env:
-          CONN: ${{ secrets.DATABASE_URL }}
+          DB_CONN: ${{ secrets.DATABASE_URL }}
+          AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+          S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
         run: |
-          if [ -z "$CONN" ]; then
-            echo "::error::Repository secret DATABASE_URL is not set. Add the production Npgsql connection string (Host=...;Port=...;Database=...;Username=...;Password=...) under Settings > Secrets and variables > Actions."
+          set -euo pipefail
+          missing=""
+          [ -z "$DB_CONN" ] && missing="$missing DATABASE_URL"
+          [ -z "$AGE_RECIPIENT" ] && missing="$missing BACKUP_AGE_RECIPIENT"
+          [ -z "$S3_BUCKET" ] && missing="$missing BACKUP_S3_BUCKET"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secrets:$missing. See docs/BACKUP-RESTORE.md."
             exit 1
           fi
 
-      - name: Install the Postgres client
+      - name: Install the Postgres client and age
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client-16
+          sudo apt-get install -y --no-install-recommends postgresql-client-16 age
 
-      - name: Dump the database
+      - name: Dump and encrypt
         env:
-          CONN: ${{ secrets.DATABASE_URL }}
+          DB_CONN: ${{ secrets.DATABASE_URL }}
+          AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
         run: |
+          # Never "set -x" in this step: it handles the connection string.
           set -euo pipefail
 
-          # The repo stores connection strings in Npgsql form; the client tools want PG* variables.
-          # Exported in this step: values written to $GITHUB_ENV only reach later steps.
-          IFS=';' read -ra parts <<< "$CONN"
+          # Print a client error with the connection string and password masked.
+          redact() {
+            sed -E 's/([Pp]assword)=[^;[:space:]]+/\1=***/g; s/[A-Za-z0-9._-]+:[^@[:space:]]+@/***:***@/g' "$1" | tail -20
+          }
+
+          workdir="$RUNNER_TEMP/backup"
+          rm -rf "$workdir"
+          mkdir -p "$workdir"
+          chmod 700 "$workdir"
+
+          # Parse the Npgsql connection string into the PG* variables libpq reads.
+          # The value is never echoed, never written to $GITHUB_ENV, and never passed as an argument.
+          IFS=';' read -ra parts <<< "$DB_CONN"
           for part in "${parts[@]}"; do
             key="${part%%=*}"
             value="${part#*=}"
@@ -55,32 +75,52 @@ jobs:
             esac
           done
           export PGSSLMODE=require
-          SOURCE_PASSWORD="$PGPASSWORD"
 
-          mkdir -p backup
           stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-          file="backup/moonlight-$stamp.dump"
-          pg_dump --format=custom --no-owner --no-privileges --file "$file"
-          echo "BACKUP_FILE=$file" >> "$GITHUB_ENV"
+          plain="$workdir/moonlight-$stamp.dump"
+          encrypted="$plain.age"
 
-          bytes="$(wc -c < "$file")"
-          tables="$(pg_restore --list "$file" | grep -c 'TABLE DATA' || true)"
-          echo "Dump size: $bytes bytes, $tables tables with data."
-
-          # An empty or tiny dump means the connection or the credentials are wrong; fail loudly.
-          if [ "$bytes" -lt 10000 ]; then
-            echo "::error::The dump is only $bytes bytes, which is too small to be a real backup."
-            exit 1
-          fi
-          if [ "$tables" -lt 1 ]; then
-            echo "::error::The dump contains no table data."
+          if ! pg_dump --format=custom --no-owner --no-privileges --file "$plain" 2> "$workdir/err.txt"; then
+            redact "$workdir/err.txt"
+            echo "::error::pg_dump failed; the redacted error is above."
             exit 1
           fi
 
-      - name: Upload the dump
-        uses: actions/upload-artifact@v4
-        with:
-          name: db-backup-${{ github.run_id }}
-          path: backup/*.dump
-          retention-days: 30
-          if-no-files-found: error
+          bytes="$(wc -c < "$plain")"
+          tables="$(pg_restore --list "$plain" | grep -c 'TABLE DATA' || true)"
+          if [ "$bytes" -lt 10000 ] || [ "$tables" -lt 1 ]; then
+            echo "::error::Refusing to upload a dump of $bytes bytes holding $tables tables with data."
+            exit 1
+          fi
+
+          # Encrypt before the file leaves the runner. The bucket only ever holds ciphertext.
+          age --encrypt --recipient "$AGE_RECIPIENT" --output "$encrypted" "$plain"
+          rm -f "$plain"
+
+          {
+            echo "DUMP_FILE=$encrypted"
+            echo "DUMP_KEY=moonlight/$stamp.dump.age"
+          } >> "$GITHUB_ENV"
+
+          echo "Dump: $bytes bytes, $tables tables with data."
+          echo "Encrypted: $(wc -c < "$encrypted") bytes, sha256 $(sha256sum "$encrypted" | cut -d' ' -f1)"
+
+      - name: Upload the encrypted dump
+        env:
+          S3_ENDPOINT: ${{ secrets.BACKUP_S3_ENDPOINT }}
+          S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          DUMP_FILE: ${{ env.DUMP_FILE }}
+          DUMP_KEY: ${{ env.DUMP_KEY }}
+        run: |
+          set -euo pipefail
+          aws s3 cp "$DUMP_FILE" "s3://$S3_BUCKET/$DUMP_KEY" \
+            --endpoint-url "$S3_ENDPOINT" --only-show-errors
+          echo "Uploaded $DUMP_KEY to the private bucket."
+
+      - name: Delete the local ciphertext
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/backup"
