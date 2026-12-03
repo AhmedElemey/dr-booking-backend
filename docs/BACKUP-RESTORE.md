@@ -110,9 +110,10 @@ Restoring is a manual, reviewed step, and the backup is a full logical dump, so 
 is in the target database.
 
 ```bash
-# 1. Download the newest object from the bucket
-aws s3 cp s3://<bucket>/daily/<stamp>.dump.age . --endpoint-url <endpoint>
-#    (older ones kept for a year are under monthly/)
+# 1. Download the newest dump (the backup refreshes the fixed latest.dump.age pointer on every run,
+#    so no list call is ever needed - each bucket key is scoped to its one bucket)
+aws s3 cp s3://<bucket>/daily/latest.dump.age . --endpoint-url <endpoint>
+#    (a specific dated dump is daily/<stamp>.dump.age; the yearly-kept ones are under monthly/)
 
 # 2. Decrypt with the private key
 age --decrypt --identity backup.key --output moonlight.dump <stamp>.dump.age
