@@ -74,6 +74,7 @@ public sealed partial class RecordsService(
     Language lang,
     IRecordFileStorage storage,
     IOptions<StorageOptions> storageOptions,
+    ILogger<RecordsService> log,
     TimeProvider clock)
 {
     public const int MaxAttachmentBytes = 10 * 1024 * 1024;
@@ -261,7 +262,7 @@ public sealed partial class RecordsService(
         await db.SaveChangesAsync(ct);
         if (file is not null)
         {
-            storage.Delete(file);
+            await TryDeleteFileAsync(file);
         }
     }
 
@@ -301,13 +302,13 @@ public sealed partial class RecordsService(
         }
         catch
         {
-            storage.Delete(key);
+            await TryDeleteFileAsync(key);
             throw;
         }
 
         if (previous is not null)
         {
-            storage.Delete(previous);
+            await TryDeleteFileAsync(previous);
         }
 
         return DashboardUrl(entry.Id);
@@ -323,7 +324,7 @@ public sealed partial class RecordsService(
         }
 
         // Open first: a missing file must not be recorded as a download.
-        var result = Open(entry);
+        var result = await OpenAsync(entry, ct);
         LogAccess(MedicalRecordResource.Attachment, entry.Id, MedicalRecordAction.Downloaded, entry);
         await db.SaveChangesAsync(ct);
         return result;
@@ -335,7 +336,7 @@ public sealed partial class RecordsService(
         var userId = current.Id;
         var entry = await db.PatientRecordEntries.AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == id && r.PatientUserId == userId && r.VisibleToPatient, ct) ?? throw ApiException.NotFound();
-        var mine = Open(entry);
+        var mine = await OpenAsync(entry, ct);
         LogAccess(MedicalRecordResource.Attachment, entry.Id, MedicalRecordAction.Downloaded, entry);
         await db.SaveChangesAsync(ct);
         return mine;
@@ -384,9 +385,23 @@ public sealed partial class RecordsService(
         _ => MedicalRecordResource.Entry,
     };
 
-    private AttachmentFileResult Open(PatientRecordEntry entry)
+    // The database change is already saved when a file is removed, so a storage outage must not turn that into a 500.
+    // The file is left behind (orphaned) and only its key is logged, never the exception text or the endpoint.
+    private async Task TryDeleteFileAsync(string key)
     {
-        var stream = entry.AttachmentFile is null ? null : storage.Open(entry.AttachmentFile);
+        try
+        {
+            await storage.DeleteAsync(key, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            log.LogWarning("Could not delete patient file {Key} from storage; it is orphaned.", key);
+        }
+    }
+
+    private async Task<AttachmentFileResult> OpenAsync(PatientRecordEntry entry, CancellationToken ct)
+    {
+        var stream = entry.AttachmentFile is null ? null : await storage.OpenAsync(entry.AttachmentFile, ct);
         return stream is null
             ? throw ApiException.NotFound()
             : new AttachmentFileResult(stream, entry.AttachmentContentType ?? "application/octet-stream", entry.AttachmentFile!);

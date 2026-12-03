@@ -33,9 +33,10 @@ public interface IRecordFileStorage
     /// <summary>Stores the file and returns its key (a file name).</summary>
     Task<string> SaveAsync(string fileName, Stream content, CancellationToken ct);
 
-    Stream? Open(string key);
+    /// <summary>Opens the file, or returns null when the key does not exist.</summary>
+    Task<Stream?> OpenAsync(string key, CancellationToken ct);
 
-    void Delete(string key);
+    Task DeleteAsync(string key, CancellationToken ct);
 }
 
 public sealed class LocalDiskRecordFileStorage(IOptions<StorageOptions> options, IHostEnvironment environment) : IRecordFileStorage
@@ -53,18 +54,20 @@ public sealed class LocalDiskRecordFileStorage(IOptions<StorageOptions> options,
         return key;
     }
 
-    public Stream? Open(string key)
+    public Task<Stream?> OpenAsync(string key, CancellationToken ct)
     {
         var path = Path.Combine(Root(options.Value, environment), Path.GetFileName(key));
-        return File.Exists(path) ? File.OpenRead(path) : null;
+        return Task.FromResult<Stream?>(File.Exists(path) ? File.OpenRead(path) : null);
     }
 
-    public void Delete(string key)
+    public Task DeleteAsync(string key, CancellationToken ct)
     {
         var path = Path.Combine(Root(options.Value, environment), Path.GetFileName(key));
         if (File.Exists(path))
         {
             File.Delete(path);
         }
+
+        return Task.CompletedTask;
     }
 }
