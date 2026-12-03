@@ -97,6 +97,10 @@ want a longer history window without owning a bucket; it still leaves you with a
 | `BACKUP_S3_BUCKET` | The bucket name |
 | `BACKUP_S3_ACCESS_KEY_ID` | Bucket-scoped access key |
 | `BACKUP_S3_SECRET_ACCESS_KEY` | Bucket-scoped secret key |
+| `FILES_S3_ENDPOINT` | Endpoint of the **patient-files** bucket's provider (the files backup needs it) |
+| `FILES_S3_BUCKET` | The patient-files bucket name. Must differ from `BACKUP_S3_BUCKET` |
+| `FILES_S3_ACCESS_KEY_ID` | Access key scoped to the patient-files bucket |
+| `FILES_S3_SECRET_ACCESS_KEY` | Its secret |
 
 Until the secrets exist, both workflows stop on their first step with a message naming the missing
 ones, instead of failing somewhere confusing. The workflows also mask the database host and password
@@ -137,10 +141,40 @@ Run `dotnet ef database update` afterwards if the dump predates a migration prod
 - Run the restore test after any migration that changes the schema, and before a release that touches
   the database.
 
-## Not covered by this PR
+## Patient files
 
-- **Uploaded files.** If patient documents live on the Render disk or in a separate bucket rather than
-  in the database, they need their own backup; this PR only covers the database. Say the word and I
-  will add them.
+Uploaded patient files live in their own private bucket (see [PATIENT-FILES.md](PATIENT-FILES.md)),
+outside the database, so the nightly dump does not cover them. A second nightly workflow,
+`.github/workflows/file-backup.yml`, copies every object in the patient-files bucket into the backup
+bucket:
+
+- Each file is downloaded to the runner, encrypted with the same age public key, and only then
+  written to the backup bucket, so the backup bucket still holds nothing readable.
+- Copies land under `daily/files/<date>/` (and `monthly/files/<date>/` on the first of the month),
+  inside the same `daily/` and `monthly/` prefixes as the database dump, so the same two lifecycle
+  rules (30 and 365 days) expire them. Each night is a full snapshot under a new date folder; the
+  lifecycle rules bound the storage, which suits the free 10 GB tier at clinic scale.
+- The log prints only how many files and bytes were copied. Object keys, which are file names, are
+  never printed.
+- An empty bucket is a notice, not a failure. A download or upload that fails fails the run with a
+  count, never a key.
+- The job reads the patient-files bucket with the same bucket-scoped token the API writes with
+  (`FILES_S3_*` secrets). A read-only token would be tighter still; say the word and the setup gains
+  one.
+
+Restoring one file or a whole snapshot is manual, like the database:
+
+```bash
+# Download the snapshot date you want, decrypt each file, upload it back under its original key
+aws s3 cp s3://<backup-bucket>/daily/files/<date>/ . --recursive --endpoint-url <endpoint>
+age --decrypt --identity backup.key --output <original-key> <original-key>.age
+aws s3 cp <original-key> s3://<files-bucket>/<original-key> --endpoint-url <files-endpoint>
+```
+
+The object key is the file name the API expects, so a restored file is visible to the patient and the
+clinic again without touching the database.
+
+## Not covered
+
 - **Restoring on a schedule.** The test restores into a throwaway container to prove the backup works;
   it never restores into production automatically, by design.
