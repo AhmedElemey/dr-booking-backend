@@ -74,6 +74,18 @@ public sealed class StorageOptions
     // Private folder for patient record attachments. Never served as static files; only through the authorized endpoints.
     public string RecordsPath { get; set; } = "private-records";
 
+    // Patient record attachments in a private S3-compatible bucket. Leave all four empty to keep them on local disk
+    // (development and the hosted demo); set all four to use the bucket. Region defaults to "auto" (Cloudflare R2).
+    public string RecordsBucket { get; set; } = "";
+
+    public string RecordsEndpoint { get; set; } = "";
+
+    public string RecordsAccessKeyId { get; set; } = "";
+
+    public string RecordsSecretAccessKey { get; set; } = "";
+
+    public string RecordsRegion { get; set; } = "auto";
+
     // Public base URL of this API, prefixed to attachment links. Empty: links are relative paths (the Host header is never trusted).
     public string PublicBaseUrl { get; set; } = "";
 }
