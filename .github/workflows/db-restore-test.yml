@@ -96,16 +96,15 @@ jobs:
           key="$workdir/age.key"
           ( umask 077; printf '%s' "$AGE_IDENTITY" > "$key" )
 
-          latest="$(aws s3 ls "s3://$S3_BUCKET/daily/" --endpoint-url "$S3_ENDPOINT" \
-            | awk '{print $4}' | sort | tail -1)"
-          if [ -z "$latest" ]; then
-            echo "::error::No backup object found under daily/ in the bucket. Has the nightly backup ever run?"
+          # No list calls anywhere: every key is scoped to one bucket, so the newest dump is fetched
+          # through the fixed pointer object the backup workflow refreshes on every run.
+          latest="latest.dump.age"
+          if ! aws s3 cp "s3://$S3_BUCKET/daily/$latest" "$workdir/$latest" \
+            --endpoint-url "$S3_ENDPOINT" --only-show-errors; then
+            echo "::error::No backup object found at daily/$latest. Has the nightly backup ever run?"
             exit 1
           fi
           echo "Newest backup object: daily/$latest"
-
-          aws s3 cp "s3://$S3_BUCKET/daily/$latest" "$workdir/$latest" \
-            --endpoint-url "$S3_ENDPOINT" --only-show-errors
 
           age --decrypt --identity "$key" --output "$workdir/dump" "$workdir/$latest"
           rm -f "$key" "$workdir/$latest"
