@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Domain;
 
@@ -23,6 +23,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
     public DbSet<Appointment> Appointments => Set<Appointment>();
 
     public DbSet<AppointmentStatusCorrection> AppointmentStatusCorrections => Set<AppointmentStatusCorrection>();
+
+    public DbSet<MedicalFileAccess> MedicalFileAccesses => Set<MedicalFileAccess>();
 
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
 
@@ -198,6 +200,15 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
             e.HasIndex(c => c.AppointmentId);
             e.HasOne(c => c.Appointment).WithMany().HasForeignKey(c => c.AppointmentId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(c => c.ChangedBy).WithMany().HasForeignKey(c => c.ChangedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<MedicalFileAccess>(e =>
+        {
+            e.Property(a => a.Action).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(a => a.RecordEntryId);
+            e.HasIndex(a => a.PatientUserId);
+            e.HasIndex(a => new { a.ClinicId, a.CreatedAt });
+            e.HasOne(a => a.Actor).WithMany().HasForeignKey(a => a.ActorUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<User>(e =>
