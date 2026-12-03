@@ -156,6 +156,11 @@ jobs:
             --endpoint-url "$S3_ENDPOINT" --only-show-errors
           echo "Uploaded daily/$DUMP_NAME to the private bucket."
 
+          # A fixed pointer object lets the restore test fetch the newest dump without any list call:
+          # every key is scoped to one bucket, so nothing may enumerate buckets or objects.
+          aws s3 cp "s3://$S3_BUCKET/daily/$DUMP_NAME" "s3://$S3_BUCKET/daily/latest.dump.age" \
+            --endpoint-url "$S3_ENDPOINT" --only-show-errors
+
           # The first dump of each month is also kept under monthly/, with its own, longer, lifecycle rule.
           if [ "$(date -u +%d)" = "01" ]; then
             aws s3 cp "s3://$S3_BUCKET/daily/$DUMP_NAME" "s3://$S3_BUCKET/monthly/$DUMP_NAME" \
