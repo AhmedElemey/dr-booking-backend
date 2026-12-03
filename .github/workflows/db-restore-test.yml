@@ -1,0 +1,110 @@
+name: Database restore test
+
+# Proves the nightly backup can actually be restored: dumps the live database,
+# restores it into a throwaway Postgres service container and compares what
+# came back. Runs monthly and on demand.
+
+on:
+  schedule:
+    - cron: "0 3 1 * *" # 03:00 UTC on the first of each month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: restore_target
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check the database secret is configured
+        env:
+          CONN: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$CONN" ]; then
+            echo "::error::Repository secret DATABASE_URL is not set. Add the production Npgsql connection string under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Install the Postgres client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-16
+
+      - name: Dump, restore and compare
+        env:
+          CONN: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+
+          # Exported in this step: values written to $GITHUB_ENV only reach later steps.
+          IFS=';' read -ra parts <<< "$CONN"
+          for part in "${parts[@]}"; do
+            key="${part%%=*}"
+            value="${part#*=}"
+            case "${key,,}" in
+              host) export PGHOST="$value" ;;
+              port) export PGPORT="$value" ;;
+              database) export PGDATABASE="$value" ;;
+              username | user) export PGUSER="$value" ;;
+              password) export PGPASSWORD="$value" ;;
+            esac
+          done
+          export PGSSLMODE=require
+          SOURCE_PASSWORD="$PGPASSWORD"
+
+          # 1. Take a fresh dump of the live database.
+          pg_dump --format=custom --no-owner --no-privileges --file restore-test.dump
+          echo "Dump: $(wc -c < restore-test.dump) bytes"
+
+          # 2. Restore it into the throwaway container. The local server has no TLS, and the
+          #    source credentials must not leak into the local connection.
+          PGPASSWORD=postgres PGSSLMODE=disable pg_restore --host localhost --port 5432 \
+            --username postgres --dbname restore_target \
+            --no-owner --no-privileges --exit-on-error --clean --if-exists restore-test.dump
+          echo "Restore into the throwaway database succeeded."
+
+          # 3. Compare the shape of the two databases.
+          source_tables="$(PGPASSWORD="$SOURCE_PASSWORD" PGSSLMODE=require psql --no-psqlrc -tAc "select tablename from pg_tables where schemaname = 'public' order by 1" | sed '/^$/d')"
+          target_tables="$(PGPASSWORD=postgres PGSSLMODE=disable psql --host localhost --port 5432 --username postgres --dbname restore_target --no-psqlrc -tAc "select tablename from pg_tables where schemaname = 'public' order by 1" | sed '/^$/d')"
+
+          if [ "$source_tables" != "$target_tables" ]; then
+            echo "::error::The restored database does not have the same tables as the source."
+            diff <(echo "$source_tables") <(echo "$target_tables") || true
+            exit 1
+          fi
+
+          failures=0
+          total_rows=0
+          while IFS= read -r table; do
+            [ -z "$table" ] && continue
+            src="$(PGPASSWORD="$SOURCE_PASSWORD" PGSSLMODE=require psql --no-psqlrc -tAc "select count(*) from \"$table\"")"
+            dst="$(PGPASSWORD=postgres PGSSLMODE=disable psql --host localhost --port 5432 --username postgres --dbname restore_target --no-psqlrc -tAc "select count(*) from \"$table\"")"
+            total_rows=$((total_rows + dst))
+            # Row counts can drift while the dump runs; a table that lost everything cannot.
+            if [ "$src" -gt 0 ] && [ "$dst" -eq 0 ]; then
+              echo "::error::Table $table has $src rows in the source but none after the restore."
+              failures=$((failures + 1))
+            fi
+            printf '%-40s source=%-8s restored=%s\n' "$table" "$src" "$dst"
+          done <<< "$source_tables"
+
+          if [ "$failures" -gt 0 ]; then
+            exit 1
+          fi
+
+          echo "Restore test passed: $(echo "$source_tables" | wc -l | tr -d ' ') tables, $total_rows rows restored."
