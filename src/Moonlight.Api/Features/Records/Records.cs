@@ -516,6 +516,12 @@ public sealed partial class RecordsService(
         {
             throw ApiException.Validation("familyMemberId", "The family member does not belong to this patient.");
         }
+
+        // A clinic only sees a family member it has actually seen: one with a booking in this clinic.
+        if (!await scope.Appointments().AnyAsync(a => a.FamilyMemberId == memberId, ct))
+        {
+            throw ApiException.NotFound();
+        }
     }
 
     private async Task<List<RecordDto>> ToRecordDtosAsync(IReadOnlyCollection<PatientRecordEntry> entries, CancellationToken ct)

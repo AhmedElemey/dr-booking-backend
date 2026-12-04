@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Payments;
 using Moonlight.Api.Infrastructure.Payments;
 
 namespace Moonlight.Tests;
@@ -133,8 +134,44 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         // the automatic refund is in the money log too: who cancelled, and why
         var audit = Assert.Single(await RefundsAsync(paymentId));
         Assert.Equal(patient.User!.Id, audit.RefundedByUserId);
+        Assert.False(audit.RefundedBySystem);
         Assert.Equal(PaymentMethod.Online, audit.Method);
         Assert.Equal("إلغاء الحجز", audit.Reason);
+    }
+
+    [Fact]
+    public async Task Automatic_refund_without_a_signed_in_user_is_recorded_as_the_system()
+    {
+        Enable(FeatureKeys.OnlinePayments);
+        var (id, patient) = await BookedAsync();
+        var paymentId = (await patient.PostAsync($"{Patient(id)}/pay", new { returnUrl = ReturnUrl }))["paymentId"].GetGuid();
+        await WebhookAsync(paymentId, true);
+
+        // A job cancels the booking: no signed-in user, so the audit row says the system did it.
+        await using var scope = Factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<PaymentService>().RefundOnCancelAsync(id, CancellationToken.None);
+
+        var audit = Assert.Single(await RefundsAsync(paymentId));
+        Assert.Null(audit.RefundedByUserId);
+        Assert.True(audit.RefundedBySystem);
+        Assert.Equal("إلغاء الحجز", audit.Reason);
+    }
+
+    [Fact]
+    public async Task Automatic_refund_stays_off_the_provider_while_online_payments_are_off()
+    {
+        Enable(FeatureKeys.OnlinePayments);
+        var (id, patient) = await BookedAsync();
+        var paymentId = (await patient.PostAsync($"{Patient(id)}/pay", new { returnUrl = ReturnUrl }))["paymentId"].GetGuid();
+        await WebhookAsync(paymentId, true);
+        Disable(FeatureKeys.OnlinePayments);
+
+        var cancelled = await patient.PostAsync($"{Patient(id)}/cancel");
+
+        Assert.Equal(200, cancelled.StatusCode);
+        // No provider call with the switch off: the payment stays Paid for a manual refund at the desk.
+        Assert.Equal(PaymentStatus.Paid, (await PaymentAsync(paymentId)).Status);
+        Assert.Empty(await RefundsAsync(paymentId));
     }
 
     private Task<List<PaymentRefund>> RefundsAsync(Guid paymentId) =>

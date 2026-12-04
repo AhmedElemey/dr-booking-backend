@@ -10,9 +10,12 @@ public class PaymentRefund
 
     public Payment? Payment { get; set; }
 
-    public Guid RefundedByUserId { get; set; }
+    // Null when the system refunded on its own (a cancellation from a job); RefundedBySystem says so.
+    public Guid? RefundedByUserId { get; set; }
 
     public User? RefundedBy { get; set; }
+
+    public bool RefundedBySystem { get; set; }
 
     public PaymentMethod Method { get; set; }
 

@@ -1277,7 +1277,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("reason");
 
-                    b.Property<Guid>("RefundedByUserId")
+                    b.Property<bool>("RefundedBySystem")
+                        .HasColumnType("boolean")
+                        .HasColumnName("refunded_by_system");
+
+                    b.Property<Guid?>("RefundedByUserId")
                         .HasColumnType("uuid")
                         .HasColumnName("refunded_by_user_id");
 
@@ -2261,7 +2265,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("RefundedByUserId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_payment_refunds_users_refunded_by_user_id");
 
                     b.Navigation("Payment");

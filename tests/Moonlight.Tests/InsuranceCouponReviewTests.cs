@@ -29,13 +29,22 @@ public class InsuranceTests(PostgresFixture db) : Phase2TestBase(db)
         var provider = await NewProviderAsync();
         var inactive = (await (await PlatformAdminAsync()).PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = "x", nameEn = "Hidden", isActive = false })).Id;
 
+        // Nobody accepts it yet, so a patient has no reason to see it in the list.
         var publicList = await World.Anonymous().GetAsync("/api/v1/insurance-providers", "en");
         var names = publicList.Body.EnumerateArray().Select(p => p.GetProperty("name").GetString()).ToList();
-        Assert.Contains("Misr Insurance", names);
+        Assert.DoesNotContain("Misr Insurance", names);
         Assert.DoesNotContain("Hidden", names);
 
         var assigned = await Staff.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}/insurance-providers", new { providerIds = new[] { provider } });
         Assert.Equal(200, assigned.StatusCode);
+
+        // Once a doctor in an insurance-enabled clinic accepts it, it shows up - for the clinic's own screen too.
+        var afterAssign = (await World.Anonymous().GetAsync("/api/v1/insurance-providers", "en")).Body.EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString()).ToList();
+        Assert.Contains("Misr Insurance", afterAssign);
+        Assert.DoesNotContain("Hidden", afterAssign);
+        var clinicList = await World.Anonymous().GetAsync($"/api/v1/insurance-providers?clinicId={Clinic.Id}", "en");
+        Assert.Contains("Misr Insurance", clinicList.Body.EnumerateArray().Select(p => p.GetProperty("name").GetString()));
         var profile = await World.Anonymous().GetAsync($"/api/v1/doctors/{Doctor.Id}");
         Assert.Equal(provider, Assert.Single(profile["insuranceProviders"].EnumerateArray()).GetProperty("id").GetGuid());
 

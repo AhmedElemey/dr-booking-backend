@@ -435,6 +435,20 @@ public sealed class PaymentService(
                 await tx.CommitAsync(ct);
             }
 
+            // An online refund needs the provider, exactly like a manual one: with the clinic's switch off it waits for
+            // the desk instead of calling Paymob.
+            var clinicId = await db.Appointments.AsNoTracking()
+                .Where(a => a.Id == appointmentId).Select(a => (Guid?)a.Slot!.ClinicId).FirstOrDefaultAsync(ct);
+            if (clinicId is { } cancelledClinic && !features.IsEnabled(FeatureKeys.OnlinePayments, cancelledClinic))
+            {
+                if (toRefund.Count > 0)
+                {
+                    logger.LogWarning("Online refunds are off for clinic {ClinicId}; {Count} paid payment(s) of appointment {AppointmentId} stay for a manual refund.", cancelledClinic, toRefund.Count, appointmentId);
+                }
+
+                return;
+            }
+
             foreach (var id in toRefund)
             {
                 if (!await ClaimRefundAsync(id, ct))
@@ -467,7 +481,8 @@ public sealed class PaymentService(
             db.PaymentRefunds.Add(new PaymentRefund
             {
                 PaymentId = payment.Id,
-                RefundedByUserId = current.Id,
+                RefundedByUserId = current.IsAuthenticated ? current.Id : null,
+                RefundedBySystem = !current.IsAuthenticated,
                 Method = payment.Method,
                 AmountEgp = payment.AmountEgp,
                 Reason = "إلغاء الحجز",
