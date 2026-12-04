@@ -56,4 +56,73 @@ public sealed class StorageEndpointTests
     {
         Assert.Null(S3RecordFileStorage.TryCreate(new StorageOptions()));
     }
+
+    private static StorageOptions PhotoOptions(string endpoint) => new()
+    {
+        PhotosBucket = "drbooking-doctor-photos",
+        PhotosEndpoint = endpoint,
+        PhotosAccessKeyId = "test-key",
+        PhotosSecretAccessKey = "test-secret",
+        PhotosRegion = "eu-central-003",
+    };
+
+    [Theory]
+    [InlineData("http://127.0.0.1:9000", true)]
+    [InlineData("http://[::1]:9000", true)]
+    [InlineData("http://localhost:9000", true)]
+    [InlineData("https://s3.eu-central-003.backblazeb2.com", true)]
+    // Plain http to a public host is the TLS failure the rule exists to prevent, so only loopback may use it.
+    [InlineData("http://example.com", false)]
+    [InlineData("http://s3.eu-central-003.backblazeb2.com", false)]
+    [InlineData("https://s3.eu-central-003.backblazeb2.com/patient-files", false)]
+    public void The_shared_rule_accepts_https_and_loopback_http_only(string endpoint, bool usable)
+    {
+        Assert.Equal(usable, S3Endpoint.IsUsable(endpoint, out _));
+    }
+
+    [Fact]
+    public void Both_storages_follow_the_one_rule()
+    {
+        // The patient-file storage used to carry a private copy of this rule, which drifted: the copy allowed loopback http
+        // while the shared one did not. Both now call S3Endpoint, so the two must agree on every value.
+        string[] endpoints =
+        [
+            "http://127.0.0.1:9000",
+            "http://example.com",
+            "https://s3.eu-central-003.backblazeb2.com",
+            "https://s3.eu-central-003.backblazeb2.com/path",
+            "https://s3.eu-central-003.backblazeb2.com ",
+        ];
+
+        foreach (var endpoint in endpoints)
+        {
+            var usable = S3Endpoint.IsUsable(endpoint, out _);
+            Assert.Equal(usable, RecordStorageAccepts(endpoint));
+            Assert.Equal(usable, PhotoStorageAccepts(endpoint));
+        }
+    }
+
+    private static bool RecordStorageAccepts(string endpoint)
+    {
+        try
+        {
+            return S3RecordFileStorage.TryCreate(Options(endpoint)) is not null;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static bool PhotoStorageAccepts(string endpoint)
+    {
+        try
+        {
+            return S3PhotoStorage.TryCreate(PhotoOptions(endpoint)) is not null;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
 }
