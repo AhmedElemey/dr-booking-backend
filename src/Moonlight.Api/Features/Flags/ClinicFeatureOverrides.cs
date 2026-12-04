@@ -6,7 +6,7 @@ namespace Moonlight.Api.Features.Flags;
 
 /// <summary>
 /// In-memory copy of the platform admin's per-clinic feature overrides (table clinic_feature_overrides).
-/// Loaded once at startup and refreshed in the background by <see cref="ClinicFeatureOverridesRefresher"/>; the admin API
+/// Loaded at startup (a failed first load stops the host) and refreshed in the background by <see cref="ClinicFeatureOverridesRefresher"/>; the admin API
 /// also keeps it current on every write. Reading it never touches the database, takes no lock and blocks no thread.
 /// </summary>
 public sealed class ClinicFeatureOverrides(IServiceScopeFactory scopes)
@@ -71,16 +71,34 @@ public sealed class ClinicFeatureOverrides(IServiceScopeFactory scopes)
 
 /// <summary>
 /// Loads <see cref="ClinicFeatureOverrides"/> when the host starts and refreshes it every minute, so a booking request never
-/// loads it itself. A failed load is logged and retried shortly; until one succeeds the deployment-wide switches apply.
+/// loads it itself. The first load is tried five times, five seconds apart (a serverless database can need a few seconds to
+/// wake); if all fail the host does not start (the platform restarts the service), so a clinic never runs on wrong settings. A refresh that fails after a successful load is logged and the last good copy keeps serving.
 /// </summary>
-public sealed class ClinicFeatureOverridesRefresher(ClinicFeatureOverrides overrides, ILogger<ClinicFeatureOverridesRefresher> logger) : BackgroundService
+public sealed class ClinicFeatureOverridesRefresher(
+    ClinicFeatureOverrides overrides,
+    ILogger<ClinicFeatureOverridesRefresher> logger,
+    TimeSpan? startRetryDelay = null) : BackgroundService
 {
     internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
-    internal static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(5);
+    internal const int StartAttempts = 5;
 
     public override async Task StartAsync(CancellationToken cancellationToken)
     {
-        await TryRefreshAsync(cancellationToken);
+        var delay = startRetryDelay ?? TimeSpan.FromSeconds(5);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await overrides.RefreshAsync(cancellationToken);
+                break;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && attempt < StartAttempts)
+            {
+                logger.LogWarning(ex, "Loading the clinic feature overrides failed (attempt {Attempt} of {Attempts}); trying again in {Delay}.", attempt, StartAttempts, delay);
+                await Task.Delay(delay, cancellationToken);
+            }
+        }
+
         await base.StartAsync(cancellationToken);
     }
 
@@ -90,8 +108,8 @@ public sealed class ClinicFeatureOverridesRefresher(ClinicFeatureOverrides overr
         {
             while (!stoppingToken.IsCancellationRequested)
             {
-                await Task.Delay(overrides.IsLoaded ? Interval : RetryInterval, stoppingToken);
-                await TryRefreshAsync(stoppingToken);
+                await Task.Delay(Interval, stoppingToken);
+                await RefreshQuietlyAsync(stoppingToken);
             }
         }
         catch (OperationCanceledException)
@@ -100,7 +118,8 @@ public sealed class ClinicFeatureOverridesRefresher(ClinicFeatureOverrides overr
         }
     }
 
-    private async Task TryRefreshAsync(CancellationToken ct)
+    /// <summary>One background refresh. A failure is logged, never thrown: the previous copy stays in use.</summary>
+    public async Task RefreshQuietlyAsync(CancellationToken ct)
     {
         try
         {
@@ -108,7 +127,7 @@ public sealed class ClinicFeatureOverridesRefresher(ClinicFeatureOverrides overr
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogWarning(ex, "Loading the clinic feature overrides failed; the previous copy stays in use and the load is retried.");
+            logger.LogWarning(ex, "Refreshing the clinic feature overrides failed; the last good copy stays in use.");
         }
     }
 }
