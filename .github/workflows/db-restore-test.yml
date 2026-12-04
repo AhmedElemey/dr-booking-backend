@@ -83,7 +83,7 @@ jobs:
           S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
           AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
+          AWS_DEFAULT_REGION: eu-central-003  # the B2 region; "auto" is R2-only
         run: |
           # Never "set -x" in this step: it handles the private key.
           set -euo pipefail
@@ -99,12 +99,22 @@ jobs:
           # No list calls anywhere: every key is scoped to one bucket, so the newest dump is fetched
           # through the fixed pointer object the backup workflow refreshes on every run.
           latest="latest.dump.age"
-          if ! aws s3 cp "s3://$S3_BUCKET/daily/$latest" "$workdir/$latest" \
-            --endpoint-url "$S3_ENDPOINT" --only-show-errors; then
+          if ! lastmod="$(aws s3api head-object --bucket "$S3_BUCKET" --key "daily/$latest" \
+            --endpoint-url "$S3_ENDPOINT" --query LastModified --output text 2>/dev/null)"; then
             echo "::error::No backup object found at daily/$latest. Has the nightly backup ever run?"
             exit 1
           fi
-          echo "Newest backup object: daily/$latest"
+          # B2 keeps versions, so a stale pointer would otherwise restore an old dump silently:
+          # refuse one last modified more than two days ago.
+          age_s=$(( $(date -u +%s) - $(date -u -d "$lastmod" +%s) ))
+          echo "Newest backup object: daily/$latest (last modified $lastmod, $age_s seconds ago)."
+          if [ "$age_s" -gt 172800 ]; then
+            echo "::error::daily/$latest is older than two days. The nightly backup may have stopped."
+            exit 1
+          fi
+
+          aws s3 cp "s3://$S3_BUCKET/daily/$latest" "$workdir/$latest" \
+            --endpoint-url "$S3_ENDPOINT" --only-show-errors
 
           age --decrypt --identity "$key" --output "$workdir/dump" "$workdir/$latest"
           rm -f "$key" "$workdir/$latest"
