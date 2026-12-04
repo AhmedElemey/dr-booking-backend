@@ -50,12 +50,25 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/reports/revenue",
     ];
 
-    // Shared platform rows: a clinic may read them but only the platform admin may change them, so 403 is the right answer.
-    private static readonly HashSet<string> PlatformAdminOnly =
+    // Shared platform rows a clinic may read but not change, and the access log only a clinic admin may open: 403 is the answer.
+    private static readonly HashSet<string> ForbiddenRoutes =
     [
         "POST /api/v1/dashboard/insurance-providers",
         "PUT /api/v1/dashboard/insurance-providers/{id}",
         "DELETE /api/v1/dashboard/insurance-providers/{id}",
+        "GET /api/v1/dashboard/patients/{userId}/access-log",
+    ];
+
+    // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.
+    private static readonly HashSet<string> OwnClinicRoutes =
+    [
+        "GET /api/v1/dashboard/clinic",
+        "PUT /api/v1/dashboard/clinic",
+        "POST /api/v1/dashboard/holidays",
+        "POST /api/v1/dashboard/holidays/import-egypt",
+        "POST /api/v1/dashboard/coupons",
+        "POST /api/v1/dashboard/recall-campaigns",
+        "POST /api/v1/dashboard/working-hours-templates",
     ];
 
     private MoonlightApiFactory _factory = null!;
@@ -392,9 +405,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
                 continue;
             }
 
-            var allowed = PlatformAdminOnly.Contains(key)
+            var allowed = ForbiddenRoutes.Contains(key)
                 ? response.StatusCode == 403
-                : response.StatusCode == 404 || (BodyMayFailFirst.Contains(key) && response.StatusCode == 400);
+                : OwnClinicRoutes.Contains(key)
+                    ? response.StatusCode is 200 or 201
+                    : response.StatusCode == 404 || (BodyMayFailFirst.Contains(key) && response.StatusCode == 400);
             if (!allowed)
             {
                 failures.Add($"{key} -> {(int)response.StatusCode} {response.Code}");
@@ -402,6 +417,18 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         }
 
         Assert.True(failures.Count == 0, string.Join("\n", failures));
+
+        // Nothing above may have written into clinic B, and none of its rows may have moved.
+        var clinicB = await _world.WithDbAsync(d => d.Clinics.AsNoTracking().FirstAsync(c => c.Id == _clinicB.Id));
+        Assert.Equal(_clinicB.NameEn, clinicB.NameEn);
+        Assert.Equal(1, await _world.WithDbAsync(d => d.Doctors.CountAsync(x => x.ClinicId == _clinicB.Id)));
+        Assert.Equal(1, await _world.WithDbAsync(d => d.Coupons.CountAsync(x => x.ClinicId == _clinicB.Id)));
+        Assert.Equal(1, await _world.WithDbAsync(d => d.ClinicHolidays.CountAsync(x => x.ClinicId == _clinicB.Id)));
+        Assert.Equal(1, await _world.WithDbAsync(d => d.WorkingHoursTemplates.CountAsync(x => x.ClinicId == _clinicB.Id)));
+        Assert.Equal(1, await _world.WithDbAsync(d => d.PatientRecordEntries.CountAsync(x => x.ClinicId == _clinicB.Id)));
+        Assert.Equal(1, await _world.WithDbAsync(d => d.RecallCampaigns.CountAsync(x => x.ClinicId == _clinicB.Id)));
+        Assert.Equal(1, await _world.WithDbAsync(d => d.Payments.CountAsync(x => x.Id == _paymentB && x.Status == PaymentStatus.Paid)));
+        Assert.Equal(1, await _world.WithDbAsync(d => d.Appointments.CountAsync(x => x.Id == _appointmentB)));
     }
 
     [Fact]
