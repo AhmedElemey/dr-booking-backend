@@ -349,15 +349,16 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/coupons"] = s => s.GetAsync("/api/v1/dashboard/coupons"),
             ["POST /api/v1/dashboard/coupons"] = s => s.PostAsync("/api/v1/dashboard/coupons", couponBody),
             ["GET /api/v1/dashboard/coupons/{id}"] = s => s.GetAsync($"/api/v1/dashboard/coupons/{_couponB}"),
-            ["PUT /api/v1/dashboard/coupons/{id}"] = s => s.PutAsync($"/api/v1/dashboard/coupons/{_couponB}", couponBody),
+            // A distinct code: the coupon of this run is already in clinic A, and a code is unique per clinic.
+            ["PUT /api/v1/dashboard/coupons/{id}"] = s => s.PutAsync($"/api/v1/dashboard/coupons/{_couponB}", new Dictionary<string, object?>(couponBody) { ["code"] = $"ISOU{run}X20" }),
             ["DELETE /api/v1/dashboard/coupons/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/coupons/{_couponB}"),
             ["GET /api/v1/dashboard/coupons/{id}/redemptions"] = s => s.GetAsync($"/api/v1/dashboard/coupons/{_couponB}/redemptions"),
 
             // recall campaigns
             ["GET /api/v1/dashboard/recall-campaigns"] = s => s.GetAsync("/api/v1/dashboard/recall-campaigns"),
-            ["POST /api/v1/dashboard/recall-campaigns"] = s => s.PostAsync("/api/v1/dashboard/recall-campaigns", new { name = $"c{run}", messageAr = "رسالة", messageEn = "message", channel = "WhatsApp", monthsSinceLastVisit = 6 }),
+            ["POST /api/v1/dashboard/recall-campaigns"] = s => s.PostAsync("/api/v1/dashboard/recall-campaigns", new { name = $"c{run}", messageAr = "رسالة", messageEn = "message", channel = "WhatsApp", monthsSinceLastVisit = 6, mode = "OneOff" }),
             ["GET /api/v1/dashboard/recall-campaigns/{id}"] = s => s.GetAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}"),
-            ["PUT /api/v1/dashboard/recall-campaigns/{id}"] = s => s.PutAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}", new { name = $"c{run}b", messageAr = "ر", messageEn = "m", channel = "WhatsApp", monthsSinceLastVisit = 6 }),
+            ["PUT /api/v1/dashboard/recall-campaigns/{id}"] = s => s.PutAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}", new { name = $"c{run}b", messageAr = "ر", messageEn = "m", channel = "WhatsApp", monthsSinceLastVisit = 6, mode = "OneOff" }),
             ["DELETE /api/v1/dashboard/recall-campaigns/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}"),
             ["POST /api/v1/dashboard/recall-campaigns/{id}/preview"] = s => s.PostAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}/preview"),
             ["POST /api/v1/dashboard/recall-campaigns/{id}/send-now"] = s => s.PostAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}/send-now"),
