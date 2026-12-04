@@ -162,6 +162,8 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
         };
         db.Clinics.Add(clinic);
         await db.SaveChangesAsync(ct);
+        // The cached "only clinic of the deployment" changes with the first clinic.
+        await overrides.RefreshAsync(ct);
         return ClinicManagementService.ToDto(clinic);
     }
 
