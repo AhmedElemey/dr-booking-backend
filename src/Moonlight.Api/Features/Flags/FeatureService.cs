@@ -65,6 +65,9 @@ public static class FeatureSources
     public const string Console = "console";
     public const string Cache = "cache";
     public const string Defaults = "defaults";
+
+    /// <summary>A per-clinic override from the platform admin is in force for the clinic that was asked about.</summary>
+    public const string Override = "override";
 }
 
 public sealed record FeatureSnapshot(IReadOnlyDictionary<string, bool> Features, string Source, DateTime UpdatedAt);
@@ -101,6 +104,16 @@ public sealed class FeatureService
         }
 
         return IsGlobalEnabled(key);
+    }
+
+    /// <summary>
+    /// The <c>source</c> to report for a clinic: <c>override</c> when the platform admin set any switch for it, else the
+    /// deployment-wide source (<c>console</c>, <c>cache</c> or <c>defaults</c>).
+    /// </summary>
+    public string SourceFor(Guid? clinicId)
+    {
+        var id = clinicId ?? _clinic.Value ?? _overrides?.SoleClinicId;
+        return id is { } clinic && _overrides?.HasAny(clinic) == true ? FeatureSources.Override : _current.Source;
     }
 
     private bool IsGlobalEnabled(string key) => _current.Features.TryGetValue(key, out var on) && on;

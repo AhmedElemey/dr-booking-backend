@@ -26,6 +26,9 @@ public sealed class ClinicFeatureOverrides(IServiceScopeFactory scopes)
     public bool? Get(Guid clinicId, string key) =>
         _state.Overrides.TryGetValue(clinicId, out var map) && map.TryGetValue(key, out var on) ? on : null;
 
+    /// <summary>True when the super admin set at least one switch for this clinic.</summary>
+    public bool HasAny(Guid clinicId) => _state.Overrides.TryGetValue(clinicId, out var map) && map.Count > 0;
+
     /// <summary>The id of the only clinic in the deployment, or null when there are none or several (refreshed every minute).</summary>
     public Guid? SoleClinicId => _state.SoleClinicId;
 

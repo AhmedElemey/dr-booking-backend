@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+
 using Moonlight.Api.Common;
 
 namespace Moonlight.Tests;
@@ -102,7 +106,72 @@ public class HealthErrorsTests(PostgresFixture db) : IClassFixture<PostgresFixtu
         Assert.True(body.Errors.LastHour >= 1);
     }
 
+    [Fact]
+    public async Task An_unhandled_exception_is_a_500_and_is_counted_exactly_once()
+    {
+        await using var factory = new MoonlightApiFactory(
+            db.ConnectionString,
+            configureServices: services => services.AddControllers().AddApplicationPart(typeof(ThrowingTestController).Assembly));
+        var client = factory.CreateClient();
+
+        var before = await client.GetFromJsonAsync<Body>("/health");
+        Assert.NotNull(before);
+
+        using var boom = await client.GetAsync("/test-only/throw");
+        Assert.Equal(HttpStatusCode.InternalServerError, boom.StatusCode);
+
+        var after = await client.GetFromJsonAsync<Body>("/health");
+        Assert.NotNull(after);
+        Assert.Equal(before!.Errors.SinceStart + 1, after!.Errors.SinceStart);
+        Assert.Equal(before.Errors.LastHour + 1, after.Errors.LastHour);
+    }
+
     private sealed record Body(string Status, Dictionary<string, string> Checks, Counters Errors);
+
+    private sealed record Counters(long SinceStart, long LastHour);
+}
+
+// Test-only endpoint, registered only by the test above. It does not exist in the shipped API.
+[ApiController]
+[AllowAnonymous]
+[Route("test-only/throw")]
+public sealed class ThrowingTestController : ControllerBase
+{
+    [HttpGet]
+    public IActionResult Get() => throw new InvalidOperationException("test-only failure");
+}
+
+// A business error is answered with a 4xx by the exception handler, so it is not a server failure. The booking that loses
+// the slot race gets 409 SLOT_TAKEN through an ApiException, and the counter behind /health must not move.
+public sealed class BookingConflictErrorCountTests(PostgresFixture db) : AppointmentTestBase(db)
+{
+    [Fact]
+    public async Task A_slot_taken_conflict_is_not_counted_as_an_error()
+    {
+        var slot = await World.NewSlotAsync(Doctor, TimeSpan.FromDays(1));
+        var first = await World.NewPatientAsync();
+        var second = await World.NewPatientAsync();
+
+        var before = await CountersAsync();
+        await World.BookAsync(first, slot);
+
+        var conflict = await second.PostAsync("/api/v1/appointments", new { slotId = slot.Id });
+        Assert.Equal(409, conflict.StatusCode);
+        Assert.Equal("SLOT_TAKEN", conflict.Code);
+
+        var after = await CountersAsync();
+        Assert.Equal(before, after);
+    }
+
+    private async Task<(long SinceStart, long LastHour)> CountersAsync()
+    {
+        var body = await Factory.CreateClient().GetFromJsonAsync<HealthBodyWithErrors>("/health");
+        Assert.NotNull(body);
+        Assert.Equal("Healthy", body!.Status);
+        return (body.Errors.SinceStart, body.Errors.LastHour);
+    }
+
+    private sealed record HealthBodyWithErrors(string Status, Dictionary<string, string> Checks, Counters Errors);
 
     private sealed record Counters(long SinceStart, long LastHour);
 }
