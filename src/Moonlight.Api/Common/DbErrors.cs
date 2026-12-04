@@ -12,4 +12,22 @@ public static class DbErrors
 
     public static bool IsExclusionViolation(this DbUpdateException ex) =>
         ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation };
+
+    // The database telling a booking that somebody else got there first. A booking that loses the race normally sees the
+    // conditional `UPDATE slots ... WHERE status = 'Open'` change no rows, but under load the same conflict can also surface
+    // as a unique violation on the active-slot index, an exclusion violation, a serialization failure, a deadlock, or a lock
+    // that could not be taken in time. To the caller they all mean the same thing: the slot is gone.
+    public static bool IsBookingConflict(this Exception ex)
+    {
+        var pg = ex as PostgresException ?? ex.InnerException as PostgresException;
+        return pg?.SqlState switch
+        {
+            PostgresErrorCodes.UniqueViolation => pg.ConstraintName == "ux_appointments_active_slot",
+            PostgresErrorCodes.ExclusionViolation => true,
+            PostgresErrorCodes.SerializationFailure => true,
+            PostgresErrorCodes.DeadlockDetected => true,
+            PostgresErrorCodes.LockNotAvailable => true,
+            _ => false,
+        };
+    }
 }
