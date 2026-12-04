@@ -59,7 +59,8 @@ public class InsuranceTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(204, (await admin.DeleteAsync($"/api/v1/dashboard/insurance-providers/{inactive}")).StatusCode);
 
         // a clinic uses the shared list but never rewrites it
-        Assert.Equal(403, (await Staff.PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = "x", nameEn = "Staff Made", isActive = true })).StatusCode);
+        // A clinic cannot write the shared list, and the answer does not confirm the route exists for it.
+        Assert.Equal(404, (await Staff.PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = "x", nameEn = "Staff Made", isActive = true })).StatusCode);
         Assert.Equal(403, (await Staff.PutAsync($"/api/v1/dashboard/insurance-providers/{provider}", new { nameAr = "x", nameEn = "Staff Renamed", isActive = true })).StatusCode);
         Assert.Equal(403, (await Staff.DeleteAsync($"/api/v1/dashboard/insurance-providers/{provider}")).StatusCode);
         Assert.Equal("Renamed", (await Staff.GetAsync($"/api/v1/dashboard/insurance-providers")).Body.EnumerateArray().First(p => p.GetProperty("id").GetGuid() == provider).GetProperty("nameEn").GetString());

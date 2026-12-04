@@ -103,11 +103,12 @@ public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope
     }
 
     // Providers are one list shared by every clinic of the deployment: a clinic may use them, not rename or remove them.
+    // Platform work: a clinic answers 404 rather than confirming the route exists for it.
     private void EnsureMayWriteProviders()
     {
         if (current.Role != UserRole.PlatformAdmin)
         {
-            throw new ApiException(ErrorCodes.Forbidden, "Only the platform admin can add, rename or remove an insurance provider.");
+            throw ApiException.NotFound();
         }
     }
 
