@@ -80,6 +80,7 @@ jobs:
           BACKUP_KEY: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
           BACKUP_SECRET: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
           AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+          AWS_DEFAULT_REGION: eu-central-003  # the B2 region; "auto" is R2-only
         run: |
           # Never "set -x" in this step: it handles both bucket tokens.
           # Object keys are app-generated file names (no newlines), so one key per line is safe.
