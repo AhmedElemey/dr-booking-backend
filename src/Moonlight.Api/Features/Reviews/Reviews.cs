@@ -40,16 +40,16 @@ public sealed class ReviewService(MoonlightDbContext db, CurrentUser current, Da
 {
     public async Task<ReviewRefDto> SubmitAsync(Guid appointmentId, SubmitReviewDto request, CancellationToken ct)
     {
-        new ValidationErrors()
-            .Require(request.Rating is >= 1 and <= 5, "rating", "rating must be between 1 and 5.")
-            .RequireText(request.Comment, "comment", 1000, required: false)
-            .ThrowIfAny();
-
         var userId = current.Id;
         var appointment = await db.Appointments.Include(a => a.Slot)
             .FirstOrDefaultAsync(a => a.Id == appointmentId && a.PatientUserId == userId, ct) ?? throw ApiException.NotFound();
         // The switch is per clinic: it answers for the clinic the visit happened in, not the deployment default.
         features.Require(FeatureKeys.Reviews, appointment.Slot!.ClinicId);
+
+        new ValidationErrors()
+            .Require(request.Rating is >= 1 and <= 5, "rating", "rating must be between 1 and 5.")
+            .RequireText(request.Comment, "comment", 1000, required: false)
+            .ThrowIfAny();
         if (appointment.Status != AppointmentStatus.Completed)
         {
             throw new ApiException(ErrorCodes.NotReviewable);
