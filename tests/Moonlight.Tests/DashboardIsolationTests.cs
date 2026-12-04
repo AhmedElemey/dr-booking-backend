@@ -437,7 +437,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             await d.Slots.AsNoTracking().FirstAsync(x => x.Id == _slotB.Id),
             await d.Reviews.AsNoTracking().FirstAsync(r => r.Id == _reviewB)));
         Assert.Equal(AppointmentStatus.Pending, appointment.Status);
-        Assert.Equal(SlotStatus.Open, slot.Status);
+        Assert.Equal(SlotStatus.Reserved, slot.Status);
         Assert.Equal(ReviewStatus.Published, review.Status);
         Assert.Null(review.Reply);
     }
