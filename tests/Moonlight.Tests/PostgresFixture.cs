@@ -18,6 +18,10 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     public string ConnectionString { get; private set; } = "";
 
+    // Connections each test class may hold. Small by default so parallel classes stay under Postgres' max_connections;
+    // a test that fires many parallel requests asks for more through AppointmentTestBase.MaxPoolSize.
+    public int MaxPoolSize { get; init; } = 5;
+
     public async Task InitializeAsync()
     {
         var external = Environment.GetEnvironmentVariable("TEST_DATABASE_URL");
@@ -44,7 +48,7 @@ public sealed class PostgresFixture : IAsyncLifetime
         ConnectionString = new NpgsqlConnectionStringBuilder(_adminConnectionString)
         {
             Database = _databaseName,
-            MaxPoolSize = 5,
+            MaxPoolSize = MaxPoolSize,
         }.ConnectionString;
 
         var options = new DbContextOptionsBuilder<MoonlightDbContext>().UseNpgsql(ConnectionString).UseSnakeCaseNamingConvention().Options;
