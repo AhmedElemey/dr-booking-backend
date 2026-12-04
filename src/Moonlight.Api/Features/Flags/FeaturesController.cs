@@ -13,7 +13,7 @@ public sealed record FeaturesDto(IReadOnlyDictionary<string, bool> Features, str
 [Produces(MediaTypeNames.Application.Json)]
 public class FeaturesController(FeatureService features) : ControllerBase
 {
-    /// <summary>Feature switches in effect for this clinic. <c>source</c> is <c>console</c> (live), <c>cache</c> (last copy from the console, loaded after a restart) or <c>defaults</c> (clinic.config.json).</summary>
+    /// <summary>Feature switches in effect for this clinic. <c>source</c> is <c>override</c> (the platform admin set at least one switch for this clinic), <c>console</c> (live), <c>cache</c> (last copy from the console, loaded after a restart) or <c>defaults</c> (clinic.config.json).</summary>
     /// <remarks>Pass <c>clinicId</c> to see the switches as that clinic has them (the platform admin's overrides apply). Without it a single-clinic deployment answers for its only clinic.</remarks>
     [HttpGet]
     [ProducesResponseType(typeof(FeaturesDto), StatusCodes.Status200OK)]
@@ -21,6 +21,6 @@ public class FeaturesController(FeatureService features) : ControllerBase
     {
         var current = features.Current;
         Response.Headers.CacheControl = "public, max-age=60";
-        return new FeaturesDto(features.EffectiveFor(clinicId), current.Source, current.UpdatedAt);
+        return new FeaturesDto(features.EffectiveFor(clinicId), features.SourceFor(clinicId), current.UpdatedAt);
     }
 }

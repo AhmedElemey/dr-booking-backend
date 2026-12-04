@@ -62,6 +62,32 @@ public class AdminClinicFeaturesTests(PostgresFixture db) : AppointmentTestBase(
     }
 
     [Fact]
+    public async Task Features_endpoint_reports_the_override_source_while_a_clinic_override_is_in_force()
+    {
+        var anon = World.Anonymous();
+        Assert.Equal("defaults", (await anon.GetAsync($"/api/v1/features?clinicId={Clinic.Id}"))["source"].GetString());
+
+        var admin = await AdminAsync();
+        var set = await admin.PutAsync($"/api/v1/admin/clinics/{Clinic.Id}/features", new
+        {
+            features = new Dictionary<string, bool?> { [FeatureKeys.HolidayCalendar] = true },
+        });
+        Assert.Equal(200, set.StatusCode);
+
+        // The override is in force, so the endpoint must not keep saying "defaults".
+        var after = await anon.GetAsync($"/api/v1/features?clinicId={Clinic.Id}");
+        Assert.Equal("override", after["source"].GetString());
+        Assert.True(after["features"].GetProperty(FeatureKeys.HolidayCalendar).GetBoolean());
+
+        var cleared = await admin.PutAsync($"/api/v1/admin/clinics/{Clinic.Id}/features", new
+        {
+            features = new Dictionary<string, bool?> { [FeatureKeys.HolidayCalendar] = null },
+        });
+        Assert.Equal(200, cleared.StatusCode);
+        Assert.Equal("defaults", (await anon.GetAsync($"/api/v1/features?clinicId={Clinic.Id}"))["source"].GetString());
+    }
+
+    [Fact]
     public async Task Deposit_amount_roundtrips_and_clears()
     {
         var admin = await AdminAsync();
