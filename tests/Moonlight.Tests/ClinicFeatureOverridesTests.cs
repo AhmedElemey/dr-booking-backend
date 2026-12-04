@@ -78,6 +78,22 @@ public sealed class ClinicFeatureOverridesTests(PostgresFixture db) : IClassFixt
     }
 
     [Fact]
+    public async Task An_old_override_of_a_platform_key_is_ignored()
+    {
+        await using var provider = Provider();
+        Guid clinicId;
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            clinicId = await NewClinicWithOverrideAsync(scope.ServiceProvider.GetRequiredService<MoonlightDbContext>(), FeatureKeys.FamilyAccounts, false);
+        }
+
+        var overrides = new ClinicFeatureOverrides(provider.GetRequiredService<IServiceScopeFactory>());
+        await overrides.RefreshAsync();
+
+        Assert.Null(overrides.Get(clinicId, FeatureKeys.FamilyAccounts));
+    }
+
+    [Fact]
     public async Task A_refresh_picks_up_a_change_made_by_someone_else()
     {
         await using var provider = Provider();
