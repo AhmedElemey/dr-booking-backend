@@ -211,7 +211,12 @@ public sealed partial class RecordsService(
                 .Where(a => a.Id == appointmentId && a.PatientUserId == userId)
                 .Select(a => new { a.Slot!.DoctorId }).FirstOrDefaultAsync(ct)
                 ?? throw ApiException.Validation("appointmentId", "The appointment does not belong to this patient.");
-            doctorId ??= appointment.DoctorId;
+            // A consent belongs to the doctor who will carry out the appointment, not to whoever has the page open:
+            // the appointment decides. Other kinds keep the acting doctor when a doctor is logged in.
+            if (request.Kind == RecordKind.Consent || doctorId is null)
+            {
+                doctorId = appointment.DoctorId;
+            }
         }
 
         var now = Now;
