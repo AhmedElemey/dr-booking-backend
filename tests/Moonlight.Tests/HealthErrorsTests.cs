@@ -67,6 +67,22 @@ public class HealthErrorsTests(PostgresFixture db) : IClassFixture<PostgresFixtu
     }
 
     [Fact]
+    public async Task A_success_or_a_client_error_is_not_counted()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var client = factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/no-such-route")).StatusCode);
+
+        // Neither a 2xx nor a 404 is a 5xx, so the next /health must still report a clean counter.
+        var body = await client.GetFromJsonAsync<Body>("/health");
+        Assert.NotNull(body);
+        Assert.Equal(0L, body!.Errors.SinceStart);
+        Assert.Equal(0L, body.Errors.LastHour);
+    }
+
+    [Fact]
     public async Task A_failed_request_is_counted()
     {
         await using var factory = new MoonlightApiFactory(
