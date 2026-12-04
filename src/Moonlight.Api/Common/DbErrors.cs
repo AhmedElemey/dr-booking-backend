@@ -30,4 +30,12 @@ public static class DbErrors
             _ => false,
         };
     }
+
+    // Serialization failures and deadlocks do not always mean the slot is taken: the database aborted this transaction
+    // and the same work may well succeed on a second try. One retry is made before the booking answers 409.
+    public static bool IsRetryableConflict(this Exception ex)
+    {
+        var pg = ex as PostgresException ?? ex.InnerException as PostgresException;
+        return pg?.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected;
+    }
 }
