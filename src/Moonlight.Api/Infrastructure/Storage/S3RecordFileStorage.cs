@@ -105,9 +105,9 @@ public sealed class S3RecordFileStorage(IAmazonS3 client, string bucket) : IReco
             return false;
         }
 
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || !IsSecureOrLoopback(uri))
         {
-            problem = "The configured value is not an absolute https URL.";
+            problem = "The configured value is not an absolute https URL. Plain http is accepted only for a loopback host, such as a local MinIO at http://127.0.0.1:9000.";
             return false;
         }
 
@@ -124,5 +124,25 @@ public sealed class S3RecordFileStorage(IAmazonS3 client, string bucket) : IReco
         }
 
         return true;
+    }
+
+    // https everywhere; plain http only when the host is this machine, which is how a local MinIO or the storage test's
+    // in-process S3 look-alike is reached. A public host over http is still refused, because that is the TLS failure the
+    // endpoint rule exists to prevent.
+    private static bool IsSecureOrLoopback(Uri uri)
+    {
+        if (uri.Scheme == Uri.UriSchemeHttps)
+        {
+            return true;
+        }
+
+        if (uri.Scheme != Uri.UriSchemeHttp)
+        {
+            return false;
+        }
+
+        var host = uri.Host.Trim('[', ']');
+        return host is "localhost"
+            || (IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address));
     }
 }
