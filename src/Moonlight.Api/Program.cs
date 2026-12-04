@@ -41,6 +41,9 @@ if (builder.Configuration.GetValue("Demo:SeedSyntheticData", false))
 }
 builder.AddMoonlight();
 
+// One counter per host: /health reads it and the error-counting middleware writes to it.
+builder.Services.AddSingleton<RequestErrors>();
+
 var app = builder.Build();
 
 // Resolve the patient-file storage now so incomplete S3 settings stop the host at startup instead of failing the first upload.
