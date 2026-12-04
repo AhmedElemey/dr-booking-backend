@@ -523,18 +523,15 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_coupons");
 
-                    b.HasIndex("ClinicId")
-                        .HasDatabaseName("ix_coupons_clinic_id");
-
-                    b.HasIndex("Code")
-                        .IsUnique()
-                        .HasDatabaseName("ix_coupons_code");
-
                     b.HasIndex("DoctorId")
                         .HasDatabaseName("ix_coupons_doctor_id");
 
                     b.HasIndex("ServiceId")
                         .HasDatabaseName("ix_coupons_service_id");
+
+                    b.HasIndex("ClinicId", "Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_coupons_clinic_id_code");
 
                     b.ToTable("coupons", (string)null);
                 });

@@ -381,7 +381,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
 
         modelBuilder.Entity<Coupon>(e =>
         {
-            e.HasIndex(c => c.Code).IsUnique();
+            e.HasIndex(c => new { c.ClinicId, c.Code }).IsUnique();
             e.Property(c => c.Code).HasMaxLength(20);
             e.Property(c => c.TitleAr).HasMaxLength(200);
             e.Property(c => c.TitleEn).HasMaxLength(200);

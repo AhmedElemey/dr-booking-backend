@@ -145,7 +145,14 @@ public sealed partial class CouponService(
     {
         var price = PriceOf(doctor, service) ?? 0m;
         var normalized = NormalizeCode(code);
-        var coupon = normalized.Length == 0 ? null : await db.Coupons.AsNoTracking().FirstOrDefaultAsync(c => c.Code == normalized, ct);
+        // A code is unique inside its clinic; a platform-wide coupon (no clinic) can share the code with a clinic's own,
+        // and the clinic's own coupon wins.
+        var coupon = normalized.Length == 0
+            ? null
+            : await db.Coupons.AsNoTracking()
+                .Where(c => c.Code == normalized && (c.ClinicId == null || c.ClinicId == doctor.ClinicId))
+                .OrderBy(c => c.ClinicId == null)
+                .FirstOrDefaultAsync(ct);
         if (coupon is null || !coupon.IsActive)
         {
             return Invalid(CouponReasons.NotFound, price);
@@ -262,7 +269,7 @@ public sealed partial class CouponService(
     public async Task<CouponDto> CreateAsync(CouponInputDto request, CancellationToken ct)
     {
         var clinicId = scope.ClinicId;
-        await ValidateAsync(request, clinicId, ct);
+        await ValidateAsync(request, clinicId, null, ct);
         var coupon = new Coupon
         {
             ClinicId = clinicId,
@@ -280,7 +287,7 @@ public sealed partial class CouponService(
     public async Task<CouponDto> UpdateAsync(Guid id, CouponInputDto request, CancellationToken ct)
     {
         var clinicId = scope.ClinicId;
-        await ValidateAsync(request, clinicId, ct);
+        await ValidateAsync(request, clinicId, id, ct);
         var coupon = await LoadAsync(id, tracking: true, ct);
         coupon.Code = NormalizeCode(request.Code);
         Apply(coupon, request);
@@ -320,9 +327,13 @@ public sealed partial class CouponService(
         return await query.FirstOrDefaultAsync(c => c.Id == id && c.ClinicId == clinicId, ct) ?? throw ApiException.NotFound();
     }
 
-    private async Task ValidateAsync(CouponInputDto request, Guid clinicId, CancellationToken ct)
+    private async Task ValidateAsync(CouponInputDto request, Guid clinicId, Guid? excludeId, CancellationToken ct)
     {
+        var code = NormalizeCode(request.Code);
+        var duplicate = await db.Coupons.AsNoTracking()
+            .AnyAsync(c => c.ClinicId == clinicId && c.Code == code && (excludeId == null || c.Id != excludeId), ct);
         var errors = new ValidationErrors()
+            .Require(!duplicate, "code", "code is already used by another coupon in this clinic.")
             .Require(CodePattern().IsMatch(NormalizeCode(request.Code)), "code", "code must be 3-20 characters: letters A-Z, digits and hyphens.")
             .RequireText(request.TitleAr, "titleAr", 200)
             .RequireText(request.TitleEn, "titleEn", 200)
