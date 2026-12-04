@@ -86,7 +86,8 @@ public sealed class NotificationService(
             var content = Compose(appointment, patient.PreferredLanguage, kind);
 
             // pushReminders gates the confirmation and reminder pushes; a clinic cancellation is always pushed.
-            var pushEnabled = kind is NotificationKind.CancelledByClinic or NotificationKind.ReviewPrompt || features.IsEnabled(FeatureKeys.PushReminders);
+            var pushEnabled = kind is NotificationKind.CancelledByClinic or NotificationKind.ReviewPrompt
+                || features.IsEnabled(FeatureKeys.PushReminders, appointment.Slot!.ClinicId);
             await dispatcher.SendAsync(patient, appointment.Slot!.ClinicId, content, pushEnabled, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
