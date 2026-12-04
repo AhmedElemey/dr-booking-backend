@@ -112,6 +112,12 @@ public sealed partial class CouponService(
         // The switch is per clinic, so only the offers of clinics that have promotions on are listed.
         var clinicIds = await db.Clinics.AsNoTracking().Select(c => c.Id).ToListAsync(ct);
         var enabled = clinicIds.Where(id => features.IsEnabled(FeatureKeys.Promotions, id)).ToList();
+        // No clinic offers promotions, so the public list answers the deployment default (403 while the switch is off).
+        if (enabled.Count == 0)
+        {
+            features.Require(FeatureKeys.Promotions);
+        }
+
         var rows = await db.Coupons.AsNoTracking()
             .Where(c => c.ClinicId != null && enabled.Contains(c.ClinicId!.Value))
             .Where(c => c.IsPublic && c.IsActive && c.ValidFrom <= today && c.ValidTo >= today && (c.MaxRedemptions == null || c.RedemptionsCount < c.MaxRedemptions))
@@ -129,6 +135,12 @@ public sealed partial class CouponService(
 
     public async Task<CouponValidationDto> ValidateAsync(ValidateCouponDto request, CancellationToken ct)
     {
+        // Without a doctor there is no clinic to ask, so the deployment value answers first.
+        if (request.DoctorId is null)
+        {
+            features.Require(FeatureKeys.Promotions);
+        }
+
         new ValidationErrors()
             .RequireText(request.Code, "code", 40)
             .Require(request.DoctorId is not null, "doctorId", "doctorId is required.")

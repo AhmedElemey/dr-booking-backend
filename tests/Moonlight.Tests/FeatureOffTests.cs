@@ -11,7 +11,9 @@ public class FeatureOffTests(PostgresFixture db) : Phase2TestBase(db)
 
     public static IEnumerable<object[]> Endpoints()
     {
-        static object[] E(string feature, string method, string url, Who who) => [feature, method, url, who];
+        // The switch answers for the clinic of the resource (plan point 1), so a route whose clinic comes from the
+        // resource itself answers 404 for an unknown id instead of 403.
+        static object[] E(string feature, string method, string url, Who who, int status = 403) => [feature, method, url, who, status];
 
         // holidayCalendar
         yield return E(FeatureKeys.HolidayCalendar, "GET", $"/api/v1/clinics/{Id}/holidays", Who.Anonymous);
@@ -74,8 +76,8 @@ public class FeatureOffTests(PostgresFixture db) : Phase2TestBase(db)
         yield return E(FeatureKeys.PatientRecords, "DELETE", $"/api/v1/dashboard/chart/{Id}", Who.Staff);
 
         // reviews
-        yield return E(FeatureKeys.Reviews, "POST", $"/api/v1/appointments/{Id}/review", Who.Patient);
-        yield return E(FeatureKeys.Reviews, "GET", $"/api/v1/doctors/{Id}/reviews", Who.Anonymous);
+        yield return E(FeatureKeys.Reviews, "POST", $"/api/v1/appointments/{Id}/review", Who.Patient, 404);
+        yield return E(FeatureKeys.Reviews, "GET", $"/api/v1/doctors/{Id}/reviews", Who.Anonymous, 404);
         yield return E(FeatureKeys.Reviews, "GET", "/api/v1/dashboard/reviews", Who.Staff);
         yield return E(FeatureKeys.Reviews, "POST", $"/api/v1/dashboard/reviews/{Id}/hide", Who.Staff);
         yield return E(FeatureKeys.Reviews, "POST", $"/api/v1/dashboard/reviews/{Id}/publish", Who.Staff);
@@ -106,13 +108,13 @@ public class FeatureOffTests(PostgresFixture db) : Phase2TestBase(db)
         yield return E(FeatureKeys.Reports, "GET", "/api/v1/dashboard/reports/revenue", Who.Staff);
 
         // videoConsultation
-        yield return E(FeatureKeys.VideoConsultation, "GET", $"/api/v1/appointments/{Id}/video", Who.Patient);
-        yield return E(FeatureKeys.VideoConsultation, "GET", $"/api/v1/dashboard/appointments/{Id}/video", Who.Staff);
+        yield return E(FeatureKeys.VideoConsultation, "GET", $"/api/v1/appointments/{Id}/video", Who.Patient, 404);
+        yield return E(FeatureKeys.VideoConsultation, "GET", $"/api/v1/dashboard/appointments/{Id}/video", Who.Staff, 404);
     }
 
     [Theory]
     [MemberData(nameof(Endpoints))]
-    public async Task Endpoint_answers_403_FEATURE_DISABLED_while_the_feature_is_off(string feature, string method, string url, Who who)
+    public async Task Endpoint_answers_403_FEATURE_DISABLED_while_the_feature_is_off(string feature, string method, string url, Who who, int status)
     {
         var session = who switch
         {
@@ -123,9 +125,34 @@ public class FeatureOffTests(PostgresFixture db) : Phase2TestBase(db)
 
         var response = await session.SendAsync(new HttpMethod(method), url, method is "POST" or "PUT" ? new { } : null);
 
-        Assert.Equal(403, response.StatusCode);
+        Assert.Equal(status, response.StatusCode);
+        if (status != 403)
+        {
+            return;
+        }
+
         Assert.Equal("FEATURE_DISABLED", response.Code);
         Assert.Equal(feature, response["feature"].GetString());
+    }
+
+    // The switch answers for the clinic the visit happened in, not the deployment default (plan point 1).
+    [Fact]
+    public async Task Patient_routes_follow_the_visits_clinic_not_the_deployment_default()
+    {
+        var (id, patient, slot) = await CompletedVisitAsync();
+        Enable(FeatureKeys.Reviews);
+        var admin = await World.LoginAsync(await World.NewAdminAsync());
+        var off = await admin.PutAsync($"/api/v1/admin/clinics/{slot.ClinicId}/features", new
+        {
+            features = new Dictionary<string, bool?> { [FeatureKeys.Reviews] = false },
+        });
+        Assert.Equal(200, off.StatusCode);
+
+        var review = await patient.PostAsync($"/api/v1/appointments/{id}/review", new { rating = 5 });
+
+        Assert.Equal(403, review.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", review.Code);
+        Assert.Equal(FeatureKeys.Reviews, review["feature"].GetString());
     }
 
     [Fact]
