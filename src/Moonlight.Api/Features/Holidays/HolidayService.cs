@@ -35,7 +35,7 @@ public sealed class HolidayService(
 
     public async Task<Dictionary<DateOnly, ClinicHoliday>> ClosedAsync(Guid clinicId, DateOnly from, DateOnly to, CancellationToken ct)
     {
-        if (!features.IsEnabled(FeatureKeys.HolidayCalendar))
+        if (!features.IsEnabled(FeatureKeys.HolidayCalendar, clinicId))
         {
             return [];
         }

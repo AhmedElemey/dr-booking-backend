@@ -52,7 +52,7 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             DepositPaidOf(a),
             ToFamily(a.FamilyMember),
             ToInsurance(a),
-            features.IsEnabled(FeatureKeys.Reviews) && a.Status == AppointmentStatus.Completed && a.Review is null,
+            features.IsEnabled(FeatureKeys.Reviews, slot.ClinicId) && a.Status == AppointmentStatus.Completed && a.Review is null,
             ToReview(a.Review),
             queuePosition);
     }

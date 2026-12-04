@@ -15,7 +15,7 @@ namespace Moonlight.Api.Features.Video;
 
 public sealed record VideoJoinDto(string JoinUrl, DateTime OpensAt, DateTime ClosesAt);
 
-public sealed class VideoService(MoonlightDbContext db, CurrentUser current, DashboardScope scope, IVideoProvider provider, TimeProvider clock)
+public sealed class VideoService(MoonlightDbContext db, CurrentUser current, DashboardScope scope, IVideoProvider provider, TimeProvider clock, FeatureService features)
 {
     public static readonly TimeSpan OpensBefore = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan ClosesAfter = TimeSpan.FromMinutes(30);
@@ -25,6 +25,8 @@ public sealed class VideoService(MoonlightDbContext db, CurrentUser current, Das
         var userId = current.Id;
         var appointment = await db.Appointments.Include(a => a.Slot)
             .FirstOrDefaultAsync(a => a.Id == appointmentId && a.PatientUserId == userId, ct) ?? throw ApiException.NotFound();
+        // The switch is per clinic: it answers for the clinic the visit is in, not the deployment default.
+        features.Require(FeatureKeys.VideoConsultation, appointment.Slot!.ClinicId);
         var room = await EnsureRoomAsync(appointment, ct);
         return new VideoJoinDto(room.PatientUrl, Opens(appointment), Closes(appointment));
     }
@@ -32,6 +34,7 @@ public sealed class VideoService(MoonlightDbContext db, CurrentUser current, Das
     public async Task<VideoJoinDto> DashboardJoinAsync(Guid appointmentId, CancellationToken ct)
     {
         var appointment = await scope.Appointments().Include(a => a.Slot).FirstOrDefaultAsync(a => a.Id == appointmentId, ct) ?? throw ApiException.NotFound();
+        features.Require(FeatureKeys.VideoConsultation, appointment.Slot!.ClinicId);
         var room = await EnsureRoomAsync(appointment, ct);
         return new VideoJoinDto(room.HostUrl, Opens(appointment), Closes(appointment));
     }
@@ -79,7 +82,6 @@ public sealed class VideoService(MoonlightDbContext db, CurrentUser current, Das
 
 [ApiController]
 [Authorize]
-[RequireFeature(FeatureKeys.VideoConsultation)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]

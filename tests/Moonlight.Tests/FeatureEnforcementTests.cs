@@ -197,7 +197,7 @@ public class FeatureEnforcementTests(PostgresFixture db) : AppointmentTestBase(d
     }
 }
 
-// Needs an empty database: with multiBranch off the first clinic is allowed and a second is not.
+// Needs an empty database: multiBranch is a dashboard presentation flag, so it never limits how many clinics exist.
 public sealed class MultiBranchTests : IClassFixture<PostgresFixture>, IAsyncLifetime
 {
     private readonly PostgresFixture _own = new();
@@ -221,7 +221,7 @@ public sealed class MultiBranchTests : IClassFixture<PostgresFixture>, IAsyncLif
         new { nameAr = "عيادة", nameEn = name, addressAr = "ع", addressEn = "A", city = "Cairo", phone = "+20221111111" };
 
     [Fact]
-    public async Task Multi_branch_off_allows_the_first_clinic_and_rejects_a_second()
+    public async Task A_second_clinic_is_created_with_multi_branch_off()
     {
         var service = _factory.Services.GetRequiredService<FeatureService>();
         service.Apply(new Dictionary<string, bool> { [FeatureKeys.MultiBranch] = false }, FeatureSources.Console, DateTime.UtcNow);
@@ -229,10 +229,8 @@ public sealed class MultiBranchTests : IClassFixture<PostgresFixture>, IAsyncLif
 
         Assert.Equal(201, (await admin.PostAsync("/api/v1/admin/clinics", NewClinic("First"))).StatusCode);
 
-        var second = await admin.PostAsync("/api/v1/admin/clinics", NewClinic("Second"));
-        Assert.Equal(403, second.StatusCode);
-        Assert.Equal("FEATURE_DISABLED", second.Code);
-        Assert.Equal(FeatureKeys.MultiBranch, second["feature"].GetString());
+        // The switch belongs to a clinic's dashboard, not to the platform: the console can always add another clinic.
+        Assert.Equal(201, (await admin.PostAsync("/api/v1/admin/clinics", NewClinic("Second"))).StatusCode);
     }
 
     [Fact]

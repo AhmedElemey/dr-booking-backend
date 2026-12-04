@@ -246,7 +246,7 @@ public class ReportTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(570m, r.GetProperty("onlineEgp").GetDecimal() + r.GetProperty("cashEgp").GetDecimal());
 
         var paymentOfC = await World.WithDbAsync(x => x.Payments.AsNoTracking().FirstAsync(p => p.AppointmentId == c));
-        await Staff.PostAsync($"/api/v1/dashboard/payments/{paymentOfC.Id}/refund");
+        await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentOfC.Id}/refund");
         var after = (await Staff.GetAsync($"/api/v1/dashboard/reports/revenue?{query}"))["totals"];
         // A later refund never rewrites what was collected: net = collected - refunds.
         Assert.Equal(570m, after.GetProperty("collectedEgp").GetDecimal());
@@ -265,7 +265,7 @@ public class ReportTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(a)}/mark-paid")).StatusCode);
         Factory.Clock.Advance(TimeSpan.FromDays(40));
         var payment = await World.WithDbAsync(x => x.Payments.AsNoTracking().FirstAsync(p => p.AppointmentId == a));
-        Assert.Equal(200, (await Staff.PostAsync($"/api/v1/dashboard/payments/{payment.Id}/refund")).StatusCode);
+        Assert.Equal(200, (await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{payment.Id}/refund")).StatusCode);
         var refundDay = Today(Now);
 
         var paidPeriod = (await Staff.GetAsync($"/api/v1/dashboard/reports/revenue?from={paidDay:yyyy-MM-dd}&to={paidDay:yyyy-MM-dd}"))["totals"];

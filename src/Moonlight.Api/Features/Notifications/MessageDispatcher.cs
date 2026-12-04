@@ -72,13 +72,13 @@ public sealed class MessageDispatcher(
             await PushAsync(patient, clinicId, tokens, content, ct);
         }
 
-        var whatsApp = WhatsAppAllowed(patient)
+        var whatsApp = WhatsAppAllowed(patient, clinicId)
             ? await WhatsAppAsync(patient, clinicId, content, ct)
             : DeliveryOutcome.Skipped;
 
         if (tokens.Count == 0
             && whatsApp != DeliveryOutcome.Sent
-            && (smsOptions.Value.NotificationsEnabled || features.IsEnabled(FeatureKeys.SmsNotifications)))
+            && (smsOptions.Value.NotificationsEnabled || EnabledFor(FeatureKeys.SmsNotifications, clinicId)))
         {
             await SmsAsync(patient, clinicId, content, ct);
         }
@@ -88,7 +88,7 @@ public sealed class MessageDispatcher(
     public async Task<RecallDelivery> SendRecallAsync(User patient, Guid clinicId, OutboundContent content, RecallChannel channel, CancellationToken ct)
     {
         var whatsAppFailed = false;
-        if (channel is RecallChannel.WhatsApp or RecallChannel.Auto && WhatsAppAllowed(patient))
+        if (channel is RecallChannel.WhatsApp or RecallChannel.Auto && WhatsAppAllowed(patient, clinicId))
         {
             var outcome = await WhatsAppAsync(patient, clinicId, content, ct);
 
@@ -125,7 +125,7 @@ public sealed class MessageDispatcher(
         }
 
         var smsAllowed = channel == RecallChannel.Sms
-            || (channel == RecallChannel.Auto && (smsOptions.Value.NotificationsEnabled || features.IsEnabled(FeatureKeys.SmsNotifications)));
+            || (channel == RecallChannel.Auto && (smsOptions.Value.NotificationsEnabled || EnabledFor(FeatureKeys.SmsNotifications, clinicId)));
         if (smsAllowed)
         {
             return new RecallDelivery(await SmsAsync(patient, clinicId, content, ct), RecallChannel.Sms);
@@ -142,7 +142,12 @@ public sealed class MessageDispatcher(
             : new RecallDelivery(DeliveryOutcome.Skipped, channel);
     }
 
-    private bool WhatsAppAllowed(User patient) => features.IsEnabled(FeatureKeys.WhatsappReminders) && patient.WhatsAppOptIn;
+    // The switches are per clinic; a message without a clinic falls back to the deployment value.
+    private bool EnabledFor(string key, Guid? clinicId) =>
+        clinicId is { } id ? features.IsEnabled(key, id) : features.IsEnabled(key);
+
+    private bool WhatsAppAllowed(User patient, Guid? clinicId) =>
+        EnabledFor(FeatureKeys.WhatsappReminders, clinicId) && patient.WhatsAppOptIn;
 
     private async Task<DeliveryOutcome> PushAsync(User patient, Guid? clinicId, IReadOnlyList<string> tokens, OutboundContent content, CancellationToken ct)
     {

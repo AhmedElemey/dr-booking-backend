@@ -5,6 +5,7 @@ using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Infrastructure;
 using Moonlight.Api.Infrastructure.Payments;
@@ -33,6 +34,8 @@ public sealed record DashboardPaymentDto(
 
 public sealed record WebhookResultDto(bool Handled);
 
+public sealed record RefundPaymentDto(string? Reason);
+
 // Online payments (spec section 6): checkout creation, signature-verified idempotent webhooks, cash and refunds.
 public sealed class PaymentService(
     MoonlightDbContext db,
@@ -43,6 +46,7 @@ public sealed class PaymentService(
     IOptions<PaymentsOptions> options,
     ClinicConfig clinic,
     Language lang,
+    FeatureService features,
     TimeProvider clock,
     ILogger<PaymentService> logger)
 {
@@ -350,13 +354,27 @@ public sealed class PaymentService(
         return mapper.ToDashboardDto(reloaded);
     }
 
-    public async Task<DashboardPaymentDto> RefundAsync(Guid paymentId, CancellationToken ct)
+    /// <summary>
+    /// A manual refund from the dashboard. A cash payment is reversed in the ledger alone, so it works even with online
+    /// payments switched off; an online payment needs the provider and is refused with a clear 409 while the switch is off.
+    /// Clinic admin or the visit's own doctor only (reception gets 403); every refund leaves an audit row.
+    /// </summary>
+    public async Task<DashboardPaymentDto> RefundAsync(Guid paymentId, string? reason, CancellationToken ct)
     {
+        new ValidationErrors().RequireText(reason, "reason", 500, required: false).ThrowIfAny();
         var appointmentIds = scope.Appointments().Select(a => a.Id);
         var payment = await db.Payments
             .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
             .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
             .FirstOrDefaultAsync(p => p.Id == paymentId && appointmentIds.Contains(p.AppointmentId), ct) ?? throw ApiException.NotFound();
+
+        await EnsureMayRefundAsync(ct);
+
+        // Cash never reaches the provider, so it stays refundable with the online switch off; an online refund cannot.
+        if (payment.Method == PaymentMethod.Online && !features.IsEnabled(FeatureKeys.OnlinePayments, payment.Appointment!.Slot!.Doctor!.ClinicId))
+        {
+            throw new ApiException(ErrorCodes.OnlineRefundDisabled, "Online payments are switched off for this clinic.");
+        }
 
         // Claim first: only the request that moves Paid to Refunding talks to the provider.
         if (!await ClaimRefundAsync(paymentId, ct))
@@ -372,7 +390,32 @@ public sealed class PaymentService(
         }
 
         await db.Entry(payment).ReloadAsync(ct);
+        db.PaymentRefunds.Add(new PaymentRefund
+        {
+            PaymentId = payment.Id,
+            RefundedByUserId = current.Id,
+            Method = payment.Method,
+            AmountEgp = payment.AmountEgp,
+            Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
+            CreatedAt = Now,
+        });
+        await db.SaveChangesAsync(ct);
         return ToDashboard(payment);
+    }
+
+    /// <summary>The visit's own doctor (other doctors' visits are not in their scope at all) or a clinic admin; reception is refused with 403.</summary>
+    private async Task EnsureMayRefundAsync(CancellationToken ct)
+    {
+        if (current.Role == UserRole.Doctor)
+        {
+            return;
+        }
+
+        var userId = current.Id;
+        if (!await db.ClinicStaff.AsNoTracking().AnyAsync(s => s.UserId == userId && s.IsAdmin, ct))
+        {
+            throw new ApiException(ErrorCodes.Forbidden, "Only a clinic admin or the visit's doctor can refund a payment.");
+        }
     }
 
     /// <summary>A cancelled appointment: pending checkouts are cancelled and a paid online payment is refunded. Never throws.</summary>
@@ -392,9 +435,32 @@ public sealed class PaymentService(
                 await tx.CommitAsync(ct);
             }
 
+            // An online refund needs the provider, exactly like a manual one: with the clinic's switch off it waits for
+            // the desk instead of calling Paymob.
+            var clinicId = await db.Appointments.AsNoTracking()
+                .Where(a => a.Id == appointmentId).Select(a => (Guid?)a.Slot!.ClinicId).FirstOrDefaultAsync(ct);
+            if (clinicId is { } cancelledClinic && !features.IsEnabled(FeatureKeys.OnlinePayments, cancelledClinic))
+            {
+                if (toRefund.Count > 0)
+                {
+                    logger.LogWarning("Online refunds are off for clinic {ClinicId}; {Count} paid payment(s) of appointment {AppointmentId} stay for a manual refund.", cancelledClinic, toRefund.Count, appointmentId);
+                }
+
+                return;
+            }
+
             foreach (var id in toRefund)
             {
-                if (await ClaimRefundAsync(id, ct) && !await FinishRefundAsync(id))
+                if (!await ClaimRefundAsync(id, ct))
+                {
+                    continue;
+                }
+
+                if (await FinishRefundAsync(id))
+                {
+                    await RecordAutomaticRefundAsync(id, ct);
+                }
+                else
                 {
                     logger.LogWarning("Refund of payment {PaymentId} was not accepted; it stays Paid for a manual refund.", id);
                 }
@@ -403,6 +469,30 @@ public sealed class PaymentService(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(ex, "Automatic refund for appointment {AppointmentId} failed; refund it from the dashboard.", appointmentId);
+        }
+    }
+
+    // A refund the system makes on its own still belongs in the money log: who cancelled the booking, and why.
+    private async Task RecordAutomaticRefundAsync(Guid paymentId, CancellationToken ct)
+    {
+        try
+        {
+            var payment = await db.Payments.AsNoTracking().FirstAsync(p => p.Id == paymentId, ct);
+            db.PaymentRefunds.Add(new PaymentRefund
+            {
+                PaymentId = payment.Id,
+                RefundedByUserId = current.IsAuthenticated ? current.Id : null,
+                RefundedBySystem = !current.IsAuthenticated,
+                Method = payment.Method,
+                AmountEgp = payment.AmountEgp,
+                Reason = "إلغاء الحجز",
+                CreatedAt = Now,
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Recording the automatic refund of payment {PaymentId} failed.", paymentId);
         }
     }
 

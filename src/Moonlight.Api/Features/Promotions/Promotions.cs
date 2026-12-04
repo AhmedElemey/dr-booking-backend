@@ -109,7 +109,17 @@ public sealed partial class CouponService(
     public async Task<List<PromotionDto>> PublicOffersAsync(CancellationToken ct)
     {
         var today = ClinicTime.LocalDate(Now, ClinicTime.FindZone(Clinic.DefaultTimezone));
+        // The switch is per clinic, so only the offers of clinics that have promotions on are listed.
+        var clinicIds = await db.Clinics.AsNoTracking().Select(c => c.Id).ToListAsync(ct);
+        var enabled = clinicIds.Where(id => features.IsEnabled(FeatureKeys.Promotions, id)).ToList();
+        // No clinic offers promotions, so the public list answers the deployment default (403 while the switch is off).
+        if (enabled.Count == 0)
+        {
+            features.Require(FeatureKeys.Promotions);
+        }
+
         var rows = await db.Coupons.AsNoTracking()
+            .Where(c => c.ClinicId != null && enabled.Contains(c.ClinicId!.Value))
             .Where(c => c.IsPublic && c.IsActive && c.ValidFrom <= today && c.ValidTo >= today && (c.MaxRedemptions == null || c.RedemptionsCount < c.MaxRedemptions))
             .OrderBy(c => c.ValidTo).ThenBy(c => c.Code).ToListAsync(ct);
         return rows.Select(c => new PromotionDto(
@@ -125,12 +135,19 @@ public sealed partial class CouponService(
 
     public async Task<CouponValidationDto> ValidateAsync(ValidateCouponDto request, CancellationToken ct)
     {
+        // Without a doctor there is no clinic to ask, so the deployment value answers first.
+        if (request.DoctorId is null)
+        {
+            features.Require(FeatureKeys.Promotions);
+        }
+
         new ValidationErrors()
             .RequireText(request.Code, "code", 40)
             .Require(request.DoctorId is not null, "doctorId", "doctorId is required.")
             .ThrowIfAny();
 
         var doctor = await db.Doctors.AsNoTracking().Include(d => d.Clinic).FirstOrDefaultAsync(d => d.Id == request.DoctorId, ct) ?? throw ApiException.NotFound();
+        features.Require(FeatureKeys.Promotions, doctor.ClinicId);
         var service = request.ServiceId is { } serviceId
             ? await db.Services.AsNoTracking().FirstOrDefaultAsync(s => s.Id == serviceId && s.DoctorId == doctor.Id && s.IsActive, ct)
               ?? throw ApiException.Validation("serviceId", "The service does not exist for this doctor.")
@@ -145,7 +162,11 @@ public sealed partial class CouponService(
     {
         var price = PriceOf(doctor, service) ?? 0m;
         var normalized = NormalizeCode(code);
-        var coupon = normalized.Length == 0 ? null : await db.Coupons.AsNoTracking().FirstOrDefaultAsync(c => c.Code == normalized, ct);
+        // A code belongs to one clinic: a coupon with no clinic is not offered to anyone any more.
+        var coupon = normalized.Length == 0
+            ? null
+            : await db.Coupons.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Code == normalized && c.ClinicId == doctor.ClinicId, ct);
         if (coupon is null || !coupon.IsActive)
         {
             return Invalid(CouponReasons.NotFound, price);
@@ -262,7 +283,7 @@ public sealed partial class CouponService(
     public async Task<CouponDto> CreateAsync(CouponInputDto request, CancellationToken ct)
     {
         var clinicId = scope.ClinicId;
-        await ValidateAsync(request, clinicId, ct);
+        await ValidateAsync(request, clinicId, null, ct);
         var coupon = new Coupon
         {
             ClinicId = clinicId,
@@ -280,7 +301,7 @@ public sealed partial class CouponService(
     public async Task<CouponDto> UpdateAsync(Guid id, CouponInputDto request, CancellationToken ct)
     {
         var clinicId = scope.ClinicId;
-        await ValidateAsync(request, clinicId, ct);
+        await ValidateAsync(request, clinicId, id, ct);
         var coupon = await LoadAsync(id, tracking: true, ct);
         coupon.Code = NormalizeCode(request.Code);
         Apply(coupon, request);
@@ -320,9 +341,13 @@ public sealed partial class CouponService(
         return await query.FirstOrDefaultAsync(c => c.Id == id && c.ClinicId == clinicId, ct) ?? throw ApiException.NotFound();
     }
 
-    private async Task ValidateAsync(CouponInputDto request, Guid clinicId, CancellationToken ct)
+    private async Task ValidateAsync(CouponInputDto request, Guid clinicId, Guid? excludeId, CancellationToken ct)
     {
+        var code = NormalizeCode(request.Code);
+        var duplicate = await db.Coupons.AsNoTracking()
+            .AnyAsync(c => c.ClinicId == clinicId && c.Code == code && (excludeId == null || c.Id != excludeId), ct);
         var errors = new ValidationErrors()
+            .Require(!duplicate, "code", "code is already used by another coupon in this clinic.")
             .Require(CodePattern().IsMatch(NormalizeCode(request.Code)), "code", "code must be 3-20 characters: letters A-Z, digits and hyphens.")
             .RequireText(request.TitleAr, "titleAr", 200)
             .RequireText(request.TitleEn, "titleEn", 200)
@@ -396,7 +421,6 @@ public sealed partial class CouponService(
 
 [ApiController]
 [Authorize]
-[RequireFeature(FeatureKeys.Promotions)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]

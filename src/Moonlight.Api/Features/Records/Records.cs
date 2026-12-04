@@ -125,7 +125,12 @@ public sealed partial class RecordsService(
         LogAccess(MedicalRecordResource.PatientRecord, userId, MedicalRecordAction.Viewed, familyMemberId: familyMemberId, patientUserId: userId);
         await db.SaveChangesAsync(ct);
 
-        var members = await db.FamilyMembers.AsNoTracking().Where(f => f.OwnerUserId == userId).OrderBy(f => f.CreatedAt).ToListAsync(ct);
+        // Only the family members this clinic has actually seen: a member who never booked here is not its business.
+        var seenMembers = scope.Appointments().Where(a => a.PatientUserId == userId && a.FamilyMemberId != null)
+            .Select(a => a.FamilyMemberId!.Value).Distinct();
+        var members = await db.FamilyMembers.AsNoTracking()
+            .Where(f => f.OwnerUserId == userId && seenMembers.Contains(f.Id))
+            .OrderBy(f => f.CreatedAt).ToListAsync(ct);
         var info = await db.PatientMedicalInfos.AsNoTracking().FirstOrDefaultAsync(m => m.PatientUserId == userId && m.FamilyMemberId == familyMemberId, ct);
 
         var appointmentQuery = AppointmentMapper.WithDetails(scope.Appointments().AsNoTracking()).Where(a => a.PatientUserId == userId);
@@ -510,6 +515,12 @@ public sealed partial class RecordsService(
         if (!await db.FamilyMembers.AnyAsync(f => f.Id == memberId && f.OwnerUserId == userId, ct))
         {
             throw ApiException.Validation("familyMemberId", "The family member does not belong to this patient.");
+        }
+
+        // A clinic only sees a family member it has actually seen: one with a booking in this clinic.
+        if (!await scope.Appointments().AnyAsync(a => a.FamilyMemberId == memberId, ct))
+        {
+            throw ApiException.NotFound();
         }
     }
 

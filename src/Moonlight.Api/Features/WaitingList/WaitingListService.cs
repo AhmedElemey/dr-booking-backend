@@ -76,7 +76,7 @@ public sealed class WaitingListService(
         }
 
         var userId = current.Id;
-        var familyMemberId = features.IsEnabled(FeatureKeys.FamilyAccounts) ? request.FamilyMemberId : null;
+        var familyMemberId = features.IsEnabled(FeatureKeys.FamilyAccounts, doctor.ClinicId) ? request.FamilyMemberId : null;
         if (familyMemberId is { } memberId && !await db.FamilyMembers.AnyAsync(f => f.Id == memberId && f.OwnerUserId == userId && f.DeletedAt == null, ct))
         {
             throw ApiException.Validation("familyMemberId", "The family member does not exist.");
@@ -201,14 +201,20 @@ public sealed class WaitingListService(
     /// <summary>Slots of the doctor became Open (cancel, unblock, new slot): tell every Waiting entry of those days, first come first served.</summary>
     public async Task NotifySlotsOpenedAsync(Guid doctorId, IReadOnlyCollection<DateTime> startsAtUtc, CancellationToken ct)
     {
-        if (!features.IsEnabled(FeatureKeys.WaitingList) || startsAtUtc.Count == 0)
+        if (startsAtUtc.Count == 0)
         {
             return;
         }
 
         try
         {
-            var timezone = await db.Doctors.Where(d => d.Id == doctorId).Select(d => d.Clinic!.Timezone).FirstOrDefaultAsync(ct);
+            var owner = await db.Doctors.AsNoTracking().Where(d => d.Id == doctorId).Select(d => new { d.Clinic!.Timezone, d.ClinicId }).FirstOrDefaultAsync(ct);
+            if (owner is null || !features.IsEnabled(FeatureKeys.WaitingList, owner.ClinicId))
+            {
+                return;
+            }
+
+            var timezone = owner.Timezone;
             if (timezone is null)
             {
                 return;
@@ -248,12 +254,13 @@ public sealed class WaitingListService(
     /// <summary>The patient booked the doctor that day: their waiting entries are fulfilled.</summary>
     public async Task MarkBookedAsync(Guid patientUserId, Guid? familyMemberId, Guid doctorId, DateTime startsAtUtc, CancellationToken ct)
     {
-        if (!features.IsEnabled(FeatureKeys.WaitingList))
+        var owner = await db.Doctors.AsNoTracking().Where(d => d.Id == doctorId).Select(d => new { d.Clinic!.Timezone, d.ClinicId }).FirstAsync(ct);
+        if (!features.IsEnabled(FeatureKeys.WaitingList, owner.ClinicId))
         {
             return;
         }
 
-        var timezone = await db.Doctors.Where(d => d.Id == doctorId).Select(d => d.Clinic!.Timezone).FirstAsync(ct);
+        var timezone = owner.Timezone;
         var date = ClinicTime.LocalDate(startsAtUtc, ClinicTime.FindZone(timezone));
         await db.WaitingListEntries
             .Where(w => w.PatientUserId == patientUserId && w.FamilyMemberId == familyMemberId && w.DoctorId == doctorId && w.Date == date

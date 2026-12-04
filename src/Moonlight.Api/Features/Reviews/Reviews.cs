@@ -40,14 +40,16 @@ public sealed class ReviewService(MoonlightDbContext db, CurrentUser current, Da
 {
     public async Task<ReviewRefDto> SubmitAsync(Guid appointmentId, SubmitReviewDto request, CancellationToken ct)
     {
+        var userId = current.Id;
+        var appointment = await db.Appointments.Include(a => a.Slot)
+            .FirstOrDefaultAsync(a => a.Id == appointmentId && a.PatientUserId == userId, ct) ?? throw ApiException.NotFound();
+        // The switch is per clinic: it answers for the clinic the visit happened in, not the deployment default.
+        features.Require(FeatureKeys.Reviews, appointment.Slot!.ClinicId);
+
         new ValidationErrors()
             .Require(request.Rating is >= 1 and <= 5, "rating", "rating must be between 1 and 5.")
             .RequireText(request.Comment, "comment", 1000, required: false)
             .ThrowIfAny();
-
-        var userId = current.Id;
-        var appointment = await db.Appointments.Include(a => a.Slot)
-            .FirstOrDefaultAsync(a => a.Id == appointmentId && a.PatientUserId == userId, ct) ?? throw ApiException.NotFound();
         if (appointment.Status != AppointmentStatus.Completed)
         {
             throw new ApiException(ErrorCodes.NotReviewable);
@@ -91,6 +93,9 @@ public sealed class ReviewService(MoonlightDbContext db, CurrentUser current, Da
             throw ApiException.NotFound();
         }
 
+        var clinicId = await db.Doctors.AsNoTracking().Where(d => d.Id == doctor).Select(d => d.ClinicId).FirstAsync(ct);
+        features.Require(FeatureKeys.Reviews, clinicId);
+
         return await db.Reviews.AsNoTracking().Include(r => r.Patient)
             .Where(r => r.DoctorId == doctor && r.Status == ReviewStatus.Published)
             .OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id)
@@ -101,13 +106,22 @@ public sealed class ReviewService(MoonlightDbContext db, CurrentUser current, Da
     /// <summary>Published-review averages per doctor; empty while the reviews feature is off. Doctors without reviews are absent.</summary>
     public async Task<Dictionary<Guid, RatingDto>> RatingsAsync(IReadOnlyCollection<Guid> doctorIds, CancellationToken ct)
     {
-        if (!features.IsEnabled(FeatureKeys.Reviews) || doctorIds.Count == 0)
+        if (doctorIds.Count == 0)
+        {
+            return [];
+        }
+
+        // The switch is per clinic, so only the doctors of a clinic that has reviews on are rated.
+        var clinics = await db.Doctors.AsNoTracking().Where(d => doctorIds.Contains(d.Id))
+            .Select(d => new { d.Id, d.ClinicId }).ToListAsync(ct);
+        var rated = clinics.Where(x => features.IsEnabled(FeatureKeys.Reviews, x.ClinicId)).Select(x => x.Id).ToList();
+        if (rated.Count == 0)
         {
             return [];
         }
 
         var rows = await db.Reviews.AsNoTracking()
-            .Where(r => doctorIds.Contains(r.DoctorId) && r.Status == ReviewStatus.Published)
+            .Where(r => rated.Contains(r.DoctorId) && r.Status == ReviewStatus.Published)
             .GroupBy(r => r.DoctorId)
             .Select(g => new { DoctorId = g.Key, Average = g.Average(r => (double)r.Rating), Count = g.Count() })
             .ToListAsync(ct);
@@ -174,7 +188,6 @@ public sealed class ReviewService(MoonlightDbContext db, CurrentUser current, Da
 
 [ApiController]
 [Authorize]
-[RequireFeature(FeatureKeys.Reviews)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]

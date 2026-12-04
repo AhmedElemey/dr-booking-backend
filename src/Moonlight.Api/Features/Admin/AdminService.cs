@@ -52,8 +52,10 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
     public async Task<AdminClinicFeaturesDto> UpdateFeaturesAsync(Guid clinicId, UpdateClinicFeaturesDto request, CancellationToken ct)
     {
         var unknown = request.Features is null ? [] : request.Features.Keys.Where(k => !FeatureKeys.All.Contains(k)).ToList();
+        var platform = request.Features is null ? [] : request.Features.Keys.Where(FeatureKeys.Platform.Contains).ToList();
         new ValidationErrors()
             .Require(unknown.Count == 0, "features", "unknown feature key: " + string.Join(", ", unknown))
+            .Require(platform.Count == 0, "features", "platform feature keys cannot be overridden per clinic: " + string.Join(", ", platform))
             .Require(request.DepositAmountEgp is null or >= 0, "depositAmountEgp", "depositAmountEgp must be zero or more.")
             .ThrowIfAny();
 
@@ -126,12 +128,8 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
 
     public async Task<ClinicDto> CreateClinicAsync(CreateClinicDto request, CancellationToken ct)
     {
-        // A single-branch clinic has exactly one clinic row; the first one is always allowed.
-        if (!features.IsEnabled(FeatureKeys.MultiBranch) && await db.Clinics.AnyAsync(ct))
-        {
-            throw ApiException.FeatureDisabled(FeatureKeys.MultiBranch);
-        }
-
+        // Adding a clinic is platform work (the console), not a clinic feature: multiBranch only decides whether the
+        // dashboard shows more than one branch, so it must never block creating the second clinic here.
         var city = ReferenceData.Cities.FirstOrDefault(c => c.Equals(request.City?.Trim(), StringComparison.OrdinalIgnoreCase));
         var timezone = string.IsNullOrWhiteSpace(request.Timezone) ? Clinic.DefaultTimezone : request.Timezone.Trim();
         new ValidationErrors()

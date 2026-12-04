@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Payments;
 using Moonlight.Api.Infrastructure.Payments;
 
 namespace Moonlight.Tests;
@@ -129,6 +130,139 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         var payment = await PaymentAsync(paymentId);
         Assert.Equal(PaymentStatus.Refunded, payment.Status);
         Assert.NotNull(payment.RefundedAt);
+
+        // the automatic refund is in the money log too: who cancelled, and why
+        var audit = Assert.Single(await RefundsAsync(paymentId));
+        Assert.Equal(patient.User!.Id, audit.RefundedByUserId);
+        Assert.False(audit.RefundedBySystem);
+        Assert.Equal(PaymentMethod.Online, audit.Method);
+        Assert.Equal("إلغاء الحجز", audit.Reason);
+    }
+
+    [Fact]
+    public async Task Automatic_refund_without_a_signed_in_user_is_recorded_as_the_system()
+    {
+        Enable(FeatureKeys.OnlinePayments);
+        var (id, patient) = await BookedAsync();
+        var paymentId = (await patient.PostAsync($"{Patient(id)}/pay", new { returnUrl = ReturnUrl }))["paymentId"].GetGuid();
+        await WebhookAsync(paymentId, true);
+
+        // A job cancels the booking: no signed-in user, so the audit row says the system did it.
+        await using var scope = Factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<PaymentService>().RefundOnCancelAsync(id, CancellationToken.None);
+
+        var audit = Assert.Single(await RefundsAsync(paymentId));
+        Assert.Null(audit.RefundedByUserId);
+        Assert.True(audit.RefundedBySystem);
+        Assert.Equal("إلغاء الحجز", audit.Reason);
+    }
+
+    [Fact]
+    public async Task Automatic_refund_stays_off_the_provider_while_online_payments_are_off()
+    {
+        Enable(FeatureKeys.OnlinePayments);
+        var (id, patient) = await BookedAsync();
+        var paymentId = (await patient.PostAsync($"{Patient(id)}/pay", new { returnUrl = ReturnUrl }))["paymentId"].GetGuid();
+        await WebhookAsync(paymentId, true);
+        Disable(FeatureKeys.OnlinePayments);
+
+        var cancelled = await patient.PostAsync($"{Patient(id)}/cancel");
+
+        Assert.Equal(200, cancelled.StatusCode);
+        // No provider call with the switch off: the payment stays Paid for a manual refund at the desk.
+        Assert.Equal(PaymentStatus.Paid, (await PaymentAsync(paymentId)).Status);
+        Assert.Empty(await RefundsAsync(paymentId));
+    }
+
+    private Task<List<PaymentRefund>> RefundsAsync(Guid paymentId) =>
+        World.WithDbAsync(d => d.PaymentRefunds.AsNoTracking().Where(r => r.PaymentId == paymentId).OrderBy(r => r.CreatedAt).ToListAsync());
+
+    private async Task<Guid> CashPaidAsync()
+    {
+        var (id, _) = await BookedAsync();
+        var cash = await Staff.PostAsync($"{Dash(id)}/mark-paid");
+        Assert.Equal(200, cash.StatusCode);
+        return (await World.WithDbAsync(d => d.Payments.AsNoTracking().FirstAsync(p => p.AppointmentId == id))).Id;
+    }
+
+    [Fact]
+    public async Task Cash_recording_and_the_payments_list_work_with_online_payments_off()
+    {
+        Disable(FeatureKeys.OnlinePayments);
+        var (id, _) = await BookedAsync();
+
+        // reception still records cash while the online switch is off
+        var cash = await Staff.PostAsync($"{Dash(id)}/mark-paid");
+        Assert.Equal(200, cash.StatusCode);
+        Assert.Equal("Paid", cash["paymentStatus"].GetString());
+
+        var list = await Staff.GetAsync("/api/v1/dashboard/payments?status=Paid");
+        var item = Assert.Single(list.Body.EnumerateArray());
+        Assert.Equal("Cash", item.GetProperty("method").GetString());
+
+        // the patient-facing online flow stays blocked
+        var pay = await World.Anonymous().GetAsync($"/api/v1/payments/mock-checkout/{Guid.NewGuid()}");
+        Assert.Equal(403, pay.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", pay.Code);
+    }
+
+    [Fact]
+    public async Task A_cash_refund_works_with_online_payments_off_is_audited_and_needs_a_clinic_admin()
+    {
+        Disable(FeatureKeys.OnlinePayments);
+        var paymentId = await CashPaidAsync();
+
+        // reception records cash but may not reverse it
+        var byReception = await Staff.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund", new { reason = "wrong patient" });
+        Assert.Equal(403, byReception.StatusCode);
+        Assert.Equal(PaymentStatus.Paid, (await PaymentAsync(paymentId)).Status);
+        Assert.Empty(await RefundsAsync(paymentId));
+
+        var refund = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund", new { reason = "wrong patient" });
+
+        Assert.Equal(200, refund.StatusCode);
+        Assert.Equal("Refunded", refund["status"].GetString());
+        Assert.NotNull((await PaymentAsync(paymentId)).RefundedAt);
+        var audit = Assert.Single(await RefundsAsync(paymentId));
+        Assert.Equal(ClinicAdmin.User!.Id, audit.RefundedByUserId);
+        Assert.Equal(PaymentMethod.Cash, audit.Method);
+        Assert.Equal(300m, audit.AmountEgp);
+        Assert.Equal("wrong patient", audit.Reason);
+    }
+
+    [Fact]
+    public async Task The_visits_own_doctor_can_refund_a_cash_payment()
+    {
+        Disable(FeatureKeys.OnlinePayments);
+        var paymentId = await CashPaidAsync();
+
+        var refund = await DoctorSession.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund");
+
+        Assert.Equal(200, refund.StatusCode);
+        Assert.Equal("Refunded", refund["status"].GetString());
+        var audit = Assert.Single(await RefundsAsync(paymentId));
+        Assert.Equal(DoctorSession.User!.Id, audit.RefundedByUserId);
+        Assert.Null(audit.Reason);
+    }
+
+    [Fact]
+    public async Task An_online_refund_is_refused_with_a_clear_409_while_online_payments_are_off()
+    {
+        Enable(FeatureKeys.OnlinePayments);
+        var (id, patient) = await BookedAsync();
+        var paymentId = (await patient.PostAsync($"{Patient(id)}/pay", new { returnUrl = ReturnUrl }))["paymentId"].GetGuid();
+        await WebhookAsync(paymentId, true);
+        Assert.Equal(PaymentStatus.Paid, (await PaymentAsync(paymentId)).Status);
+
+        Disable(FeatureKeys.OnlinePayments);
+        var refund = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund", new { reason = "asked at the desk" });
+
+        Assert.Equal(409, refund.StatusCode);
+        Assert.Equal("ONLINE_REFUND_DISABLED", refund.Code);
+        var payment = await PaymentAsync(paymentId);
+        Assert.Equal(PaymentStatus.Paid, payment.Status);
+        Assert.Null(payment.RefundedAt);
+        Assert.Empty(await RefundsAsync(paymentId));
     }
 
     [Fact]
@@ -148,7 +282,11 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         Assert.Equal("Cash", item.GetProperty("method").GetString());
         Assert.Empty((await Staff.GetAsync("/api/v1/dashboard/payments?status=Refunded")).Body.EnumerateArray());
 
-        var refund = await Staff.PostAsync($"/api/v1/dashboard/payments/{item.GetProperty("id").GetGuid()}/refund");
+        // a refund is a clinic admin or the visit's doctor decision, not reception
+        var byReception = await Staff.PostAsync($"/api/v1/dashboard/payments/{item.GetProperty("id").GetGuid()}/refund");
+        Assert.Equal(403, byReception.StatusCode);
+
+        var refund = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{item.GetProperty("id").GetGuid()}/refund", new { reason = "refunded at the desk" });
         Assert.Equal(200, refund.StatusCode);
         Assert.Equal("Refunded", refund["status"].GetString());
 

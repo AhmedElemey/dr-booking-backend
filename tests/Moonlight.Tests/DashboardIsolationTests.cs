@@ -1,0 +1,550 @@
+using System.Net.Http.Headers;
+using System.Text.Json;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
+
+using Swashbuckle.AspNetCore.Swagger;
+
+namespace Moonlight.Tests;
+
+// PR 0 (clinic isolation). Every dashboard route is called with clinic B's ids while signed in as clinic A's staff and
+// must answer 404. The last test reads the Swagger document, so a new dashboard route without a case here fails CI.
+public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IAsyncLifetime
+{
+    // Every case sends a body the route accepts, so 404 is the only acceptable answer for clinic B's id: a 400 would
+    // mean the request never reached the clinic check. The two multipart cases send a real file for the same reason.
+    private static readonly byte[] Png = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+    private static readonly byte[] Pdf = "%PDF-1.4\n%test\n"u8.ToArray();
+
+    // The provider list is shared by the deployment, so changing it is platform-admin work: a clinic answers 404, which
+    // does not confirm the route exists for it.
+    private static readonly HashSet<string> PlatformAdminOnlyRoutes =
+    [
+        "POST /api/v1/dashboard/insurance-providers",
+        "PUT /api/v1/dashboard/insurance-providers/{id}",
+        "DELETE /api/v1/dashboard/insurance-providers/{id}",
+    ];
+
+    // A patient's access log is for the clinic admin; reception is refused, and clinic B's log is 404 even for admin A.
+    private const string AccessLogRoute = "GET /api/v1/dashboard/patients/{userId}/access-log";
+
+    // Lists have no id in the path: the right proof is that none of clinic B's rows come back.
+    private static readonly HashSet<string> CollectionRoutes =
+    [
+        "GET /api/v1/dashboard/doctors",
+        "GET /api/v1/dashboard/appointments",
+        "GET /api/v1/dashboard/appointments/queue",
+        "GET /api/v1/dashboard/payments",
+        "GET /api/v1/dashboard/patients",
+        "GET /api/v1/dashboard/messages",
+        "GET /api/v1/dashboard/reviews",
+        "GET /api/v1/dashboard/coupons",
+        "GET /api/v1/dashboard/recall-campaigns",
+        "GET /api/v1/dashboard/waiting-list",
+        "GET /api/v1/dashboard/holidays",
+        "GET /api/v1/dashboard/working-hours-templates",
+        "GET /api/v1/dashboard/insurance-providers",
+        "GET /api/v1/dashboard/reports/bookings",
+        "GET /api/v1/dashboard/reports/revenue",
+    ];
+
+    // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.
+    private static readonly HashSet<string> OwnClinicRoutes =
+    [
+        "GET /api/v1/dashboard/clinic",
+        "PUT /api/v1/dashboard/clinic",
+        "POST /api/v1/dashboard/holidays",
+        "POST /api/v1/dashboard/holidays/import-egypt",
+        "POST /api/v1/dashboard/coupons",
+        "POST /api/v1/dashboard/recall-campaigns",
+        "POST /api/v1/dashboard/working-hours-templates",
+    ];
+
+    private MoonlightApiFactory _factory = null!;
+    private TestWorld _world = null!;
+    private Clinic _clinicA = null!;
+    private Clinic _clinicB = null!;
+    private Doctor _doctorB = null!;
+    private Service _serviceB = null!;
+    private Slot _slotB = null!;
+    private Session _staffA = null!;
+    private Session _adminA = null!;
+    private Session _doctorA = null!;
+    private Session _patientB = null!;
+    private Guid _appointmentB;
+    private Guid _paymentB;
+    private Guid _couponB;
+    private Guid _holidayB;
+    private Guid _templateB;
+    private Guid _recordB;
+    private Guid _toothB;
+    private Guid _reviewB;
+    private Guid _campaignB;
+    private Guid _waitingB;
+    private Guid _providerId;
+
+    public async Task InitializeAsync()
+    {
+        _factory = new MoonlightApiFactory(db.ConnectionString);
+        _world = new TestWorld(_factory);
+        // Every route must reach its scope guard, not stop at a feature switch.
+        var features = _factory.Services.GetRequiredService<FeatureService>();
+        var all = features.Current.Features.ToDictionary(f => f.Key, _ => true);
+        features.Apply(all, FeatureSources.Console, DateTime.UtcNow);
+        _clinicA = await _world.NewClinicAsync("A");
+        _clinicB = await _world.NewClinicAsync("B");
+        _doctorB = await _world.NewDoctorAsync(_clinicB, "Doc B");
+        _serviceB = await _world.NewServiceAsync(_doctorB);
+        _slotB = await _world.NewSlotAsync(_doctorB, TimeSpan.FromHours(5));
+        _staffA = await _world.LoginAsync(await _world.NewStaffAsync(_clinicA));
+        _adminA = await _world.LoginAsync(await _world.NewStaffAsync(_clinicA, isAdmin: true));
+        var doctorA = await _world.NewDoctorAsync(_clinicA, "Doc A");
+        _doctorA = await _world.LoginAsync(await _world.WithDbAsync(d => d.Users.FirstAsync(u => u.Id == doctorA.UserId)));
+        _patientB = await _world.NewPatientAsync();
+        _appointmentB = await _world.BookAsync(_patientB, _slotB);
+        var patientBUserId = _patientB.User!.Id;
+
+        await _world.WithDbAsync(async d =>
+        {
+            var now = _factory.Clock.UtcNow;
+            var payment = new Payment
+            {
+                AppointmentId = _appointmentB,
+                AmountEgp = 300m,
+                Status = PaymentStatus.Paid,
+                Method = PaymentMethod.Cash,
+                Provider = "cash",
+                CreatedAt = now,
+                PaidAt = now,
+            };
+            var coupon = new Coupon
+            {
+                ClinicId = _clinicB.Id,
+                Code = "ISOB10",
+                TitleAr = "خصم",
+                TitleEn = "Discount",
+                DiscountType = CouponDiscountType.Fixed,
+                Value = 10m,
+                ValidFrom = DateOnly.FromDateTime(now).AddDays(-1),
+                ValidTo = DateOnly.FromDateTime(now).AddDays(30),
+                PerPatientLimit = 1,
+                IsPublic = true,
+                IsActive = true,
+                CreatedAt = now,
+            };
+            var holiday = new ClinicHoliday
+            {
+                ClinicId = _clinicB.Id,
+                Date = DateOnly.FromDateTime(now).AddDays(20),
+                NameAr = "عطلة",
+                NameEn = "Holiday",
+                Source = HolidaySource.Manual,
+            };
+            var template = new WorkingHoursTemplate
+            {
+                ClinicId = _clinicB.Id,
+                Name = "Template B",
+                SlotMinutes = 30,
+            };
+            var record = new PatientRecordEntry
+            {
+                PatientUserId = patientBUserId,
+                ClinicId = _clinicB.Id,
+                AuthorUserId = _doctorB.UserId,
+                Kind = RecordKind.Note,
+                Title = "Record B",
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            var tooth = new ToothEntry
+            {
+                PatientUserId = patientBUserId,
+                ClinicId = _clinicB.Id,
+                DoctorId = _doctorB.Id,
+                AuthorUserId = _doctorB.UserId,
+                Tooth = 11,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            var review = new Review
+            {
+                AppointmentId = _appointmentB,
+                DoctorId = _doctorB.Id,
+                PatientUserId = patientBUserId,
+                Rating = 5,
+                Comment = "great",
+                CreatedAt = now,
+            };
+            var campaign = new RecallCampaign
+            {
+                ClinicId = _clinicB.Id,
+                Name = "Campaign B",
+                MessageAr = "رسالة",
+                MessageEn = "message",
+                Channel = RecallChannel.WhatsApp,
+                MonthsSinceLastVisit = 6,
+                CreatedAt = now,
+            };
+            var waiting = new WaitingListEntry
+            {
+                PatientUserId = patientBUserId,
+                DoctorId = _doctorB.Id,
+                Date = DateOnly.FromDateTime(now).AddDays(3),
+                CreatedAt = now,
+            };
+            var provider = new InsuranceProvider { NameAr = "تأمين", NameEn = "Insurer" };
+
+            d.Payments.Add(payment);
+            d.Coupons.Add(coupon);
+            d.ClinicHolidays.Add(holiday);
+            d.WorkingHoursTemplates.Add(template);
+            d.PatientRecordEntries.Add(record);
+            d.ToothEntries.Add(tooth);
+            d.Reviews.Add(review);
+            d.RecallCampaigns.Add(campaign);
+            d.WaitingListEntries.Add(waiting);
+            d.InsuranceProviders.Add(provider);
+            await d.SaveChangesAsync();
+
+            _paymentB = payment.Id;
+            _couponB = coupon.Id;
+            _holidayB = holiday.Id;
+            _templateB = template.Id;
+            _recordB = record.Id;
+            _toothB = tooth.Id;
+            _reviewB = review.Id;
+            _campaignB = campaign.Id;
+            _waitingB = waiting.Id;
+            _providerId = provider.Id;
+            return 0;
+        });
+    }
+
+    public async Task DisposeAsync() => await _factory.DisposeAsync();
+
+    private string ApptB => $"/api/v1/dashboard/appointments/{_appointmentB}";
+
+    private string DoctorB => $"/api/v1/dashboard/doctors/{_doctorB.Id}";
+
+    private string PatientB => $"/api/v1/dashboard/patients/{_patientB.User!.Id}";
+
+    private enum Actor { Reception, ClinicAdmin, Doctor }
+
+    private Dictionary<string, Func<Session, Task<Resp>>> Cases(int run = 0)
+    {
+        var slotStart = _factory.Clock.SlotStart(TimeSpan.FromHours(9));
+        var couponBody = new Dictionary<string, object?>
+        {
+            ["code"] = $"ISO{run}X20",
+            ["titleAr"] = "خصم",
+            ["titleEn"] = "Discount",
+            ["discountType"] = "Fixed",
+            ["value"] = 20,
+            ["validFrom"] = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(-1).ToString("yyyy-MM-dd"),
+            ["validTo"] = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(30).ToString("yyyy-MM-dd"),
+            ["perPatientLimit"] = 1,
+            ["isPublic"] = true,
+            ["isActive"] = true,
+        };
+
+        return new Dictionary<string, Func<Session, Task<Resp>>>
+        {
+            // appointments
+            ["GET /api/v1/dashboard/appointments"] = s => s.GetAsync("/api/v1/dashboard/appointments"),
+            ["GET /api/v1/dashboard/appointments/queue"] = s => s.GetAsync("/api/v1/dashboard/appointments/queue"),
+            ["GET /api/v1/dashboard/appointments/{id}"] = s => s.GetAsync(ApptB),
+            ["POST /api/v1/dashboard/appointments"] = s => s.PostAsync("/api/v1/dashboard/appointments", new { slotId = _slotB.Id, patientPhone = TestWorld.NewPhone(), patientName = "P" }),
+            ["POST /api/v1/dashboard/appointments/{id}/reschedule"] = s => s.PostAsync($"{ApptB}/reschedule", new { slotId = _slotB.Id }),
+            ["POST /api/v1/dashboard/appointments/{id}/cancel"] = s => s.PostAsync($"{ApptB}/cancel"),
+            ["POST /api/v1/dashboard/appointments/{id}/approve"] = s => s.PostAsync($"{ApptB}/approve"),
+            ["POST /api/v1/dashboard/appointments/{id}/reject"] = s => s.PostAsync($"{ApptB}/reject"),
+            ["POST /api/v1/dashboard/appointments/{id}/complete"] = s => s.PostAsync($"{ApptB}/complete"),
+            ["POST /api/v1/dashboard/appointments/{id}/no-show"] = s => s.PostAsync($"{ApptB}/no-show"),
+            ["GET /api/v1/dashboard/appointments/{id}/video"] = s => s.GetAsync($"{ApptB}/video"),
+            ["POST /api/v1/dashboard/appointments/{id}/check-in"] = s => s.PostAsync($"{ApptB}/check-in"),
+            ["POST /api/v1/dashboard/appointments/{id}/start"] = s => s.PostAsync($"{ApptB}/start"),
+            ["POST /api/v1/dashboard/appointments/{id}/correct-status"] = s => s.PostAsync($"{ApptB}/correct-status", new { toStatus = "NoShow", reason = "x" }),
+            ["POST /api/v1/dashboard/appointments/{id}/mark-paid"] = s => s.PostAsync($"{ApptB}/mark-paid"),
+            ["POST /api/v1/dashboard/appointments/{id}/insurance"] = s => s.PostAsync($"{ApptB}/insurance", new { status = "Approved" }),
+
+            // doctors, services, slots
+            ["GET /api/v1/dashboard/doctors"] = s => s.GetAsync("/api/v1/dashboard/doctors"),
+            ["GET /api/v1/dashboard/doctors/{id}"] = s => s.GetAsync(DoctorB),
+            ["PUT /api/v1/dashboard/doctors/{id}"] = s => s.PutAsync(DoctorB, new { nameAr = "x", nameEn = "x", specialtyId = ReferenceData.GeneralDentistryId }),
+            ["PUT /api/v1/dashboard/doctors/{id}/photo"] = s => MultipartAsync(s, HttpMethod.Put, $"{DoctorB}/photo", Png, "photo.png", "image/png"),
+            ["GET /api/v1/dashboard/doctors/{id}/services"] = s => s.GetAsync($"{DoctorB}/services"),
+            ["POST /api/v1/dashboard/doctors/{id}/services"] = s => s.PostAsync($"{DoctorB}/services", new { nameAr = "x", nameEn = "x", durationMinutes = 30 }),
+            ["PUT /api/v1/dashboard/doctors/{id}/services/{serviceId}"] = s => s.PutAsync($"{DoctorB}/services/{_serviceB.Id}", new { nameAr = "x", nameEn = "x", durationMinutes = 30 }),
+            ["DELETE /api/v1/dashboard/doctors/{id}/services/{serviceId}"] = s => s.DeleteAsync($"{DoctorB}/services/{_serviceB.Id}"),
+            ["GET /api/v1/dashboard/doctors/{id}/slots"] = s => s.GetAsync($"{DoctorB}/slots?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(2):yyyy-MM-dd}"),
+            ["POST /api/v1/dashboard/doctors/{id}/slots"] = s => s.PostAsync($"{DoctorB}/slots", new { startsAt = slotStart, endsAt = slotStart.AddMinutes(30) }),
+            ["POST /api/v1/dashboard/doctors/{id}/slots/bulk"] = s => s.PostAsync($"{DoctorB}/slots/bulk", new
+            {
+                fromDate = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(1).ToString("yyyy-MM-dd"),
+                toDate = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(2).ToString("yyyy-MM-dd"),
+                daysOfWeek = new[] { "Sunday", "Monday" },
+                startTime = "09:00",
+                endTime = "17:00",
+                slotMinutes = 30,
+            }),
+            ["POST /api/v1/dashboard/doctors/{id}/slots/{slotId}/block"] = s => s.PostAsync($"{DoctorB}/slots/{_slotB.Id}/block"),
+            ["POST /api/v1/dashboard/doctors/{id}/slots/{slotId}/unblock"] = s => s.PostAsync($"{DoctorB}/slots/{_slotB.Id}/unblock"),
+            ["DELETE /api/v1/dashboard/doctors/{id}/slots/{slotId}"] = s => s.DeleteAsync($"{DoctorB}/slots/{_slotB.Id}"),
+            ["DELETE /api/v1/dashboard/doctors/{id}/slots"] = s => s.DeleteAsync($"{DoctorB}/slots?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(2):yyyy-MM-dd}"),
+            ["POST /api/v1/dashboard/doctors/{id}/slots/apply-template"] = s => s.PostAsync($"{DoctorB}/slots/apply-template", new { templateId = _templateB }),
+            ["PUT /api/v1/dashboard/doctors/{id}/insurance-providers"] = s => s.PutAsync($"{DoctorB}/insurance-providers", new { providerIds = new[] { _providerId } }),
+
+            // clinic, holidays, templates, waiting list, messages, payments
+            ["GET /api/v1/dashboard/clinic"] = s => s.GetAsync("/api/v1/dashboard/clinic"),
+            ["PUT /api/v1/dashboard/clinic"] = s => s.PutAsync("/api/v1/dashboard/clinic", new { nameAr = "x", nameEn = "x", addressAr = "a", addressEn = "a", city = "Cairo", phone = "+20221111111" }),
+            ["GET /api/v1/dashboard/holidays"] = s => s.GetAsync("/api/v1/dashboard/holidays"),
+            ["POST /api/v1/dashboard/holidays"] = s => s.PostAsync("/api/v1/dashboard/holidays", new { date = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(40 + run).ToString("yyyy-MM-dd"), nameAr = "ع", nameEn = "h" }),
+            ["DELETE /api/v1/dashboard/holidays/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/holidays/{_holidayB}"),
+            ["POST /api/v1/dashboard/holidays/import-egypt"] = s => s.PostAsync("/api/v1/dashboard/holidays/import-egypt", new { year = 2027 }),
+            ["GET /api/v1/dashboard/holidays/{id}/conflicts"] = s => s.GetAsync($"/api/v1/dashboard/holidays/{_holidayB}/conflicts"),
+            ["GET /api/v1/dashboard/working-hours-templates"] = s => s.GetAsync("/api/v1/dashboard/working-hours-templates"),
+            ["POST /api/v1/dashboard/working-hours-templates"] = s => s.PostAsync("/api/v1/dashboard/working-hours-templates", new { name = $"t{run}", slotMinutes = 30, rules = new[] { new { dayOfWeek = "Sunday", start = "09:00", end = "17:00" } } }),
+            ["PUT /api/v1/dashboard/working-hours-templates/{id}"] = s => s.PutAsync($"/api/v1/dashboard/working-hours-templates/{_templateB}", new { name = $"t{run}b", slotMinutes = 30, rules = new[] { new { dayOfWeek = "Sunday", start = "09:00", end = "17:00" } } }),
+            ["DELETE /api/v1/dashboard/working-hours-templates/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/working-hours-templates/{_templateB}"),
+            ["GET /api/v1/dashboard/waiting-list"] = s => s.GetAsync("/api/v1/dashboard/waiting-list"),
+            ["POST /api/v1/dashboard/waiting-list/{id}/notify"] = s => s.PostAsync($"/api/v1/dashboard/waiting-list/{_waitingB}/notify"),
+            ["GET /api/v1/dashboard/messages"] = s => s.GetAsync("/api/v1/dashboard/messages"),
+            ["GET /api/v1/dashboard/payments"] = s => s.GetAsync("/api/v1/dashboard/payments"),
+            ["POST /api/v1/dashboard/payments/{id}/refund"] = s => s.PostAsync($"/api/v1/dashboard/payments/{_paymentB}/refund", new { reason = "x" }),
+
+            // insurance providers (platform-wide rows, clinic-scoped actions)
+            ["GET /api/v1/dashboard/insurance-providers"] = s => s.GetAsync("/api/v1/dashboard/insurance-providers"),
+            ["POST /api/v1/dashboard/insurance-providers"] = s => s.PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = "ت", nameEn = "p" }),
+            ["PUT /api/v1/dashboard/insurance-providers/{id}"] = s => s.PutAsync($"/api/v1/dashboard/insurance-providers/{_providerId}", new { nameAr = "ت", nameEn = "p" }),
+            ["DELETE /api/v1/dashboard/insurance-providers/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/insurance-providers/{_providerId}"),
+
+            // patients, records, chart
+            ["GET /api/v1/dashboard/patients"] = s => s.GetAsync("/api/v1/dashboard/patients"),
+            ["GET /api/v1/dashboard/patients/{userId}"] = s => s.GetAsync(PatientB),
+            ["GET /api/v1/dashboard/patients/{userId}/access-log"] = s => s.GetAsync($"{PatientB}/access-log"),
+            ["PUT /api/v1/dashboard/patients/{userId}/medical-info"] = s => s.PutAsync($"{PatientB}/medical-info", new { bloodType = "A+" }),
+            ["POST /api/v1/dashboard/patients/{userId}/records"] = s => s.PostAsync($"{PatientB}/records", new { kind = "Note", title = "Note title", body = "body", visibleToPatient = true }),
+            ["PUT /api/v1/dashboard/records/{id}"] = s => s.PutAsync($"/api/v1/dashboard/records/{_recordB}", new { kind = "Note", title = "Note title", body = "body", visibleToPatient = true }),
+            ["DELETE /api/v1/dashboard/records/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/records/{_recordB}"),
+            ["PUT /api/v1/dashboard/records/{id}/attachment"] = s => MultipartAsync(s, HttpMethod.Put, $"/api/v1/dashboard/records/{_recordB}/attachment", Pdf, "scan.pdf", "application/pdf"),
+            ["GET /api/v1/dashboard/records/{id}/attachment"] = s => s.GetAsync($"/api/v1/dashboard/records/{_recordB}/attachment"),
+            ["GET /api/v1/dashboard/patients/{userId}/chart"] = s => s.GetAsync($"{PatientB}/chart"),
+            ["POST /api/v1/dashboard/patients/{userId}/chart"] = s => s.PostAsync($"{PatientB}/chart", new { tooth = 11, condition = "Caries" }),
+            ["PUT /api/v1/dashboard/chart/{id}"] = s => s.PutAsync($"/api/v1/dashboard/chart/{_toothB}", new { tooth = 11, condition = "Caries" }),
+            ["DELETE /api/v1/dashboard/chart/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/chart/{_toothB}"),
+
+            // reviews
+            ["GET /api/v1/dashboard/reviews"] = s => s.GetAsync("/api/v1/dashboard/reviews"),
+            ["POST /api/v1/dashboard/reviews/{id}/hide"] = s => s.PostAsync($"/api/v1/dashboard/reviews/{_reviewB}/hide"),
+            ["POST /api/v1/dashboard/reviews/{id}/publish"] = s => s.PostAsync($"/api/v1/dashboard/reviews/{_reviewB}/publish"),
+            ["PUT /api/v1/dashboard/reviews/{id}/reply"] = s => s.PutAsync($"/api/v1/dashboard/reviews/{_reviewB}/reply", new { reply = "thanks" }),
+
+            // coupons
+            ["GET /api/v1/dashboard/coupons"] = s => s.GetAsync("/api/v1/dashboard/coupons"),
+            ["POST /api/v1/dashboard/coupons"] = s => s.PostAsync("/api/v1/dashboard/coupons", couponBody),
+            ["GET /api/v1/dashboard/coupons/{id}"] = s => s.GetAsync($"/api/v1/dashboard/coupons/{_couponB}"),
+            // A distinct code: the coupon of this run is already in clinic A, and a code is unique per clinic.
+            ["PUT /api/v1/dashboard/coupons/{id}"] = s => s.PutAsync($"/api/v1/dashboard/coupons/{_couponB}", new Dictionary<string, object?>(couponBody) { ["code"] = $"ISOU{run}X20" }),
+            ["DELETE /api/v1/dashboard/coupons/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/coupons/{_couponB}"),
+            ["GET /api/v1/dashboard/coupons/{id}/redemptions"] = s => s.GetAsync($"/api/v1/dashboard/coupons/{_couponB}/redemptions"),
+
+            // recall campaigns
+            ["GET /api/v1/dashboard/recall-campaigns"] = s => s.GetAsync("/api/v1/dashboard/recall-campaigns"),
+            ["POST /api/v1/dashboard/recall-campaigns"] = s => s.PostAsync("/api/v1/dashboard/recall-campaigns", new { name = $"c{run}", messageAr = "رسالة", messageEn = "message", channel = "WhatsApp", monthsSinceLastVisit = 6, mode = "OneOff" }),
+            ["GET /api/v1/dashboard/recall-campaigns/{id}"] = s => s.GetAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}"),
+            ["PUT /api/v1/dashboard/recall-campaigns/{id}"] = s => s.PutAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}", new { name = $"c{run}b", messageAr = "ر", messageEn = "m", channel = "WhatsApp", monthsSinceLastVisit = 6, mode = "OneOff" }),
+            ["DELETE /api/v1/dashboard/recall-campaigns/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}"),
+            ["POST /api/v1/dashboard/recall-campaigns/{id}/preview"] = s => s.PostAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}/preview"),
+            ["POST /api/v1/dashboard/recall-campaigns/{id}/send-now"] = s => s.PostAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}/send-now"),
+            ["GET /api/v1/dashboard/recall-campaigns/{id}/sends"] = s => s.GetAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}/sends"),
+
+            // reports
+            ["GET /api/v1/dashboard/reports/bookings"] = s => s.GetAsync($"/api/v1/dashboard/reports/bookings?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
+            ["GET /api/v1/dashboard/reports/revenue"] = s => s.GetAsync($"/api/v1/dashboard/reports/revenue?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
+        };
+    }
+
+    private IEnumerable<(string Name, Guid Id)> BIds()
+    {
+        yield return ("clinic", _clinicB.Id);
+        yield return ("doctor", _doctorB.Id);
+        yield return ("service", _serviceB.Id);
+        yield return ("slot", _slotB.Id);
+        yield return ("appointment", _appointmentB);
+        yield return ("payment", _paymentB);
+        yield return ("coupon", _couponB);
+        yield return ("holiday", _holidayB);
+        yield return ("template", _templateB);
+        yield return ("record", _recordB);
+        yield return ("tooth", _toothB);
+        yield return ("review", _reviewB);
+        yield return ("campaign", _campaignB);
+        yield return ("waiting", _waitingB);
+        yield return ("patient", _patientB.User!.Id);
+    }
+
+    // Every dashboard route, called with clinic B's ids by each of clinic A's three roles: reception, the clinic admin
+    // and a doctor. A clinic B id must never be reachable; an admin-only route answers 404 rather than confirming it exists.
+    [Fact]
+    public async Task Clinic_A_never_reaches_clinic_B_through_a_dashboard_route()
+    {
+        var before = await SnapshotAsync();
+        var failures = new List<string>();
+        var actors = new[] { (Actor.Reception, _staffA), (Actor.ClinicAdmin, _adminA), (Actor.Doctor, _doctorA) };
+        for (var run = 0; run < actors.Length; run++)
+        {
+            var (actor, session) = actors[run];
+            foreach (var (key, call) in Cases(run))
+            {
+                var response = await call(session);
+                if (!Allowed(key, actor, response))
+                {
+                    failures.Add($"{actor}: {key} -> {(int)response.StatusCode} {response.Code}");
+                }
+            }
+        }
+
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
+
+        // The reports carry amounts without ids, so a leak would not show as an id: clinic A's figures must be zero.
+        var revenue = await _staffA.GetAsync($"/api/v1/dashboard/reports/revenue?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}");
+        Assert.Equal(200, revenue.StatusCode);
+        foreach (var field in new[] { "expectedEgp", "collectedEgp", "onlineEgp", "cashEgp", "discountsEgp", "refundsEgp" })
+        {
+            Assert.Equal(0m, revenue["totals"].GetProperty(field).GetDecimal());
+        }
+
+        var bookings = await _staffA.GetAsync($"/api/v1/dashboard/reports/bookings?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}");
+        Assert.Equal(200, bookings.StatusCode);
+        foreach (var field in new[] { "booked", "completed", "cancelled", "noShow" })
+        {
+            Assert.Equal(0, bookings["totals"].GetProperty(field).GetInt32());
+        }
+
+
+        // Nothing above may have written into clinic B, and none of its rows may have moved.
+        Assert.Equal(before, await SnapshotAsync());
+
+        // The rows Ahmed named, spelled out so a failure says which one moved.
+        var (appointment, slot, review) = await _world.WithDbAsync(async d => (
+            await d.Appointments.AsNoTracking().FirstAsync(a => a.Id == _appointmentB),
+            await d.Slots.AsNoTracking().FirstAsync(x => x.Id == _slotB.Id),
+            await d.Reviews.AsNoTracking().FirstAsync(r => r.Id == _reviewB)));
+        Assert.Equal(AppointmentStatus.Pending, appointment.Status);
+        Assert.Equal(SlotStatus.Reserved, slot.Status);
+        Assert.Equal(ReviewStatus.Published, review.Status);
+        Assert.Null(review.Reply);
+    }
+
+    // Everything about clinic B that a leak could change, plus the clinic A rows a leak could create for patient B.
+    private Task<string> SnapshotAsync() => _world.WithDbAsync(async d =>
+    {
+        var patientB = _patientB.User!.Id;
+        var parts = new List<string>
+        {
+            (await d.Clinics.AsNoTracking().FirstAsync(c => c.Id == _clinicB.Id)).NameEn,
+            (await d.Doctors.AsNoTracking().FirstAsync(x => x.Id == _doctorB.Id)).NameEn,
+            (await d.Doctors.AsNoTracking().FirstAsync(x => x.Id == _doctorB.Id)).PhotoUrl ?? "-",
+            (await d.Services.AsNoTracking().FirstAsync(x => x.Id == _serviceB.Id)).NameEn,
+            (await d.Slots.AsNoTracking().FirstAsync(x => x.Id == _slotB.Id)).Status.ToString(),
+            (await d.Slots.AsNoTracking().FirstAsync(x => x.Id == _slotB.Id)).StartsAt.ToString("O"),
+            (await d.Appointments.AsNoTracking().FirstAsync(x => x.Id == _appointmentB)).Status.ToString(),
+            (await d.Appointments.AsNoTracking().FirstAsync(x => x.Id == _appointmentB)).PatientNote ?? "-",
+            (await d.Payments.AsNoTracking().FirstAsync(x => x.Id == _paymentB)).Status.ToString(),
+            (await d.Reviews.AsNoTracking().FirstAsync(x => x.Id == _reviewB)).Status.ToString(),
+            (await d.Reviews.AsNoTracking().FirstAsync(x => x.Id == _reviewB)).Reply ?? "-",
+            (await d.ToothEntries.AsNoTracking().FirstAsync(x => x.Id == _toothB)).Tooth.ToString(),
+            (await d.ToothEntries.AsNoTracking().FirstAsync(x => x.Id == _toothB)).Condition.ToString(),
+            (await d.WaitingListEntries.AsNoTracking().FirstAsync(x => x.Id == _waitingB)).Status.ToString(),
+            (await d.WorkingHoursTemplates.AsNoTracking().FirstAsync(x => x.Id == _templateB)).Name,
+            (await d.RecallCampaigns.AsNoTracking().FirstAsync(x => x.Id == _campaignB)).Name,
+            (await d.Coupons.AsNoTracking().FirstAsync(x => x.Id == _couponB)).Code,
+            (await d.ClinicHolidays.AsNoTracking().FirstAsync(x => x.Id == _holidayB)).NameEn,
+            (await d.Doctors.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.Slots.CountAsync(x => x.DoctorId == _doctorB.Id)).ToString(),
+            (await d.PatientRecordEntries.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.ToothEntries.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.Coupons.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.ClinicHolidays.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.WorkingHoursTemplates.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.RecallCampaigns.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.WaitingListEntries.CountAsync(x => x.DoctorId == _doctorB.Id)).ToString(),
+            // A row written into clinic A for patient B would not show in any count above.
+            (await d.PatientRecordEntries.CountAsync(x => x.PatientUserId == patientB && x.ClinicId == _clinicA.Id)).ToString(),
+            (await d.ToothEntries.CountAsync(x => x.PatientUserId == patientB && x.ClinicId == _clinicA.Id)).ToString(),
+            (await d.PatientMedicalInfos.CountAsync(x => x.PatientUserId == patientB)).ToString(),
+            (await d.Appointments.CountAsync(x => x.PatientUserId == patientB)).ToString(),
+        };
+        return string.Join("|", parts);
+    });
+
+    private bool Allowed(string key, Actor actor, Resp response)
+    {
+        if (CollectionRoutes.Contains(key))
+        {
+            if (actor == Actor.Doctor && response.StatusCode == 403)
+            {
+                return true;
+            }
+
+            return response.StatusCode == 200 && !LeaksB(response);
+        }
+
+        if (OwnClinicRoutes.Contains(key))
+        {
+            return response.StatusCode is 200 or 201 || (actor == Actor.Doctor && response.StatusCode == 403);
+        }
+
+        if (PlatformAdminOnlyRoutes.Contains(key))
+        {
+            return actor == Actor.Doctor ? response.StatusCode == 403 : response.StatusCode == 404;
+        }
+
+        if (key == AccessLogRoute)
+        {
+            return actor == Actor.ClinicAdmin ? response.StatusCode == 404 : response.StatusCode == 403;
+        }
+
+        // Every other route takes clinic B's id: it must be invisible. A doctor may be refused by role first.
+        return response.StatusCode == 404 || (actor == Actor.Doctor && response.StatusCode == 403);
+    }
+
+    private bool LeaksB(Resp response)
+    {
+        var body = response.Body.ToString();
+        return BIds().Any(x => body.Contains(x.Id.ToString(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static async Task<Resp> MultipartAsync(Session session, HttpMethod method, string url, byte[] bytes, string name, string contentType)
+    {
+        using var form = new MultipartFormDataContent();
+        var part = new ByteArrayContent(bytes);
+        part.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        form.Add(part, "file", name);
+        using var request = new HttpRequestMessage(method, url) { Content = form };
+        using var response = await session.Client.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        var json = string.IsNullOrWhiteSpace(text) ? default : JsonDocument.Parse(text).RootElement.Clone();
+        return new Resp(response.StatusCode, json);
+    }
+
+    [Fact]
+    public async Task Every_dashboard_route_has_an_isolation_case()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var document = factory.Services.GetRequiredService<ISwaggerProvider>().GetSwagger("v1");
+        var routes = document.Paths
+            .Where(p => p.Key.StartsWith("/api/v1/dashboard", StringComparison.Ordinal))
+            .SelectMany(p => p.Value.Operations.Select(o => $"{o.Key.ToString().ToUpperInvariant()} {p.Key}"))
+            .ToArray();
+
+        Assert.NotEmpty(routes);
+        Assert.Empty(routes.Except(Cases().Keys));
+    }
+}

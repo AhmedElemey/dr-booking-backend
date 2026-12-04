@@ -40,9 +40,11 @@ public sealed class CatalogService(
         Guid? specialtyId, string? city, string? q, Guid? insuranceProviderId, PageRequest page, CancellationToken ct)
     {
         var query = Visible(db).AsNoTracking();
-        if (insuranceProviderId is { } provider && features.IsEnabled(FeatureKeys.Insurance))
+        if (insuranceProviderId is { } provider)
         {
-            query = query.Where(d => db.DoctorInsuranceProviders.Any(i => i.DoctorId == d.Id && i.InsuranceProviderId == provider && i.InsuranceProvider!.IsActive));
+            var withInsurance = await EnabledClinicsAsync(FeatureKeys.Insurance, ct);
+            query = query.Where(d => withInsurance.Contains(d.ClinicId)
+                && db.DoctorInsuranceProviders.Any(i => i.DoctorId == d.Id && i.InsuranceProviderId == provider && i.InsuranceProvider!.IsActive));
         }
 
         if (specialtyId is { } specialty)
@@ -71,7 +73,10 @@ public sealed class CatalogService(
             async rows =>
             {
                 var ids = rows.Select(d => d.Id).ToList();
-                var accepted = features.IsEnabled(FeatureKeys.Insurance) ? await insurance.AcceptedByDoctorAsync(ids, ct) : [];
+                var withInsurance = await EnabledClinicsAsync(FeatureKeys.Insurance, ct);
+                var accepted = (await insurance.AcceptedByDoctorAsync(ids, ct))
+                    .Where(a => rows.Any(d => d.Id == a.Key && withInsurance.Contains(d.ClinicId)))
+                    .ToDictionary(a => a.Key, a => a.Value);
                 var ratings = await reviews.RatingsAsync(ids, ct);
                 return (IReadOnlyList<DoctorSummaryDto>)rows.Select(d => ToSummary(d, accepted.GetValueOrDefault(d.Id) ?? [], ratings.GetValueOrDefault(d.Id))).ToList();
             },
@@ -86,7 +91,7 @@ public sealed class CatalogService(
             .OrderBy(s => s.DurationMinutes).ThenBy(s => s.Id)
             .ToListAsync(ct);
         var clinic = doctor.Clinic!;
-        var accepted = features.IsEnabled(FeatureKeys.Insurance) ? await insurance.AcceptedByDoctorAsync([doctor.Id], ct) : [];
+        var accepted = features.IsEnabled(FeatureKeys.Insurance, doctor.ClinicId) ? await insurance.AcceptedByDoctorAsync([doctor.Id], ct) : [];
         var ratings = await reviews.RatingsAsync([doctor.Id], ct);
         return new DoctorProfileDto(
             doctor.Id,
@@ -157,6 +162,13 @@ public sealed class CatalogService(
             ? await query.FirstOrDefaultAsync(d => d.Id == id, ct)
             : await query.FirstOrDefaultAsync(d => d.Slug == idOrSlug, ct);
         return doctor ?? throw ApiException.NotFound();
+    }
+
+    // The switches are per clinic, so a platform-wide list asks which clinics have the switch on.
+    private async Task<HashSet<Guid>> EnabledClinicsAsync(string key, CancellationToken ct)
+    {
+        var ids = await db.Clinics.AsNoTracking().Select(c => c.Id).ToListAsync(ct);
+        return ids.Where(id => features.IsEnabled(key, id)).ToHashSet();
     }
 
     private bool OffersVideoPublic(Doctor d) => d.OffersVideo && features.IsEnabled(FeatureKeys.VideoConsultation, d.ClinicId);

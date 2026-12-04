@@ -9,9 +9,15 @@ namespace Moonlight.Tests;
 
 public class InsuranceTests(PostgresFixture db) : Phase2TestBase(db)
 {
+    // Providers are platform-wide rows, so only the platform admin may add or change them.
+    private Session? _platformAdmin;
+
+    private async Task<Session> PlatformAdminAsync() =>
+        _platformAdmin ??= await World.LoginAsync(await World.NewAdminAsync());
+
     private async Task<Guid> NewProviderAsync(string name = "Misr Insurance")
     {
-        var response = await Staff.PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = name + " ar", nameEn = name, isActive = true });
+        var response = await (await PlatformAdminAsync()).PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = name + " ar", nameEn = name, isActive = true });
         Assert.Equal(201, response.StatusCode);
         return response.Id;
     }
@@ -20,16 +26,27 @@ public class InsuranceTests(PostgresFixture db) : Phase2TestBase(db)
     public async Task Provider_crud_doctor_assignment_public_list_and_filter()
     {
         Enable(FeatureKeys.Insurance);
-        var provider = await NewProviderAsync();
-        var inactive = (await Staff.PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = "x", nameEn = "Hidden", isActive = false })).Id;
+        // The provider list is shared by the whole deployment, so the name is unique to this run.
+        var name = "Misr " + Guid.NewGuid().ToString("N")[..8];
+        var provider = await NewProviderAsync(name);
+        var inactive = (await (await PlatformAdminAsync()).PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = "x", nameEn = "Hidden", isActive = false })).Id;
 
+        // Nobody accepts it yet, so a patient has no reason to see it in the list.
         var publicList = await World.Anonymous().GetAsync("/api/v1/insurance-providers", "en");
         var names = publicList.Body.EnumerateArray().Select(p => p.GetProperty("name").GetString()).ToList();
-        Assert.Contains("Misr Insurance", names);
+        Assert.DoesNotContain(name, names);
         Assert.DoesNotContain("Hidden", names);
 
         var assigned = await Staff.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}/insurance-providers", new { providerIds = new[] { provider } });
         Assert.Equal(200, assigned.StatusCode);
+
+        // Once a doctor in an insurance-enabled clinic accepts it, it shows up - for the clinic's own screen too.
+        var afterAssign = (await World.Anonymous().GetAsync("/api/v1/insurance-providers", "en")).Body.EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString()).ToList();
+        Assert.Contains(name, afterAssign);
+        Assert.DoesNotContain("Hidden", afterAssign);
+        var clinicList = await World.Anonymous().GetAsync($"/api/v1/insurance-providers?clinicId={Clinic.Id}", "en");
+        Assert.Contains(name, clinicList.Body.EnumerateArray().Select(p => p.GetProperty("name").GetString()));
         var profile = await World.Anonymous().GetAsync($"/api/v1/doctors/{Doctor.Id}");
         Assert.Equal(provider, Assert.Single(profile["insuranceProviders"].EnumerateArray()).GetProperty("id").GetGuid());
 
@@ -38,9 +55,17 @@ public class InsuranceTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Empty((await World.Anonymous().GetAsync($"/api/v1/doctors?insuranceProviderId={inactive}"))["items"].EnumerateArray());
         _ = otherDoctor;
 
-        var renamed = await Staff.PutAsync($"/api/v1/dashboard/insurance-providers/{provider}", new { nameAr = "a", nameEn = "Renamed", isActive = true });
+        var admin = await PlatformAdminAsync();
+        var renamed = await admin.PutAsync($"/api/v1/dashboard/insurance-providers/{provider}", new { nameAr = "a", nameEn = "Renamed", isActive = true });
         Assert.Equal("Renamed", renamed["nameEn"].GetString());
-        Assert.Equal(204, (await Staff.DeleteAsync($"/api/v1/dashboard/insurance-providers/{inactive}")).StatusCode);
+        Assert.Equal(204, (await admin.DeleteAsync($"/api/v1/dashboard/insurance-providers/{inactive}")).StatusCode);
+
+        // a clinic uses the shared list but never rewrites it
+        // A clinic cannot write the shared list, and the answer does not confirm the route exists for it.
+        Assert.Equal(404, (await Staff.PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = "x", nameEn = "Staff Made", isActive = true })).StatusCode);
+        Assert.Equal(404, (await Staff.PutAsync($"/api/v1/dashboard/insurance-providers/{provider}", new { nameAr = "x", nameEn = "Staff Renamed", isActive = true })).StatusCode);
+        Assert.Equal(404, (await Staff.DeleteAsync($"/api/v1/dashboard/insurance-providers/{provider}")).StatusCode);
+        Assert.Equal("Renamed", (await Staff.GetAsync($"/api/v1/dashboard/insurance-providers")).Body.EnumerateArray().First(p => p.GetProperty("id").GetGuid() == provider).GetProperty("nameEn").GetString());
     }
 
     [Fact]
@@ -231,6 +256,45 @@ public class CouponTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.True(duplicate.StatusCode is 409 or 400);
         var badCode = await Staff.PostAsync("/api/v1/dashboard/coupons", new { code = "a!", titleAr = "a", titleEn = "b", discountType = "Percent", value = 5, validFrom = "2026-01-01", validTo = "2030-01-01" });
         Assert.Equal(400, badCode.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_same_code_can_exist_in_two_clinics_and_each_clinic_resolves_its_own()
+    {
+        Enable(FeatureKeys.Promotions);
+        var otherClinic = await World.NewClinicAsync("Other");
+        var otherStaff = await World.LoginAsync(await World.NewStaffAsync(otherClinic));
+        var otherDoctor = await World.NewDoctorAsync(otherClinic);
+        var otherService = await World.NewServiceAsync(otherDoctor);
+
+        await NewCouponAsync("SHARED", type: "Fixed", value: 10);
+        var from = Today(Now).AddDays(-1).ToString("yyyy-MM-dd");
+        var to = Today(Now).AddDays(30).ToString("yyyy-MM-dd");
+        var second = await otherStaff.PostAsync("/api/v1/dashboard/coupons", new Dictionary<string, object?>
+        {
+            ["code"] = "SHARED",
+            ["titleAr"] = "خصم",
+            ["titleEn"] = "Discount",
+            ["discountType"] = "Fixed",
+            ["value"] = 20,
+            ["validFrom"] = from,
+            ["validTo"] = to,
+            ["perPatientLimit"] = 1,
+            ["isPublic"] = true,
+            ["isActive"] = true,
+        });
+        Assert.Equal(201, second.StatusCode);
+
+        // each clinic's own coupon wins, so the same code means a different discount in each clinic
+        var patient = await World.NewPatientAsync();
+        var atFirst = await patient.PostAsync("/api/v1/coupons/validate", new { code = "SHARED", doctorId = Doctor.Id, serviceId = Service.Id });
+        var atOther = await patient.PostAsync("/api/v1/coupons/validate", new { code = "SHARED", doctorId = otherDoctor.Id, serviceId = otherService.Id });
+        Assert.Equal(200, atFirst.StatusCode);
+        Assert.Equal(200, atOther.StatusCode);
+        Assert.True(atFirst["valid"].GetBoolean());
+        Assert.True(atOther["valid"].GetBoolean());
+        Assert.Equal(10m, atFirst["discountEgp"].GetDecimal());
+        Assert.Equal(20m, atOther["discountEgp"].GetDecimal());
     }
 }
 

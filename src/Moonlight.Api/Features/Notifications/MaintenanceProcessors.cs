@@ -22,14 +22,13 @@ public sealed class ReviewPromptProcessor(
 {
     public async Task<int> RunOnceAsync(CancellationToken ct)
     {
-        if (!features.IsEnabled(FeatureKeys.Reviews))
-        {
-            return 0;
-        }
-
         var now = clock.GetUtcNow().UtcDateTime;
         var dueBefore = now.AddMinutes(-jobs.Value.ReviewPromptDelayMinutes);
+        // The switch is per clinic, so the job asks for the clinics that still have it on.
+        var clinicIds = await db.Clinics.AsNoTracking().Select(c => c.Id).ToListAsync(ct);
+        var clinics = clinicIds.Where(id => features.IsEnabled(FeatureKeys.Reviews, id)).ToList();
         var candidates = await db.Appointments.AsNoTracking()
+            .Where(a => clinics.Contains(a.Slot!.ClinicId))
             .Where(a => a.Status == AppointmentStatus.Completed && a.ReviewPromptSentAt == null && a.CompletedAt != null && a.CompletedAt <= dueBefore)
             .Where(a => !db.Reviews.Any(r => r.AppointmentId == a.Id))
             .Select(a => a.Id)

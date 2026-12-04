@@ -27,12 +27,38 @@ public sealed record DoctorInsuranceInputDto(List<Guid>? ProviderIds);
 
 public sealed record InsuranceDecisionDto(InsuranceStatus? Status, string? Note);
 
-public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope, AppointmentMapper mapper, Language lang)
+public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope, AppointmentMapper mapper, Language lang, CurrentUser current, FeatureService features)
 {
-    public async Task<List<InsuranceProviderRefDto>> PublicListAsync(CancellationToken ct)
+    /// <summary>
+    /// Active providers a patient can pick from. With a clinic the list is that clinic's (its doctors' accepted
+    /// providers, and the clinic's own switch answers); without one it is every provider at least one doctor accepts in a
+    /// clinic that has insurance on, and 403 only when no clinic has it on at all.
+    /// </summary>
+    public async Task<List<InsuranceProviderRefDto>> PublicListAsync(Guid? clinicId, CancellationToken ct)
     {
-        var rows = await db.InsuranceProviders.AsNoTracking().Where(i => i.IsActive).ToListAsync(ct);
-        return rows.Select(i => new InsuranceProviderRefDto(i.Id, lang.Pick(i.NameAr, i.NameEn))).OrderBy(i => i.Name, StringComparer.Ordinal).ThenBy(i => i.Id).ToList();
+        List<Guid> clinics;
+        if (clinicId is { } one)
+        {
+            features.Require(FeatureKeys.Insurance, one);
+            clinics = [one];
+        }
+        else
+        {
+            var all = await db.Clinics.AsNoTracking().Select(c => c.Id).ToListAsync(ct);
+            clinics = all.Where(id => features.IsEnabled(FeatureKeys.Insurance, id)).ToList();
+            if (clinics.Count == 0)
+            {
+                features.Require(FeatureKeys.Insurance);
+            }
+        }
+
+        var doctorIds = await db.Doctors.AsNoTracking().Where(d => clinics.Contains(d.ClinicId)).Select(d => d.Id).ToListAsync(ct);
+        var providerIds = await db.DoctorInsuranceProviders.AsNoTracking()
+            .Where(d => doctorIds.Contains(d.DoctorId)).Select(d => d.InsuranceProviderId).Distinct().ToListAsync(ct);
+        var rows = await db.InsuranceProviders.AsNoTracking()
+            .Where(i => providerIds.Contains(i.Id) && i.IsActive).ToListAsync(ct);
+        return rows.Select(i => new InsuranceProviderRefDto(i.Id, lang.Pick(i.NameAr, i.NameEn)))
+            .OrderBy(i => i.Name, StringComparer.Ordinal).ThenBy(i => i.Id).ToList();
     }
 
     public async Task<List<InsuranceProviderDto>> ListAsync(CancellationToken ct) =>
@@ -40,6 +66,7 @@ public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope
 
     public async Task<InsuranceProviderDto> CreateAsync(InsuranceProviderInputDto request, CancellationToken ct)
     {
+        EnsureMayWriteProviders();
         Validate(request);
         var provider = new InsuranceProvider { NameAr = request.NameAr!.Trim(), NameEn = request.NameEn!.Trim(), IsActive = request.IsActive ?? true };
         db.InsuranceProviders.Add(provider);
@@ -49,6 +76,7 @@ public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope
 
     public async Task<InsuranceProviderDto> UpdateAsync(Guid id, InsuranceProviderInputDto request, CancellationToken ct)
     {
+        EnsureMayWriteProviders();
         Validate(request);
         var provider = await db.InsuranceProviders.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw ApiException.NotFound();
         provider.NameAr = request.NameAr!.Trim();
@@ -61,6 +89,7 @@ public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope
     // Appointments may reference a provider, so it is deactivated rather than deleted once used.
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
+        EnsureMayWriteProviders();
         var provider = await db.InsuranceProviders.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw ApiException.NotFound();
         if (await db.Appointments.AnyAsync(a => a.InsuranceProviderId == id, ct))
         {
@@ -71,6 +100,16 @@ public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope
 
         db.InsuranceProviders.Remove(provider);
         await db.SaveChangesAsync(ct);
+    }
+
+    // Providers are one list shared by every clinic of the deployment: a clinic may use them, not rename or remove them.
+    // Platform work: a clinic answers 404 rather than confirming the route exists for it.
+    private void EnsureMayWriteProviders()
+    {
+        if (current.Role != UserRole.PlatformAdmin)
+        {
+            throw ApiException.NotFound();
+        }
     }
 
     public async Task<List<InsuranceProviderRefDto>> SetDoctorProvidersAsync(Guid doctorId, DoctorInsuranceInputDto request, CancellationToken ct)
@@ -131,15 +170,16 @@ public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope
 [ApiController]
 [Route("api/v1/insurance-providers")]
 [AllowAnonymous]
-[RequireFeature(FeatureKeys.Insurance)]
 [Produces(MediaTypeNames.Application.Json)]
 public class PublicInsuranceController(InsuranceService insurance) : ControllerBase
 {
     /// <summary>Active insurance providers, localized by Accept-Language. Needs sign-in when guestBrowsing is off.</summary>
+    /// <remarks>The clinic's own list when clinicId is given; otherwise every provider a doctor accepts in a clinic that has insurance on.</remarks>
     [HttpGet]
     [RequireSignInUnlessGuestBrowsing]
     [ProducesResponseType(typeof(List<InsuranceProviderRefDto>), StatusCodes.Status200OK)]
-    public Task<List<InsuranceProviderRefDto>> List(CancellationToken ct) => insurance.PublicListAsync(ct);
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    public Task<List<InsuranceProviderRefDto>> List(Guid? clinicId, CancellationToken ct) => insurance.PublicListAsync(clinicId, ct);
 }
 
 [ApiController]

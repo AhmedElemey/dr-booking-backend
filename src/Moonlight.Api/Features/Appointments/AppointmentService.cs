@@ -87,7 +87,15 @@ public sealed class AppointmentService(
         var ordered = upcoming
             ? query.OrderBy(a => a.Slot!.StartsAt).ThenBy(a => a.Id)
             : query.OrderByDescending(a => a.Slot!.StartsAt).ThenBy(a => a.Id);
-        return await ordered.ToPagedAsync(page, rows => Task.FromResult<IReadOnlyList<AppointmentDto>>(rows.Select(a => mapper.ToPatientDto(a)).ToList()), ct);
+        // A patient books at several clinics, so each row answers for its own clinic's switches.
+        return await ordered.ToPagedAsync(
+            page,
+            rows => Task.FromResult<IReadOnlyList<AppointmentDto>>(rows.Select(a =>
+            {
+                using var clinicScope = features.UseClinic(a.Slot!.ClinicId);
+                return mapper.ToPatientDto(a);
+            }).ToList()),
+            ct);
     }
 
     public async Task<AppointmentDto> GetPatientAsync(Guid id, CancellationToken ct)
@@ -95,6 +103,7 @@ public sealed class AppointmentService(
         var userId = current.Id;
         var appointment = await AppointmentMapper.WithDetails(db.Appointments.AsNoTracking())
             .FirstOrDefaultAsync(a => a.Id == id && a.PatientUserId == userId, ct) ?? throw ApiException.NotFound();
+        using var clinicScope = features.UseClinic(appointment.Slot!.ClinicId);
         var position = features.IsEnabled(FeatureKeys.LiveQueue) ? await PatientQueuePositionAsync(appointment, ct) : null;
         return mapper.ToPatientDto(appointment, position);
     }
@@ -106,6 +115,7 @@ public sealed class AppointmentService(
         var appointment = await db.Appointments.FirstOrDefaultAsync(a => a.Id == id && a.PatientUserId == userId, ct)
             ?? throw ApiException.NotFound();
         var slot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
+        using var clinicScope = features.UseClinic(slot.ClinicId);
         if (appointment.Status == AppointmentStatus.Pending)
         {
             // The clinic has not confirmed yet, so a pending booking cancels freely, without the cancel window.
@@ -131,6 +141,7 @@ public sealed class AppointmentService(
             ?? throw ApiException.NotFound();
         EnsureConfirmed(appointment);
         var oldSlot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
+        using var clinicScope = features.UseClinic(oldSlot.ClinicId);
         if (!AppointmentRules.IsInsidePatientWindow(Now, oldSlot.StartsAt, TimeSpan.FromHours(Booking.PatientCancelWindowHours)))
         {
             throw new ApiException(ErrorCodes.CancelWindowPassed);
@@ -197,6 +208,7 @@ public sealed class AppointmentService(
         ValidateNote(request.PatientNote);
 
         var slot = await FindBookableSlotAsync(slotId, patient: false, ct);
+        using var clinicScope = features.UseClinic(slot.ClinicId);
         await EnsureClinicOpenAsync(slot, ct);
         var service = await ValidateServiceAsync(request.ServiceId, slot.DoctorId, ct);
         var patient = await FindOrCreatePatientAsync(phone, request.PatientName!.Trim(), ct);

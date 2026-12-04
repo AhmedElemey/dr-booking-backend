@@ -37,6 +37,28 @@ public class MedicalRecordAccessTests(PostgresFixture db) : Phase2TestBase(db, n
         (await ClinicAdmin.GetAsync($"/api/v1/dashboard/patients/{userId}/access-log")).Body.EnumerateArray()
             .Select(r => (r.GetProperty("resource").GetString()!, r.GetProperty("action").GetString()!)).ToList();
 
+    // A family member the clinic has never seen is not its business: no file, no medical info.
+    [Fact]
+    public async Task A_clinic_only_sees_a_family_member_it_has_booked_for()
+    {
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.FamilyAccounts);
+        var patient = await World.NewPatientAsync();
+        var member = await patient.PostAsync("/api/v1/me/family", new { fullName = "Kid", relation = "Child", dateOfBirth = "2015-01-01" });
+        Assert.Equal(201, member.StatusCode);
+        var memberId = member.Id;
+        var userId = patient.User!.Id;
+
+        Assert.Equal(404, (await Staff.GetAsync($"/api/v1/dashboard/patients/{userId}?familyMemberId={memberId}")).StatusCode);
+        Assert.Equal(404, (await Staff.PutAsync($"/api/v1/dashboard/patients/{userId}/medical-info", new { familyMemberId = memberId, bloodType = "A+" })).StatusCode);
+
+        // Booked for the member in this clinic, so now it may see the member.
+        var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(2))).Id, familyMemberId = memberId });
+        Assert.Equal(201, booked.StatusCode);
+
+        Assert.Equal(200, (await Staff.GetAsync($"/api/v1/dashboard/patients/{userId}?familyMemberId={memberId}")).StatusCode);
+        Assert.Equal(200, (await Staff.PutAsync($"/api/v1/dashboard/patients/{userId}/medical-info", new { familyMemberId = memberId, bloodType = "A+" })).StatusCode);
+    }
+
     [Fact]
     public async Task Every_open_and_change_of_a_record_is_logged()
     {
