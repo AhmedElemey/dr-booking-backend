@@ -119,7 +119,6 @@ public class DashboardPaymentsController(PaymentService payments) : ControllerBa
     /// Clinic admin or the visit's own doctor only (403 for reception). The reason is kept in the refund audit row.
     /// </summary>
     [HttpPost("payments/{id:guid}/refund")]
-    [Authorize(Roles = Roles.ClinicStaff)]
     [ProducesResponseType(typeof(DashboardPaymentDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]

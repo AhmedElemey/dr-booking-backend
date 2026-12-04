@@ -168,8 +168,8 @@ public class PaymentAuditTests(PostgresFixture db) : Phase2TestBase(db, new Dict
         await WebhookAsync(paymentId);
 
         var results = await Task.WhenAll(
-            Staff.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund"),
-            Staff.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund"),
+            ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund"),
+            ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund"),
             patient.PostAsync($"{Patient(id)}/cancel"));
 
         Assert.Equal(1, _provider.RefundCalls);
@@ -197,12 +197,12 @@ public class PaymentAuditTests(PostgresFixture db) : Phase2TestBase(db, new Dict
         await WebhookAsync(paymentId);
         _provider.RefundSucceeds = false;
 
-        var refused = await Staff.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund");
+        var refused = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund");
 
         Assert.Equal(502, refused.StatusCode);
         Assert.Equal(PaymentStatus.Paid, (await PaymentAsync(paymentId)).Status);
         _provider.RefundSucceeds = true;
-        Assert.Equal(200, (await Staff.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund")).StatusCode);
+        Assert.Equal(200, (await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund")).StatusCode);
     }
 
     [Fact]
