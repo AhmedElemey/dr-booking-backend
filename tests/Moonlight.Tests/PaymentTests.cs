@@ -132,6 +132,32 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
     }
 
     [Fact]
+    public async Task Cash_recording_list_and_refund_work_with_online_payments_off()
+    {
+        Disable(FeatureKeys.OnlinePayments);
+        var (id, _) = await BookedAsync();
+
+        // reception still records cash while the online switch is off
+        var cash = await Staff.PostAsync($"{Dash(id)}/mark-paid");
+        Assert.Equal(200, cash.StatusCode);
+        Assert.Equal("Paid", cash["paymentStatus"].GetString());
+
+        var list = await Staff.GetAsync("/api/v1/dashboard/payments?status=Paid");
+        var item = Assert.Single(list.Body.EnumerateArray());
+        Assert.Equal("Cash", item.GetProperty("method").GetString());
+
+        // and can reverse a cash entry, since nothing else can
+        var refund = await Staff.PostAsync($"/api/v1/dashboard/payments/{item.GetProperty("id").GetGuid()}/refund");
+        Assert.Equal(200, refund.StatusCode);
+        Assert.Equal("Refunded", refund["status"].GetString());
+
+        // the patient-facing online flow stays blocked
+        var pay = await World.Anonymous().GetAsync($"/api/v1/payments/mock-checkout/{Guid.NewGuid()}");
+        Assert.Equal(403, pay.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", pay.Code);
+    }
+
+    [Fact]
     public async Task Staff_mark_paid_cash_list_filter_and_manual_refund()
     {
         Enable(FeatureKeys.OnlinePayments);

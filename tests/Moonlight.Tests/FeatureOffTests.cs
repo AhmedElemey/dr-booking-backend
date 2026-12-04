@@ -48,10 +48,8 @@ public class FeatureOffTests(PostgresFixture db) : Phase2TestBase(db)
         yield return E(FeatureKeys.OnlinePayments, "POST", $"/api/v1/appointments/{Id}/pay", Who.Patient);
         yield return E(FeatureKeys.OnlinePayments, "GET", $"/api/v1/payments/{Id}", Who.Patient);
         yield return E(FeatureKeys.OnlinePayments, "POST", "/api/v1/payments/webhook/mock", Who.Anonymous);
+        // cash recording, the payments list and a manual refund are reception work, not online payments: they stay open with the switch off.
         yield return E(FeatureKeys.OnlinePayments, "GET", $"/api/v1/payments/mock-checkout/{Id}", Who.Anonymous);
-        yield return E(FeatureKeys.OnlinePayments, "GET", "/api/v1/dashboard/payments", Who.Staff);
-        yield return E(FeatureKeys.OnlinePayments, "POST", $"/api/v1/dashboard/appointments/{Id}/mark-paid", Who.Staff);
-        yield return E(FeatureKeys.OnlinePayments, "POST", $"/api/v1/dashboard/payments/{Id}/refund", Who.Staff);
 
         // insurance
         yield return E(FeatureKeys.Insurance, "GET", "/api/v1/insurance-providers", Who.Anonymous);

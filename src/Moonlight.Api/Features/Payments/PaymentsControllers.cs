@@ -94,7 +94,6 @@ public class PaymentsController(PaymentService payments) : ControllerBase
 [ApiController]
 [Route("api/v1/dashboard")]
 [Authorize(Roles = Roles.Dashboard)]
-[RequireFeature(FeatureKeys.OnlinePayments)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
