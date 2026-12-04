@@ -32,7 +32,7 @@ public sealed class StorageEndpointTests
     {
         var error = Assert.Throws<InvalidOperationException>(() => S3RecordFileStorage.TryCreate(Options(endpoint)));
 
-        Assert.Contains("Storage:RecordsEndpoint", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Storage:RecordsEndpoint", error.Message);
     }
 
     [Theory]
