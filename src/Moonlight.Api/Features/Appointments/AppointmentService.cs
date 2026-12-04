@@ -12,6 +12,8 @@ using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Features.WaitingList;
 using Moonlight.Api.Infrastructure;
 
+using Npgsql;
+
 namespace Moonlight.Api.Features.Appointments;
 
 // Booking, rescheduling and the appointment status machine (spec section 3).
@@ -489,50 +491,49 @@ public sealed class AppointmentService(
         var minStart = enforceLimits ? now.AddMinutes(Booking.MinLeadMinutes) : now;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        // Serialize one patient's concurrent bookings so the limit checks below cannot be raced.
-        await LockPatientAsync(patientId, ct);
-        await ReserveSlotAsync(slot.Id, minStart, ct);
-        if (enforceLimits)
-        {
-            await EnforceLimitsAsync(patientId, extras.FamilyMemberId, slot, excludeAppointmentId: null, checkTotal: true, ct);
-        }
-
-        var appointment = new Appointment
-        {
-            SlotId = slot.Id,
-            PatientUserId = patientId,
-            FamilyMemberId = extras.FamilyMemberId,
-            Mode = extras.Mode,
-            PriceEgp = extras.Price,
-            DiscountEgp = extras.Coupon?.DiscountEgp ?? 0m,
-            CouponId = extras.Coupon?.Coupon?.Id,
-            InsuranceProviderId = extras.InsuranceProviderId,
-            InsuranceMemberNumber = extras.InsuranceMemberNumber,
-            InsuranceStatus = extras.InsuranceProviderId is null ? null : InsuranceStatus.Pending,
-            ServiceId = serviceId,
-            PatientNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
-            CreatedByUserId = createdBy,
-            Status = requiresApproval ? AppointmentStatus.Pending : AppointmentStatus.Confirmed,
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.Appointments.Add(appointment);
-        if (extras.Coupon is { Coupon: { } coupon } evaluation)
-        {
-            await coupons.RedeemAsync(coupon, appointment.Id, patientId, evaluation.DiscountEgp, ct);
-        }
-
         try
         {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (ex.IsUniqueViolation(ActiveSlotIndex))
-        {
-            throw new ApiException(ErrorCodes.SlotTaken);
-        }
+            // Serialize one patient's concurrent bookings so the limit checks below cannot be raced.
+            await LockPatientAsync(patientId, ct);
+            await ReserveSlotAsync(slot.Id, minStart, ct);
+            if (enforceLimits)
+            {
+                await EnforceLimitsAsync(patientId, extras.FamilyMemberId, slot, excludeAppointmentId: null, checkTotal: true, ct);
+            }
 
-        await tx.CommitAsync(ct);
-        return appointment;
+            var appointment = new Appointment
+            {
+                SlotId = slot.Id,
+                PatientUserId = patientId,
+                FamilyMemberId = extras.FamilyMemberId,
+                Mode = extras.Mode,
+                PriceEgp = extras.Price,
+                DiscountEgp = extras.Coupon?.DiscountEgp ?? 0m,
+                CouponId = extras.Coupon?.Coupon?.Id,
+                InsuranceProviderId = extras.InsuranceProviderId,
+                InsuranceMemberNumber = extras.InsuranceMemberNumber,
+                InsuranceStatus = extras.InsuranceProviderId is null ? null : InsuranceStatus.Pending,
+                ServiceId = serviceId,
+                PatientNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+                CreatedByUserId = createdBy,
+                Status = requiresApproval ? AppointmentStatus.Pending : AppointmentStatus.Confirmed,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            db.Appointments.Add(appointment);
+            if (extras.Coupon is { Coupon: { } coupon } evaluation)
+            {
+                await coupons.RedeemAsync(coupon, appointment.Id, patientId, evaluation.DiscountEgp, ct);
+            }
+
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return appointment;
+        }
+        catch (Exception ex) when (ex.IsBookingConflict())
+        {
+            throw SlotTakenByConflict(ex, slot.Id);
+        }
     }
 
     private async Task RescheduleAsync(Appointment appointment, Slot oldSlot, Guid targetId, bool patient, CancellationToken ct)
@@ -548,19 +549,27 @@ public sealed class AppointmentService(
         var now = Now;
         var minStart = patient ? now.AddMinutes(Booking.MinLeadMinutes) : now;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockPatientAsync(appointment.PatientUserId, ct);
-        await ReserveSlotAsync(targetId, minStart, ct);
-        if (patient)
+        try
         {
-            await EnforceLimitsAsync(appointment.PatientUserId, appointment.FamilyMemberId, target, appointment.Id, checkTotal: false, ct);
+            await LockPatientAsync(appointment.PatientUserId, ct);
+            await ReserveSlotAsync(targetId, minStart, ct);
+            if (patient)
+            {
+                await EnforceLimitsAsync(appointment.PatientUserId, appointment.FamilyMemberId, target, appointment.Id, checkTotal: false, ct);
+            }
+
+            appointment.SlotId = targetId;
+            appointment.ReminderSentAt = null;
+            appointment.UpdatedAt = now;
+            oldSlot.Status = SlotStatus.Open;
+            await SaveTransitionAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch (Exception ex) when (ex.IsBookingConflict())
+        {
+            throw SlotTakenByConflict(ex, targetId);
         }
 
-        appointment.SlotId = targetId;
-        appointment.ReminderSentAt = null;
-        appointment.UpdatedAt = now;
-        oldSlot.Status = SlotStatus.Open;
-        await SaveTransitionAsync(ct);
-        await tx.CommitAsync(ct);
         await waitingList.NotifySlotsOpenedAsync(oldSlot.DoctorId, [oldSlot.StartsAt], ct);
     }
 
@@ -607,6 +616,21 @@ public sealed class AppointmentService(
         {
             throw new ApiException(ErrorCodes.SlotTaken);
         }
+    }
+
+    // Turns a lost race into the same 409 SLOT_TAKEN the conditional UPDATE produces, and logs the exception type so a
+    // conflict that is not really a booking race is visible instead of silent.
+    private ApiException SlotTakenByConflict(Exception ex, Guid slotId)
+    {
+        var pg = ex as PostgresException ?? ex.InnerException as PostgresException;
+        logger.LogWarning(
+            ex,
+            "Booking conflict on slot {SlotId}: {ExceptionType}, SqlState {SqlState}, constraint {ConstraintName}",
+            slotId,
+            ex.GetType().Name,
+            pg?.SqlState,
+            pg?.ConstraintName);
+        return new ApiException(ErrorCodes.SlotTaken);
     }
 
     private async Task ReserveSlotAsync(Guid slotId, DateTime minStart, CancellationToken ct)
