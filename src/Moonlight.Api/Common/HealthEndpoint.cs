@@ -1,5 +1,3 @@
-using System.Threading;
-
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace Moonlight.Api.Common;
@@ -10,13 +8,13 @@ public static class HealthEndpoint
     // server-side error counter, so the hourly monitor can report how many requests have failed, not only that the API
     // still answers.
     public static void MapHealthEndpoint(this WebApplication app) =>
-        app.MapGet("/health", async (HealthCheckService health, CancellationToken ct) =>
+        app.MapGet("/health", async (HealthCheckService health, RequestErrors errors, CancellationToken ct) =>
             {
                 var report = await health.CheckHealthAsync(ct);
                 var body = new HealthBody(
                     report.Status.ToString(),
                     report.Entries.ToDictionary(e => e.Key, e => e.Value.Status.ToString()),
-                    RequestErrors.Snapshot(DateTime.UtcNow));
+                    errors.Snapshot(DateTime.UtcNow));
                 return Results.Json(body, statusCode: report.Status == HealthStatus.Unhealthy ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status200OK);
             })
             .AllowAnonymous()
@@ -26,23 +24,25 @@ public static class HealthEndpoint
             .Produces<HealthBody>(StatusCodes.Status200OK)
             .Produces<HealthBody>(StatusCodes.Status503ServiceUnavailable);
 
-    // Counts every 5xx response this process produced: a total since start and a rolling last-hour figure.
+    // Counts every 5xx response this host produced: a total since start and a rolling last-hour figure. The counter is a
+    // singleton, so each host instance starts from zero and a test can own its own.
     public static void UseRequestErrorCounting(this WebApplication app) =>
         app.Use(async (context, next) =>
         {
+            var errors = context.RequestServices.GetRequiredService<RequestErrors>();
             try
             {
                 await next(context);
             }
             catch
             {
-                RequestErrors.Record(DateTime.UtcNow);
+                errors.Record(DateTime.UtcNow);
                 throw;
             }
 
             if (context.Response.StatusCode >= StatusCodes.Status500InternalServerError)
             {
-                RequestErrors.Record(DateTime.UtcNow);
+                errors.Record(DateTime.UtcNow);
             }
         });
 
@@ -50,36 +50,36 @@ public static class HealthEndpoint
 }
 
 // One slot per minute for the last hour; a slot is reused once its minute has passed, so the window needs no timers.
-public static class RequestErrors
+public sealed class RequestErrors
 {
     private const int WindowMinutes = 60;
-    private static readonly long[] Counts = new long[WindowMinutes];
-    private static readonly long[] Minutes = new long[WindowMinutes];
-    private static long _sinceStart;
+    private readonly long[] _counts = new long[WindowMinutes];
+    private readonly long[] _minutes = new long[WindowMinutes];
+    private long _sinceStart;
 
-    public static void Record(DateTime utcNow)
+    public void Record(DateTime utcNow)
     {
         Interlocked.Increment(ref _sinceStart);
         var minute = utcNow.Ticks / TimeSpan.TicksPerMinute;
         var slot = (int)(minute % WindowMinutes);
-        if (Interlocked.Read(ref Minutes[slot]) != minute)
+        if (Interlocked.Read(ref _minutes[slot]) != minute)
         {
-            Interlocked.Exchange(ref Minutes[slot], minute);
-            Interlocked.Exchange(ref Counts[slot], 0);
+            Interlocked.Exchange(ref _minutes[slot], minute);
+            Interlocked.Exchange(ref _counts[slot], 0);
         }
 
-        Interlocked.Increment(ref Counts[slot]);
+        Interlocked.Increment(ref _counts[slot]);
     }
 
-    public static ErrorCounts Snapshot(DateTime utcNow)
+    public ErrorCounts Snapshot(DateTime utcNow)
     {
         var minute = utcNow.Ticks / TimeSpan.TicksPerMinute;
         var lastHour = 0L;
         for (var slot = 0; slot < WindowMinutes; slot++)
         {
-            if (Interlocked.Read(ref Minutes[slot]) > minute - WindowMinutes)
+            if (Interlocked.Read(ref _minutes[slot]) > minute - WindowMinutes)
             {
-                lastHour += Interlocked.Read(ref Counts[slot]);
+                lastHour += Interlocked.Read(ref _counts[slot]);
             }
         }
 
