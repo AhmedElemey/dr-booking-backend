@@ -106,12 +106,21 @@ public sealed class MessageDispatcher(
             return new RecallDelivery(DeliveryOutcome.Skipped, channel);
         }
 
+        var pushFailed = false;
         if (channel is RecallChannel.Push or RecallChannel.Auto)
         {
             var tokens = await db.DeviceTokens.Where(t => t.UserId == patient.Id).Select(t => t.FcmToken).ToListAsync(ct);
             if (tokens.Count > 0)
             {
-                return new RecallDelivery(await PushAsync(patient, clinicId, tokens, content, ct), RecallChannel.Push);
+                var outcome = await PushAsync(patient, clinicId, tokens, content, ct);
+
+                // An explicit push campaign stops here; Auto still has SMS when the push did not go out.
+                if (outcome == DeliveryOutcome.Sent || channel == RecallChannel.Push)
+                {
+                    return new RecallDelivery(outcome, RecallChannel.Push);
+                }
+
+                pushFailed = true;
             }
         }
 
@@ -120,6 +129,11 @@ public sealed class MessageDispatcher(
         if (smsAllowed)
         {
             return new RecallDelivery(await SmsAsync(patient, clinicId, content, ct), RecallChannel.Sms);
+        }
+
+        if (pushFailed)
+        {
+            return new RecallDelivery(DeliveryOutcome.Failed, RecallChannel.Push);
         }
 
         // Nothing else could carry it: a failed WhatsApp attempt is a failure, not a skip.

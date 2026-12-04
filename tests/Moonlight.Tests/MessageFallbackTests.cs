@@ -138,4 +138,52 @@ public class MessageFallbackTests(PostgresFixture db) : IClassFixture<PostgresFi
         Assert.Equal(new RecallDelivery(DeliveryOutcome.Failed, RecallChannel.WhatsApp), delivery);
         Assert.Empty(factory.Sms.Sent);
     }
+
+    private static async Task RegisterDeviceAsync(Session patient)
+    {
+        var response = await patient.PutAsync("/api/v1/me/device-tokens", new { token = "token-" + Guid.NewGuid(), platform = "android" });
+        Assert.Equal(200, response.StatusCode);
+    }
+
+    // WhatsApp off, so Auto has only push and SMS to work with.
+    private static void DisableWhatsApp(MoonlightApiFactory factory)
+    {
+        var features = factory.Services.GetRequiredService<FeatureService>();
+        var current = features.Current.Features.ToDictionary(f => f.Key, f => f.Value);
+        current[FeatureKeys.WhatsappReminders] = false;
+        features.Apply(current, FeatureSources.Console, DateTime.UtcNow);
+    }
+
+    [Fact]
+    public async Task Recall_auto_falls_back_to_sms_when_the_push_fails()
+    {
+        await using var factory = NewFactory();
+        var world = new TestWorld(factory);
+        var patient = await world.NewPatientAsync();
+        DisableWhatsApp(factory);
+        await RegisterDeviceAsync(patient);
+        factory.Push.ThrowOnSend = true;
+
+        var delivery = await RecallAsync(factory, patient, (await world.NewClinicAsync()).Id, RecallChannel.Auto);
+
+        Assert.Equal(new RecallDelivery(DeliveryOutcome.Sent, RecallChannel.Sms), delivery);
+        Assert.Equal(patient.User!.Phone, Assert.Single(factory.Sms.Sent).Phone);
+        Assert.Equal("Push:Failed,Sms:Sent", await OutboxAsync(world, patient.User.Id));
+    }
+
+    [Fact]
+    public async Task Recall_set_to_push_never_falls_back_to_sms()
+    {
+        await using var factory = NewFactory();
+        var world = new TestWorld(factory);
+        var patient = await world.NewPatientAsync();
+        DisableWhatsApp(factory);
+        await RegisterDeviceAsync(patient);
+        factory.Push.ThrowOnSend = true;
+
+        var delivery = await RecallAsync(factory, patient, (await world.NewClinicAsync()).Id, RecallChannel.Push);
+
+        Assert.Equal(new RecallDelivery(DeliveryOutcome.Failed, RecallChannel.Push), delivery);
+        Assert.Empty(factory.Sms.Sent);
+    }
 }
