@@ -299,7 +299,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["POST /api/v1/dashboard/holidays/import-egypt"] = s => s.PostAsync("/api/v1/dashboard/holidays/import-egypt", new { year = 2027 }),
             ["GET /api/v1/dashboard/holidays/{id}/conflicts"] = s => s.GetAsync($"/api/v1/dashboard/holidays/{_holidayB}/conflicts"),
             ["GET /api/v1/dashboard/working-hours-templates"] = s => s.GetAsync("/api/v1/dashboard/working-hours-templates"),
-            ["POST /api/v1/dashboard/working-hours-templates"] = s => s.PostAsync("/api/v1/dashboard/working-hours-templates", new { name = "t", slotMinutes = 30, rules = Array.Empty<object>() }),
+            ["POST /api/v1/dashboard/working-hours-templates"] = s => s.PostAsync("/api/v1/dashboard/working-hours-templates", new { name = "t", slotMinutes = 30, rules = new[] { new { dayOfWeek = "Sunday", start = "09:00", end = "17:00" } } }),
             ["PUT /api/v1/dashboard/working-hours-templates/{id}"] = s => s.PutAsync($"/api/v1/dashboard/working-hours-templates/{_templateB}", new { name = "t2", slotMinutes = 30, rules = Array.Empty<object>() }),
             ["DELETE /api/v1/dashboard/working-hours-templates/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/working-hours-templates/{_templateB}"),
             ["GET /api/v1/dashboard/waiting-list"] = s => s.GetAsync("/api/v1/dashboard/waiting-list"),
@@ -345,7 +345,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
 
             // recall campaigns
             ["GET /api/v1/dashboard/recall-campaigns"] = s => s.GetAsync("/api/v1/dashboard/recall-campaigns"),
-            ["POST /api/v1/dashboard/recall-campaigns"] = s => s.PostAsync("/api/v1/dashboard/recall-campaigns", new { name = "c", messageAr = "ر", messageEn = "m", channel = "Whatsapp", monthsSinceLastVisit = 6 }),
+            ["POST /api/v1/dashboard/recall-campaigns"] = s => s.PostAsync("/api/v1/dashboard/recall-campaigns", new { name = "c", messageAr = "رسالة", messageEn = "message", channel = "WhatsApp", mode = "OneOff", monthsSinceLastVisit = 6 }),
             ["GET /api/v1/dashboard/recall-campaigns/{id}"] = s => s.GetAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}"),
             ["PUT /api/v1/dashboard/recall-campaigns/{id}"] = s => s.PutAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}", new { name = "c2", messageAr = "ر", messageEn = "m", channel = "Whatsapp", monthsSinceLastVisit = 6 }),
             ["DELETE /api/v1/dashboard/recall-campaigns/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}"),
