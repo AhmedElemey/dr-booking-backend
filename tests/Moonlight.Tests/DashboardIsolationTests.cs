@@ -422,7 +422,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
 
         var bookings = await _staffA.GetAsync($"/api/v1/dashboard/reports/bookings?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}");
         Assert.Equal(200, bookings.StatusCode);
-        Assert.Equal(0, bookings["totals"].GetProperty("count").GetInt32());
+        foreach (var field in new[] { "booked", "completed", "cancelled", "noShow" })
+        {
+            Assert.Equal(0, bookings["totals"].GetProperty(field).GetInt32());
+        }
+
 
         // Nothing above may have written into clinic B, and none of its rows may have moved.
         Assert.Equal(before, await SnapshotAsync());
