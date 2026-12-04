@@ -1,0 +1,69 @@
+name: Backend health monitor
+
+# Hourly check of the deployed backend's /health endpoint. One open issue carries the alert: the first failure opens it,
+# later failures comment on that same issue instead of opening a new one every hour, and it is closed with a comment once
+# the endpoint is healthy again. The job only ever sends GET /health; it changes nothing on the service.
+on:
+  schedule:
+    - cron: "5 * * * *" # hourly at :05, leaving the rest of the hour for a slow free-tier cold start
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: health-monitor
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      HEALTH_URL: ${{ vars.HEALTH_URL || 'https://moonlight-backend-test.onrender.com/health' }}
+      GH_TOKEN: ${{ github.token }}
+      TITLE: Backend health check failing
+    steps:
+      - name: Check /health and record the result on the alert issue
+        run: |
+          set -uo pipefail
+          body="$(mktemp)"
+          code="$(curl -sS -o "$body" -w '%{http_code}' --max-time 90 --retry 2 --retry-delay 15 "$HEALTH_URL" || echo 000)"
+          status="$(jq -r '.status // "unreadable"' "$body" 2>/dev/null)"
+          errors="$(jq -c '.errors // "not reported"' "$body" 2>/dev/null)"
+          checked="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "GET $HEALTH_URL -> HTTP $code, status $status, errors $errors"
+
+          healthy=false
+          if [ "$code" = "200" ] && [ "$status" = "Healthy" ]; then
+            healthy=true
+          fi
+
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh issue list --state open --limit 100 --json number,title > "$RUNNER_TEMP/issues.json"
+          open_issue="$(jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' "$RUNNER_TEMP/issues.json" | head -1)"
+
+          if [ "$healthy" = "true" ]; then
+            if [ -n "$open_issue" ]; then
+              printf 'Recovered: %s answered HTTP %s with status %s at %s.\n\nThe check run: %s\n' \
+                "$HEALTH_URL" "$code" "$status" "$checked" "$run_url" > "$RUNNER_TEMP/comment.md"
+              gh issue comment "$open_issue" --body-file "$RUNNER_TEMP/comment.md"
+              gh issue close "$open_issue" --reason completed
+              echo "Healthy again; closed issue #$open_issue."
+            else
+              echo "Healthy; no open alert issue."
+            fi
+            exit 0
+          fi
+
+          printf 'The hourly check of `%s` failed.\n\n- HTTP: `%s`\n- status: `%s`\n- errors: `%s`\n- checked at: %s\n- run: %s\n' \
+            "$HEALTH_URL" "$code" "$status" "$errors" "$checked" "$run_url" > "$RUNNER_TEMP/body.md"
+          if [ -n "$open_issue" ]; then
+            gh issue comment "$open_issue" --body-file "$RUNNER_TEMP/body.md"
+            echo "Still failing; commented on issue #$open_issue."
+          else
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
+            echo "Opened the alert issue."
+          fi
+          exit 1
