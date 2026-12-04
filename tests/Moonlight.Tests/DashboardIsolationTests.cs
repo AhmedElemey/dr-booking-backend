@@ -29,6 +29,14 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "PUT /api/v1/dashboard/recall-campaigns/{id}",
     ];
 
+    // Shared platform rows: a clinic may read them but only the platform admin may change them, so 403 is the right answer.
+    private static readonly HashSet<string> PlatformAdminOnly =
+    [
+        "POST /api/v1/dashboard/insurance-providers",
+        "PUT /api/v1/dashboard/insurance-providers/{id}",
+        "DELETE /api/v1/dashboard/insurance-providers/{id}",
+    ];
+
     private MoonlightApiFactory _factory = null!;
     private TestWorld _world = null!;
     private Clinic _clinicA = null!;
@@ -121,6 +129,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
                 PatientUserId = patientBUserId,
                 ClinicId = _clinicB.Id,
                 DoctorId = _doctorB.Id,
+                AuthorUserId = _doctorB.UserId,
                 Tooth = 11,
                 CreatedAt = now,
                 UpdatedAt = now,
@@ -318,7 +327,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         foreach (var (key, call) in Cases())
         {
             var response = await call(_staffA);
-            var allowed = response.StatusCode == 404 || (BodyMayFailFirst.Contains(key) && response.StatusCode == 400);
+            var allowed = PlatformAdminOnly.Contains(key)
+                ? response.StatusCode == 403
+                : response.StatusCode == 404 || (BodyMayFailFirst.Contains(key) && response.StatusCode == 400);
             if (!allowed)
             {
                 failures.Add($"{key} -> {(int)response.StatusCode} {response.Code}");
