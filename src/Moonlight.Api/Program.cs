@@ -46,8 +46,10 @@ builder.Services.AddSingleton<RequestErrors>();
 
 var app = builder.Build();
 
-// Resolve the patient-file storage now so incomplete S3 settings stop the host at startup instead of failing the first upload.
+// Resolve the patient-file and doctor-photo storages now so incomplete S3 settings stop the host at startup instead of
+// failing the first upload or the first photo request.
 _ = app.Services.GetRequiredService<IRecordFileStorage>();
+_ = app.Services.GetRequiredService<IPhotoStorage>();
 
 app.WarnIfForwardingUntrusted();
 
@@ -106,6 +108,31 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapHealthEndpoint();
+app.MapGet($"{storage.RequestPath.TrimEnd('/')}/{{folder}}/{{file}}", async (string folder, string file, IPhotoStorage photos, HttpContext http, CancellationToken ct) =>
+{
+    // Only /uploads/doctors/<name> is served; a private folder, a path or an encoded traversal is a 404 before storage.
+    if (!PhotoRequest.TryResolve(folder, file, out var fileName))
+    {
+        return Results.NotFound();
+    }
+
+    var stream = await photos.OpenAsync(PhotoRequest.PublicFolder, fileName, ct);
+    if (stream is null)
+    {
+        return Results.NotFound();
+    }
+
+    // A doctor photo never changes under the same name: the upload writes a new file name and the row is updated.
+    http.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+    http.Response.Headers.XContentTypeOptions = "nosniff";
+    var contentType = Path.GetExtension(fileName).ToLowerInvariant() switch
+    {
+        ".png" => "image/png",
+        ".webp" => "image/webp",
+        _ => "image/jpeg",
+    };
+    return Results.File(stream, contentType);
+}).AllowAnonymous().ExcludeFromDescription();
 app.MapControllers();
 
 app.Run();

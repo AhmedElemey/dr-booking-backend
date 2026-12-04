@@ -151,7 +151,9 @@ public static class ServiceRegistration
 
         AddPhase2Providers(services, configuration, environment);
 
-        services.AddSingleton<IPhotoStorage, LocalDiskPhotoStorage>();
+        services.AddSingleton<IPhotoStorage>(sp =>
+            S3PhotoStorage.TryCreate(sp.GetRequiredService<IOptions<StorageOptions>>().Value)
+            ?? ActivatorUtilities.CreateInstance<LocalDiskPhotoStorage>(sp));
         services.AddSingleton<IRecordFileStorage>(sp =>
             S3RecordFileStorage.TryCreate(sp.GetRequiredService<IOptions<StorageOptions>>().Value)
             ?? ActivatorUtilities.CreateInstance<LocalDiskRecordFileStorage>(sp));
