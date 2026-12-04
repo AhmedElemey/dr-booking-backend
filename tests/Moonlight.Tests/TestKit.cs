@@ -116,6 +116,8 @@ public sealed class TestWorld(MoonlightApiFactory factory)
             };
             db.Clinics.Add(clinic);
             await db.SaveChangesAsync();
+            // A clinic written straight to the database is only seen by the feature cache after a refresh (the host does one each minute).
+            await Factory.Services.GetRequiredService<Moonlight.Api.Features.Flags.ClinicFeatureOverrides>().RefreshAsync();
             return clinic;
         });
 
