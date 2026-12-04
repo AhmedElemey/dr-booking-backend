@@ -2,6 +2,9 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 
+using Amazon.Runtime;
+using Amazon.S3;
+
 using Moonlight.Api.Common;
 using Moonlight.Api.Infrastructure.Storage;
 
@@ -32,14 +35,7 @@ public sealed class RecordFileStorageTests
     public async Task Save_open_delete_round_trip_against_the_bucket()
     {
         using var s3 = new FakeS3();
-        var options = new StorageOptions
-        {
-            RecordsBucket = "patient-files",
-            RecordsEndpoint = s3.Endpoint,
-            RecordsAccessKeyId = "test-id",
-            RecordsSecretAccessKey = "test-secret",
-        };
-        var storage = S3RecordFileStorage.TryCreate(options)!;
+        var storage = Storage(s3);
         var payload = Encoding.UTF8.GetBytes("%PDF-1.4 hello");
 
         var key = await storage.SaveAsync("../../evil/abc.pdf", new MemoryStream(payload), CancellationToken.None);
@@ -62,16 +58,26 @@ public sealed class RecordFileStorageTests
     public async Task Opening_a_missing_key_returns_null()
     {
         using var s3 = new FakeS3();
-        var storage = S3RecordFileStorage.TryCreate(new StorageOptions
-        {
-            RecordsBucket = "patient-files",
-            RecordsEndpoint = s3.Endpoint,
-            RecordsAccessKeyId = "a",
-            RecordsSecretAccessKey = "b",
-        })!;
+        var storage = Storage(s3);
 
         Assert.Null(await storage.OpenAsync("nope.pdf", CancellationToken.None));
     }
+
+    // Built directly, not through TryCreate: this test drives the real SDK against an in-process S3 look-alike over http
+    // on loopback, which the production endpoint rule (a single https URL) deliberately refuses.
+    private static S3RecordFileStorage Storage(FakeS3 s3, string bucket = "patient-files") =>
+        new(
+            new AmazonS3Client(
+                new BasicAWSCredentials("test-id", "test-secret"),
+                new AmazonS3Config
+                {
+                    ServiceURL = s3.Endpoint,
+                    ForcePathStyle = true,
+                    AuthenticationRegion = "auto",
+                    RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
+                    ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED,
+                }),
+            bucket);
 
     private sealed class FakeS3 : IDisposable
     {
