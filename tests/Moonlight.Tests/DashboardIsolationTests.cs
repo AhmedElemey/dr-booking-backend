@@ -537,6 +537,51 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         return new Resp(response.StatusCode, json);
     }
 
+    // A query string can name clinic B too. A collection must answer for the caller's clinic only: the filter finds nothing
+    // of B's (200 without any id of B) or the caller is refused by role (doctor), never a row of B.
+    [Fact]
+    public async Task A_query_string_naming_clinic_B_never_returns_a_row_of_B()
+    {
+        var day = DateOnly.FromDateTime(_factory.Clock.UtcNow).ToString("yyyy-MM-dd");
+        var urls = new[]
+        {
+            $"/api/v1/dashboard/appointments?doctorId={_doctorB.Id}",
+            $"/api/v1/dashboard/appointments?doctorId={_doctorB.Id}&from={day}&to={day}",
+            $"/api/v1/dashboard/appointments/queue?doctorId={_doctorB.Id}",
+            $"/api/v1/dashboard/payments?doctorId={_doctorB.Id}",
+            $"/api/v1/dashboard/waiting-list?doctorId={_doctorB.Id}",
+            $"/api/v1/dashboard/reviews?doctorId={_doctorB.Id}",
+            $"/api/v1/dashboard/holidays?clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/working-hours-templates?clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/coupons?clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/recall-campaigns?clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/patients?clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/insurance-providers?clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/reports/revenue?from={day}&to={day}&doctorId={_doctorB.Id}&clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/reports/bookings?from={day}&to={day}&doctorId={_doctorB.Id}&clinicId={_clinicB.Id}",
+        };
+
+        var before = await SnapshotAsync();
+        var failures = new List<string>();
+        foreach (var (actor, session) in new[] { (Actor.Reception, _staffA), (Actor.ClinicAdmin, _adminA), (Actor.Doctor, _doctorA) })
+        {
+            foreach (var url in urls)
+            {
+                var response = await session.GetAsync(url);
+                var refusedByRole = actor == Actor.Doctor && response.StatusCode == 403;
+                var emptyForA = response.StatusCode == 200 && !LeaksB(response);
+                var notFound = response.StatusCode == 404;
+                if (!refusedByRole && !emptyForA && !notFound)
+                {
+                    failures.Add($"{actor}: GET {url} -> {(int)response.StatusCode} {response.Code}");
+                }
+            }
+        }
+
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
+        Assert.Equal(before, await SnapshotAsync());
+    }
+
     [Fact]
     public async Task Every_dashboard_route_has_an_isolation_case()
     {
