@@ -86,6 +86,18 @@ public sealed class StorageOptions
 
     public string RecordsRegion { get; set; } = "auto";
 
+    // Doctor photos in an S3-compatible bucket, streamed back through the API. Leave all four empty to keep them on local
+    // disk, which is wiped on every deploy; set all four to use the bucket. Region defaults to "auto" (Cloudflare R2).
+    public string PhotosBucket { get; set; } = "";
+
+    public string PhotosEndpoint { get; set; } = "";
+
+    public string PhotosAccessKeyId { get; set; } = "";
+
+    public string PhotosSecretAccessKey { get; set; } = "";
+
+    public string PhotosRegion { get; set; } = "auto";
+
     // Public base URL of this API, prefixed to attachment links. Empty: links are relative paths (the Host header is never trusted).
     public string PublicBaseUrl { get; set; } = "";
 }
