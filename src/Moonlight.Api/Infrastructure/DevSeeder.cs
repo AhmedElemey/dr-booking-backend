@@ -17,9 +17,12 @@ public static class DevSeeder
     public const string DoctorYoussefPhone = "+201000000013";
     public const string PatientNourPhone = "+201000000021";
     public const string PatientHalaPhone = "+201000000022";
+    public const string SecondClinicAdminPhone = "+201000000031";
+    public const string SecondClinicStaffPhone = "+201000000032";
+    public const string SecondClinicDoctorPhone = "+201000000033";
     public const int SlotDays = 14;
 
-    public static async Task SeedAsync(MoonlightDbContext db, ClinicConfig config, TimeProvider clock, ILogger logger, CancellationToken ct = default)
+    public static async Task SeedAsync(MoonlightDbContext db, ClinicConfig config, TimeProvider clock, ILogger logger, CancellationToken ct = default, bool secondClinic = false)
     {
         var now = clock.GetUtcNow().UtcDateTime;
 
@@ -80,6 +83,53 @@ public static class DevSeeder
         await db.SaveChangesAsync(ct);
         await SeedPhase2Async(db, clinic, doctors, zone, today, now, ct);
         logger.LogInformation("Dev seed ready: clinic {Clinic}, {Doctors} doctors, {Slots} new slots.", clinic.NameEn, doctors.Length, created);
+
+        if (secondClinic)
+        {
+            await SeedSecondClinicAsync(db, zone, today, now, logger, ct);
+        }
+    }
+
+    // Opt-in (Seed:SecondClinic=true): a second clinic with its own admin, reception and doctor, to test isolation by hand.
+    private static async Task SeedSecondClinicAsync(MoonlightDbContext db, TimeZoneInfo zone, DateOnly today, DateTime now, ILogger logger, CancellationToken ct)
+    {
+        var clinic = await db.Clinics.FirstOrDefaultAsync(c => c.NameEn == "Bright Smile Clinic", ct);
+        if (clinic is null)
+        {
+            clinic = new Clinic
+            {
+                NameAr = "عيادة برايت سمايل",
+                NameEn = "Bright Smile Clinic",
+                AddressAr = "٥ شارع الكورنيش، الإسكندرية",
+                AddressEn = "5 Corniche Street, Alexandria",
+                City = "Alexandria",
+                Latitude = 31.2001,
+                Longitude = 29.9187,
+                Phone = "+20335781234",
+                CreatedAt = now,
+            };
+            db.Clinics.Add(clinic);
+        }
+
+        var admin = await EnsureUserAsync(db, SecondClinicAdminPhone, "Bright Smile Admin", UserRole.ClinicStaff, now, ct);
+        var staff = await EnsureUserAsync(db, SecondClinicStaffPhone, "Bright Smile Reception", UserRole.ClinicStaff, now, ct);
+        await db.SaveChangesAsync(ct);
+        foreach (var (user, isAdmin) in new[] { (admin, true), (staff, false) })
+        {
+            if (!await db.ClinicStaff.AnyAsync(x => x.UserId == user.Id, ct))
+            {
+                db.ClinicStaff.Add(new ClinicStaff { UserId = user.Id, ClinicId = clinic.Id, IsAdmin = isAdmin });
+            }
+        }
+
+        var doctor = await EnsureDoctorAsync(db, clinic, SecondClinicDoctorPhone, "dr-laila-adel", "د. ليلى عادل", "Dr. Laila Adel", ReferenceData.GeneralDentistryId,
+            "طبيبة أسنان عامة.", "General dentist.", 8, 280m, now, ct);
+        await db.SaveChangesAsync(ct);
+        await EnsureServicesAsync(db, doctor, ct);
+        await db.SaveChangesAsync(ct);
+        var created = await TopUpSlotsAsync(db, doctor, clinic, zone, today, now, ct);
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Dev seed ready: second clinic {Clinic}, 1 doctor, {Slots} new slots.", clinic.NameEn, created);
     }
 
     private static async Task<User> EnsureUserAsync(MoonlightDbContext db, string phone, string name, UserRole role, DateTime now, CancellationToken ct)
