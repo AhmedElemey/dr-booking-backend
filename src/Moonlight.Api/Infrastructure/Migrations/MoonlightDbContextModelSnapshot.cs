@@ -1249,6 +1249,53 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("payments", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.PaymentRefund", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountEgp")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("amount_egp");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("method");
+
+                    b.Property<Guid>("PaymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("RefundedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("refunded_by_user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_payment_refunds");
+
+                    b.HasIndex("PaymentId")
+                        .HasDatabaseName("ix_payment_refunds_payment_id");
+
+                    b.HasIndex("RefundedByUserId")
+                        .HasDatabaseName("ix_payment_refunds_refunded_by_user_id");
+
+                    b.ToTable("payment_refunds", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.RecallCampaign", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2202,6 +2249,27 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_payments_appointments_appointment_id");
 
                     b.Navigation("Appointment");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.PaymentRefund", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Payment", "Payment")
+                        .WithMany()
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_payment_refunds_payments_payment_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", "RefundedBy")
+                        .WithMany()
+                        .HasForeignKey("RefundedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_payment_refunds_users_refunded_by_user_id");
+
+                    b.Navigation("Payment");
+
+                    b.Navigation("RefundedBy");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.RecallCampaign", b =>

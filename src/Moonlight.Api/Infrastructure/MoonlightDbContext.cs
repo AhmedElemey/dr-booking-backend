@@ -24,6 +24,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
 
     public DbSet<AppointmentStatusCorrection> AppointmentStatusCorrections => Set<AppointmentStatusCorrection>();
 
+    public DbSet<PaymentRefund> PaymentRefunds => Set<PaymentRefund>();
+
     public DbSet<MedicalRecordAccess> MedicalRecordAccesses => Set<MedicalRecordAccess>();
 
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
@@ -190,6 +192,16 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
             e.HasOne(a => a.InsuranceProvider).WithMany().HasForeignKey(a => a.InsuranceProviderId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(a => a.Payments).WithOne(p => p.Appointment).HasForeignKey(p => p.AppointmentId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(a => a.Review).WithOne().HasForeignKey<Review>(r => r.AppointmentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PaymentRefund>(e =>
+        {
+            e.Property(c => c.Method).HasConversion<string>().HasMaxLength(20);
+            e.Property(c => c.AmountEgp).HasPrecision(12, 2);
+            e.Property(c => c.Reason).HasMaxLength(500);
+            e.HasIndex(c => c.PaymentId);
+            e.HasOne(c => c.Payment).WithMany().HasForeignKey(c => c.PaymentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(c => c.RefundedBy).WithMany().HasForeignKey(c => c.RefundedByUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<AppointmentStatusCorrection>(e =>

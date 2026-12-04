@@ -4,6 +4,7 @@ using System.Text.Json;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
@@ -112,14 +113,23 @@ public class DashboardPaymentsController(PaymentService payments) : ControllerBa
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
     public Task<DashboardAppointmentDto> MarkPaid(Guid id, CancellationToken ct) => payments.MarkPaidAsync(id, ct);
 
-    /// <summary>Refund a Paid payment (online ones go through the provider; PROVIDER_ERROR when it fails). Staff only.</summary>
+    /// <summary>
+    /// Refund a Paid payment. Cash is reversed in the ledger and works with online payments off; an online payment goes
+    /// through the provider (PROVIDER_ERROR when it fails, ONLINE_REFUND_DISABLED while the switch is off).
+    /// Clinic admin or the visit's own doctor only (403 for reception). The reason is kept in the refund audit row.
+    /// </summary>
     [HttpPost("payments/{id:guid}/refund")]
     [Authorize(Roles = Roles.ClinicStaff)]
     [ProducesResponseType(typeof(DashboardPaymentDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status502BadGateway)]
-    public Task<DashboardPaymentDto> Refund(Guid id, CancellationToken ct) => payments.RefundAsync(id, ct);
+    public Task<DashboardPaymentDto> Refund(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RefundPaymentDto? request,
+        CancellationToken ct) => payments.RefundAsync(id, request?.Reason, ct);
 }
 
 internal static class MockCheckoutPage

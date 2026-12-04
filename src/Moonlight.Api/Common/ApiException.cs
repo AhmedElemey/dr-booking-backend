@@ -52,6 +52,7 @@ public static class ErrorCodes
     public const string AlreadyReviewed = "ALREADY_REVIEWED";
     public const string NotReviewable = "NOT_REVIEWABLE";
     public const string PaymentNotAllowed = "PAYMENT_NOT_ALLOWED";
+    public const string OnlineRefundDisabled = "ONLINE_REFUND_DISABLED";
     public const string VideoNotOpen = "VIDEO_NOT_OPEN";
     public const string AlreadyWaiting = "ALREADY_WAITING";
     public const string ProviderError = "PROVIDER_ERROR";
@@ -82,6 +83,7 @@ public static class ErrorCodes
         [AlreadyReviewed] = new(409, "Already reviewed", "تم التقييم مسبقا", "You have already reviewed this visit.", "لقد قمت بتقييم هذه الزيارة من قبل."),
         [NotReviewable] = new(409, "Visit cannot be reviewed", "لا يمكن تقييم الزيارة", "Only completed visits can be reviewed.", "يمكن تقييم الزيارات المكتملة فقط."),
         [PaymentNotAllowed] = new(409, "Payment not allowed", "الدفع غير متاح", "This appointment cannot be paid online (it must be confirmed, upcoming, unpaid and have an amount due).", "لا يمكن دفع هذا الحجز إلكترونيا (يجب أن يكون مؤكدا وقادما وغير مدفوع وله مبلغ مستحق)."),
+        [OnlineRefundDisabled] = new(409, "Online refund unavailable", "استرداد الدفع الأونلاين غير متاح", "Online payments are switched off for this clinic, so only a cash payment can be refunded here. Turn online payments on to refund this one.", "الدفع الأونلاين متوقف في هذه العيادة، فالمسموح استرداد دفعة كاش فقط. شغّل الدفع الأونلاين لاسترداد هذه الدفعة."),
         [VideoNotOpen] = new(409, "Video room not open", "غرفة الفيديو غير متاحة", "The video room opens 15 minutes before the visit and closes 30 minutes after it ends.", "تفتح غرفة الفيديو قبل الموعد بـ 15 دقيقة وتغلق بعد انتهائه بـ 30 دقيقة."),
         [AlreadyWaiting] = new(409, "Already on the waiting list", "أنت في قائمة الانتظار بالفعل", "You are already waiting for this doctor on that day.", "أنت في قائمة الانتظار لهذا الطبيب في هذا اليوم بالفعل."),
         [RecordLocked] = new(409, "Record is locked", "السجل مقفول", "A signed consent can not be edited, replaced or deleted.", "لا يمكن تعديل الإقرار الموقّع أو استبداله أو حذفه."),
