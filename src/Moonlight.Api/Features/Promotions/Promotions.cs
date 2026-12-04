@@ -145,14 +145,11 @@ public sealed partial class CouponService(
     {
         var price = PriceOf(doctor, service) ?? 0m;
         var normalized = NormalizeCode(code);
-        // A code is unique inside its clinic; a platform-wide coupon (no clinic) can share the code with a clinic's own,
-        // and the clinic's own coupon wins.
+        // A code belongs to one clinic: a coupon with no clinic is not offered to anyone any more.
         var coupon = normalized.Length == 0
             ? null
             : await db.Coupons.AsNoTracking()
-                .Where(c => c.Code == normalized && (c.ClinicId == null || c.ClinicId == doctor.ClinicId))
-                .OrderBy(c => c.ClinicId == null)
-                .FirstOrDefaultAsync(ct);
+                .FirstOrDefaultAsync(c => c.Code == normalized && c.ClinicId == doctor.ClinicId, ct);
         if (coupon is null || !coupon.IsActive)
         {
             return Invalid(CouponReasons.NotFound, price);
