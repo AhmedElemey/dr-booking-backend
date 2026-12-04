@@ -29,7 +29,9 @@ jobs:
         run: |
           set -uo pipefail
           body="$(mktemp)"
-          code="$(curl -sS -o "$body" -w '%{http_code}' --max-time 90 --retry 2 --retry-delay 15 "$HEALTH_URL" || echo 000)"
+          # curl prints nothing when it cannot connect at all, so the fallback is applied to the variable, not appended.
+          code="$(curl -sS -o "$body" -w '%{http_code}' --max-time 90 --retry 2 --retry-delay 15 "$HEALTH_URL" || true)"
+          code="${code:-000}"
           status="$(jq -r '.status // "unreadable"' "$body" 2>/dev/null)"
           errors="$(jq -c '.errors // "not reported"' "$body" 2>/dev/null)"
           checked="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
