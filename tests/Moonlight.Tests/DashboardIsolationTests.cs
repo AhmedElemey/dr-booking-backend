@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
 
 using Swashbuckle.AspNetCore.Swagger;
 
@@ -27,6 +28,26 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "PUT /api/v1/dashboard/coupons/{id}",
         "POST /api/v1/dashboard/recall-campaigns",
         "PUT /api/v1/dashboard/recall-campaigns/{id}",
+    ];
+
+    // Lists have no id in the path: the right proof is that none of clinic B's rows come back.
+    private static readonly HashSet<string> CollectionRoutes =
+    [
+        "GET /api/v1/dashboard/doctors",
+        "GET /api/v1/dashboard/appointments",
+        "GET /api/v1/dashboard/appointments/queue",
+        "GET /api/v1/dashboard/payments",
+        "GET /api/v1/dashboard/patients",
+        "GET /api/v1/dashboard/messages",
+        "GET /api/v1/dashboard/reviews",
+        "GET /api/v1/dashboard/coupons",
+        "GET /api/v1/dashboard/recall-campaigns",
+        "GET /api/v1/dashboard/waiting-list",
+        "GET /api/v1/dashboard/holidays",
+        "GET /api/v1/dashboard/working-hours-templates",
+        "GET /api/v1/dashboard/insurance-providers",
+        "GET /api/v1/dashboard/reports/bookings",
+        "GET /api/v1/dashboard/reports/revenue",
     ];
 
     // Shared platform rows: a clinic may read them but only the platform admin may change them, so 403 is the right answer.
@@ -62,6 +83,10 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     {
         _factory = new MoonlightApiFactory(db.ConnectionString);
         _world = new TestWorld(_factory);
+        // Every route must reach its scope guard, not stop at a feature switch.
+        var features = _factory.Services.GetRequiredService<FeatureService>();
+        var all = features.Current.Features.ToDictionary(f => f.Key, _ => true);
+        features.Apply(all, FeatureSources.Console, DateTime.UtcNow);
         _clinicA = await _world.NewClinicAsync("A");
         _clinicB = await _world.NewClinicAsync("B");
         _doctorB = await _world.NewDoctorAsync(_clinicB, "Doc B");
@@ -216,8 +241,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         return new Dictionary<string, Func<Session, Task<Resp>>>
         {
             // appointments
-            ["GET /api/v1/dashboard/appointments"] = s => s.GetAsync($"/api/v1/dashboard/appointments?doctorId={_doctorB.Id}"),
-            ["GET /api/v1/dashboard/appointments/queue"] = s => s.GetAsync($"/api/v1/dashboard/appointments/queue?doctorId={_doctorB.Id}"),
+            ["GET /api/v1/dashboard/appointments"] = s => s.GetAsync("/api/v1/dashboard/appointments"),
+            ["GET /api/v1/dashboard/appointments/queue"] = s => s.GetAsync("/api/v1/dashboard/appointments/queue"),
             ["GET /api/v1/dashboard/appointments/{id}"] = s => s.GetAsync(ApptB),
             ["POST /api/v1/dashboard/appointments"] = s => s.PostAsync("/api/v1/dashboard/appointments", new { slotId = _slotB.Id, patientPhone = TestWorld.NewPhone(), patientName = "P" }),
             ["POST /api/v1/dashboard/appointments/{id}/reschedule"] = s => s.PostAsync($"{ApptB}/reschedule", new { slotId = _slotB.Id }),
@@ -226,6 +251,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["POST /api/v1/dashboard/appointments/{id}/reject"] = s => s.PostAsync($"{ApptB}/reject"),
             ["POST /api/v1/dashboard/appointments/{id}/complete"] = s => s.PostAsync($"{ApptB}/complete"),
             ["POST /api/v1/dashboard/appointments/{id}/no-show"] = s => s.PostAsync($"{ApptB}/no-show"),
+            ["GET /api/v1/dashboard/appointments/{id}/video"] = s => s.GetAsync($"{ApptB}/video"),
             ["POST /api/v1/dashboard/appointments/{id}/check-in"] = s => s.PostAsync($"{ApptB}/check-in"),
             ["POST /api/v1/dashboard/appointments/{id}/start"] = s => s.PostAsync($"{ApptB}/start"),
             ["POST /api/v1/dashboard/appointments/{id}/correct-status"] = s => s.PostAsync($"{ApptB}/correct-status", new { toStatus = "NoShow", reason = "x" }),
@@ -320,6 +346,25 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         };
     }
 
+    private IEnumerable<(string Name, Guid Id)> BIds()
+    {
+        yield return ("clinic", _clinicB.Id);
+        yield return ("doctor", _doctorB.Id);
+        yield return ("service", _serviceB.Id);
+        yield return ("slot", _slotB.Id);
+        yield return ("appointment", _appointmentB);
+        yield return ("payment", _paymentB);
+        yield return ("coupon", _couponB);
+        yield return ("holiday", _holidayB);
+        yield return ("template", _templateB);
+        yield return ("record", _recordB);
+        yield return ("tooth", _toothB);
+        yield return ("review", _reviewB);
+        yield return ("campaign", _campaignB);
+        yield return ("waiting", _waitingB);
+        yield return ("patient", _patientB.User!.Id);
+    }
+
     [Fact]
     public async Task Clinic_A_staff_never_reaches_clinic_B_through_a_dashboard_route()
     {
@@ -327,6 +372,26 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         foreach (var (key, call) in Cases())
         {
             var response = await call(_staffA);
+            if (CollectionRoutes.Contains(key))
+            {
+                if (response.StatusCode != 200)
+                {
+                    failures.Add($"{key} -> {(int)response.StatusCode} {response.Code}");
+                    continue;
+                }
+
+                var body = response.Body.ToString();
+                foreach (var (name, id) in BIds())
+                {
+                    if (body.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        failures.Add($"{key} -> leaked clinic B's {name}");
+                    }
+                }
+
+                continue;
+            }
+
             var allowed = PlatformAdminOnly.Contains(key)
                 ? response.StatusCode == 403
                 : response.StatusCode == 404 || (BodyMayFailFirst.Contains(key) && response.StatusCode == 400);
@@ -336,7 +401,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             }
         }
 
-        Assert.Empty(failures);
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
     }
 
     [Fact]
