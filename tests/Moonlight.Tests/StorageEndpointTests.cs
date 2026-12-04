@@ -22,8 +22,9 @@ public sealed class StorageEndpointTests
     [InlineData("https://<r2-account-id>.r2.cloudflarestorage.com//s3.eu-central-003.backblazeb2.com")]
     // A trailing space from a copy and paste.
     [InlineData("https://s3.eu-central-003.backblazeb2.com ")]
-    // Plain http.
+    // Plain http to a public host. Only a loopback host may use http.
     [InlineData("http://s3.eu-central-003.backblazeb2.com")]
+    [InlineData("http://example.com")]
     // A path on the service root.
     [InlineData("https://s3.eu-central-003.backblazeb2.com/patient-files")]
     // Two URLs separated by a space.
@@ -39,6 +40,10 @@ public sealed class StorageEndpointTests
     [InlineData("https://s3.eu-central-003.backblazeb2.com")]
     [InlineData("https://s3.eu-central-003.backblazeb2.com/")]
     [InlineData("https://s3.eu-central-003.backblazeb2.com:443")]
+    // A local MinIO or the storage test's in-process look-alike is reached over plain http on loopback.
+    [InlineData("http://127.0.0.1:9000")]
+    [InlineData("http://localhost:9000")]
+    [InlineData("http://[::1]:9000")]
     public void TryCreate_accepts_a_valid_endpoint(string endpoint)
     {
         var storage = S3RecordFileStorage.TryCreate(Options(endpoint));
