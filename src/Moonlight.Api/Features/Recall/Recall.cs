@@ -151,16 +151,14 @@ public sealed class RecallService(
     /// <summary>Daily job: runs every active Recurring campaign whose clinic-local run hour has passed and that has not run today.</summary>
     public async Task<int> RunDueAsync(CancellationToken ct)
     {
-        if (!features.IsEnabled(FeatureKeys.RecallCampaigns))
-        {
-            return 0;
-        }
-
         var now = Now;
-        var campaigns = await db.RecallCampaigns.AsNoTracking()
-            .Where(c => c.IsActive && c.Mode == RecallMode.Recurring)
-            .Join(db.Clinics, c => c.ClinicId, k => k.Id, (c, k) => new { Campaign = c, k.Timezone })
-            .ToListAsync(ct);
+        // A campaign runs only where its own clinic still has the switch on; another clinic's override never stops it.
+        var campaigns = (await db.RecallCampaigns.AsNoTracking()
+                .Where(c => c.IsActive && c.Mode == RecallMode.Recurring)
+                .Join(db.Clinics, c => c.ClinicId, k => k.Id, (c, k) => new { Campaign = c, k.Timezone })
+                .ToListAsync(ct))
+            .Where(x => features.IsEnabled(FeatureKeys.RecallCampaigns, x.Campaign.ClinicId))
+            .ToList();
 
         var ran = 0;
         foreach (var item in campaigns)

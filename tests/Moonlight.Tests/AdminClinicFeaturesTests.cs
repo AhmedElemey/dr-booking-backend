@@ -20,6 +20,35 @@ public class AdminClinicFeaturesTests(PostgresFixture db) : AppointmentTestBase(
     }
 
     [Fact]
+    public async Task The_public_catalog_answers_for_each_doctors_own_clinic()
+    {
+        EnableGlobally(FeatureKeys.Insurance);
+        var admin = await AdminAsync();
+        var provider = (await admin.PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = "تأمين", nameEn = "Insurer", isActive = true })).Id;
+
+        var otherClinic = await World.NewClinicAsync("Other Clinic");
+        var otherDoctor = await World.NewDoctorAsync(otherClinic, "Dr Other");
+        var otherStaff = await World.LoginAsync(await World.NewStaffAsync(otherClinic));
+        await admin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}/insurance-providers", new { providerIds = new[] { provider } });
+        await admin.PutAsync($"/api/v1/dashboard/doctors/{otherDoctor.Id}/insurance-providers", new { providerIds = new[] { provider } });
+
+        // the switch is turned off for the other clinic only
+        var off = await admin.PutAsync($"/api/v1/admin/clinics/{otherClinic.Id}/features", new
+        {
+            features = new Dictionary<string, bool?> { [FeatureKeys.Insurance] = false },
+        });
+        Assert.Equal(200, off.StatusCode);
+
+        Assert.Single((await World.Anonymous().GetAsync($"/api/v1/doctors/{Doctor.Id}"))["insuranceProviders"].EnumerateArray());
+        Assert.Empty((await World.Anonymous().GetAsync($"/api/v1/doctors/{otherDoctor.Id}"))["insuranceProviders"].EnumerateArray());
+
+        var filtered = await World.Anonymous().GetAsync($"/api/v1/doctors?insuranceProviderId={provider}");
+        var ids = filtered["items"].EnumerateArray().Select(d => d.GetProperty("id").GetGuid()).ToList();
+        Assert.Contains(Doctor.Id, ids);
+        Assert.DoesNotContain(otherDoctor.Id, ids);
+    }
+
+    [Fact]
     public async Task Features_default_to_the_deployment_values_with_no_overrides()
     {
         var admin = await AdminAsync();
