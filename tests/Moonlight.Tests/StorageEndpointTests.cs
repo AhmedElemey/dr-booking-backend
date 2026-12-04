@@ -19,7 +19,7 @@ public sealed class StorageEndpointTests
 
     [Theory]
     // The R2 host left in front of the B2 host, the value that broke the upload on 4 December.
-    [InlineData("https://f278d6e458844e6c7b3b8a798cf79d7f.r2.cloudflarestorage.com//s3.eu-central-003.backblazeb2.com")]
+    [InlineData("https://<r2-account-id>.r2.cloudflarestorage.com//s3.eu-central-003.backblazeb2.com")]
     // A trailing space from a copy and paste.
     [InlineData("https://s3.eu-central-003.backblazeb2.com ")]
     // Plain http.
