@@ -68,6 +68,14 @@ public sealed class S3RecordFileStorage(IAmazonS3 client, string bucket) : IReco
                 "Storage:RecordsBucket, RecordsEndpoint, RecordsAccessKeyId and RecordsSecretAccessKey must all be set to use S3 storage for patient files, or all left empty to use local disk.");
         }
 
+        // A corrupted endpoint (two hosts glued together, a leftover provider host, a path) connects only far from the
+        // deploy that caused it: the first upload fails with a TLS handshake error instead. Refuse to start instead.
+        if (!IsUsableEndpoint(options.RecordsEndpoint!, out var endpointProblem))
+        {
+            throw new InvalidOperationException(
+                "Storage:RecordsEndpoint must be a single absolute https URL such as https://s3.eu-central-003.backblazeb2.com. " + endpointProblem);
+        }
+
         var config = new AmazonS3Config
         {
             ServiceURL = options.RecordsEndpoint,
@@ -78,5 +86,43 @@ public sealed class S3RecordFileStorage(IAmazonS3 client, string bucket) : IReco
         };
         var client = new AmazonS3Client(new BasicAWSCredentials(options.RecordsAccessKeyId, options.RecordsSecretAccessKey), config);
         return new S3RecordFileStorage(client, options.RecordsBucket);
+    }
+
+    // One absolute https URL with a host and no path, query, fragment or credentials. A value with another URL or stray
+    // text glued onto it parses as a URL and then fails at the first upload, so it is rejected here instead.
+    private static bool IsUsableEndpoint(string value, out string problem)
+    {
+        problem = string.Empty;
+        if (!string.Equals(value, value.Trim(), StringComparison.Ordinal))
+        {
+            problem = "The configured value has leading or trailing whitespace.";
+            return false;
+        }
+
+        if (value.Any(char.IsWhiteSpace))
+        {
+            problem = "The configured value contains whitespace inside it.";
+            return false;
+        }
+
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            problem = "The configured value is not an absolute https URL.";
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            problem = "The configured value has no usable host or carries credentials.";
+            return false;
+        }
+
+        if (uri.AbsolutePath.Trim('/').Length > 0 || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+        {
+            problem = "The configured value must be the service root, with no path, query or fragment.";
+            return false;
+        }
+
+        return true;
     }
 }
