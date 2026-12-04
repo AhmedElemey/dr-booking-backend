@@ -28,6 +28,19 @@ public sealed class BookingConflictTests
         Assert.Equal(conflict, Pg(sqlState, constraint).IsBookingConflict());
     }
 
+    [Theory]
+    [InlineData(PostgresErrorCodes.SerializationFailure, true)]
+    [InlineData(PostgresErrorCodes.DeadlockDetected, true)]
+    // A taken slot, an exclusion violation or a lock timeout will not get better by asking again.
+    [InlineData(PostgresErrorCodes.UniqueViolation, false)]
+    [InlineData(PostgresErrorCodes.ExclusionViolation, false)]
+    [InlineData(PostgresErrorCodes.LockNotAvailable, false)]
+    public void Only_a_serialization_failure_or_deadlock_is_retried(string sqlState, bool retry)
+    {
+        Assert.Equal(retry, Pg(sqlState, "ux_appointments_active_slot").IsRetryableConflict());
+        Assert.Equal(retry, new DbUpdateException("Save failed", Pg(sqlState, "ux_appointments_active_slot")).IsRetryableConflict());
+    }
+
     [Fact]
     public void A_conflict_wrapped_by_ef_is_still_a_conflict()
     {

@@ -4,6 +4,10 @@ namespace Moonlight.Tests;
 
 public class ConcurrencyTests(PostgresFixture db) : AppointmentTestBase(db)
 {
+    // Up to 20 requests are in flight at once. With the shared pool of 5 the rest queue for a connection while the
+    // others wait on the slot row, which can run into Npgsql's 15 second connection timeout and answer 500.
+    protected override int? MaxPoolSize => 25;
+
     [Fact]
     public async Task Twenty_parallel_bookings_of_one_slot_yield_exactly_one_success()
     {

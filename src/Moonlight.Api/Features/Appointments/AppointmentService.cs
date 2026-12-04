@@ -484,56 +484,74 @@ public sealed class AppointmentService(
         decimal? Price,
         CouponEvaluation? Coupon);
 
+    // A serialization failure or deadlock aborts the whole transaction without saying the slot is gone, so the booking is
+    // tried once more on a clean change tracker before it answers 409 SLOT_TAKEN.
     private async Task<Appointment> CreateAsync(
         Slot slot, Guid patientId, Guid? serviceId, string? note, Guid createdBy, bool enforceLimits, BookingExtras extras, CancellationToken ct, bool requiresApproval = false)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return await CreateOnceAsync(slot, patientId, serviceId, note, createdBy, enforceLimits, extras, ct, requiresApproval);
+            }
+            catch (Exception ex) when (ex.IsBookingConflict())
+            {
+                if (attempt == 0 && ex.IsRetryableConflict())
+                {
+                    logger.LogInformation("Retrying booking of slot {SlotId} once after a retryable database conflict.", slot.Id);
+                    db.ChangeTracker.Clear();
+                    continue;
+                }
+
+                throw SlotTakenByConflict(ex, slot.Id);
+            }
+        }
+    }
+
+    private async Task<Appointment> CreateOnceAsync(
+        Slot slot, Guid patientId, Guid? serviceId, string? note, Guid createdBy, bool enforceLimits, BookingExtras extras, CancellationToken ct, bool requiresApproval)
     {
         var now = Now;
         var minStart = enforceLimits ? now.AddMinutes(Booking.MinLeadMinutes) : now;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        try
+        // Serialize one patient's concurrent bookings so the limit checks below cannot be raced.
+        await LockPatientAsync(patientId, ct);
+        await ReserveSlotAsync(slot.Id, minStart, ct);
+        if (enforceLimits)
         {
-            // Serialize one patient's concurrent bookings so the limit checks below cannot be raced.
-            await LockPatientAsync(patientId, ct);
-            await ReserveSlotAsync(slot.Id, minStart, ct);
-            if (enforceLimits)
-            {
-                await EnforceLimitsAsync(patientId, extras.FamilyMemberId, slot, excludeAppointmentId: null, checkTotal: true, ct);
-            }
-
-            var appointment = new Appointment
-            {
-                SlotId = slot.Id,
-                PatientUserId = patientId,
-                FamilyMemberId = extras.FamilyMemberId,
-                Mode = extras.Mode,
-                PriceEgp = extras.Price,
-                DiscountEgp = extras.Coupon?.DiscountEgp ?? 0m,
-                CouponId = extras.Coupon?.Coupon?.Id,
-                InsuranceProviderId = extras.InsuranceProviderId,
-                InsuranceMemberNumber = extras.InsuranceMemberNumber,
-                InsuranceStatus = extras.InsuranceProviderId is null ? null : InsuranceStatus.Pending,
-                ServiceId = serviceId,
-                PatientNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
-                CreatedByUserId = createdBy,
-                Status = requiresApproval ? AppointmentStatus.Pending : AppointmentStatus.Confirmed,
-                CreatedAt = now,
-                UpdatedAt = now,
-            };
-            db.Appointments.Add(appointment);
-            if (extras.Coupon is { Coupon: { } coupon } evaluation)
-            {
-                await coupons.RedeemAsync(coupon, appointment.Id, patientId, evaluation.DiscountEgp, ct);
-            }
-
-            await db.SaveChangesAsync(ct);
-            await tx.CommitAsync(ct);
-            return appointment;
+            await EnforceLimitsAsync(patientId, extras.FamilyMemberId, slot, excludeAppointmentId: null, checkTotal: true, ct);
         }
-        catch (Exception ex) when (ex.IsBookingConflict())
+
+        var appointment = new Appointment
         {
-            throw SlotTakenByConflict(ex, slot.Id);
+            SlotId = slot.Id,
+            PatientUserId = patientId,
+            FamilyMemberId = extras.FamilyMemberId,
+            Mode = extras.Mode,
+            PriceEgp = extras.Price,
+            DiscountEgp = extras.Coupon?.DiscountEgp ?? 0m,
+            CouponId = extras.Coupon?.Coupon?.Id,
+            InsuranceProviderId = extras.InsuranceProviderId,
+            InsuranceMemberNumber = extras.InsuranceMemberNumber,
+            InsuranceStatus = extras.InsuranceProviderId is null ? null : InsuranceStatus.Pending,
+            ServiceId = serviceId,
+            PatientNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+            CreatedByUserId = createdBy,
+            Status = requiresApproval ? AppointmentStatus.Pending : AppointmentStatus.Confirmed,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.Appointments.Add(appointment);
+        if (extras.Coupon is { Coupon: { } coupon } evaluation)
+        {
+            await coupons.RedeemAsync(coupon, appointment.Id, patientId, evaluation.DiscountEgp, ct);
         }
+
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return appointment;
     }
 
     private async Task RescheduleAsync(Appointment appointment, Slot oldSlot, Guid targetId, bool patient, CancellationToken ct)

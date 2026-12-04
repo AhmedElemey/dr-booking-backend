@@ -18,6 +18,9 @@ public abstract class AppointmentTestBase(PostgresFixture db, Dictionary<string,
     // Tests that touch global state (the reminder job claims rows of every patient) get a database of their own per test.
     protected virtual bool IsolatedDatabase => false;
 
+    // A test that fires many parallel requests needs a database (and so a pool) of its own, bigger than the shared default of 5.
+    protected virtual int? MaxPoolSize => null;
+
     // Lets a test swap services (e.g. an HTTP handler) before the host starts.
     protected virtual Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? ConfigureServices => null;
 
@@ -42,9 +45,9 @@ public abstract class AppointmentTestBase(PostgresFixture db, Dictionary<string,
 
     public virtual async Task InitializeAsync()
     {
-        if (IsolatedDatabase)
+        if (IsolatedDatabase || MaxPoolSize is not null)
         {
-            _own = new PostgresFixture();
+            _own = MaxPoolSize is { } size ? new PostgresFixture { MaxPoolSize = size } : new PostgresFixture();
             await _own.InitializeAsync();
         }
 
