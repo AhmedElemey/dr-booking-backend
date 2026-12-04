@@ -77,6 +77,7 @@ public static class ServiceRegistration
 
         services.AddSingleton(clinic);
         services.AddSingleton<ClinicFeatureOverrides>();
+        services.AddHostedService<ClinicFeatureOverridesRefresher>();
         services.AddSingleton<FeatureService>();
 
         // Options
