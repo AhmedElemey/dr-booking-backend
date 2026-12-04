@@ -54,8 +54,11 @@ _ = app.Services.GetRequiredService<IPhotoStorage>();
 app.WarnIfForwardingUntrusted();
 
 app.UseForwardedHeaders();
-app.UseExceptionHandler();
+// The counter sits outside the exception handler so it sees the status the handler finally writes: a booking that loses
+// the slot race is a 409 SLOT_TAKEN, not a server error, and must not reach the counter. Inside the handler the counter
+// would catch the exception first and count every business 4xx as an error.
 app.UseRequestErrorCounting();
+app.UseExceptionHandler();
 app.UseStatusCodePages(context => Problems.WriteAsync(context.HttpContext, ErrorCodes.FromStatus(context.HttpContext.Response.StatusCode)));
 
 var clinicName = app.Services.GetRequiredService<ClinicConfig>().Name.En;

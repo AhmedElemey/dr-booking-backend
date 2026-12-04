@@ -25,7 +25,9 @@ public static class HealthEndpoint
             .Produces<HealthBody>(StatusCodes.Status503ServiceUnavailable);
 
     // Counts every 5xx response this host produced: a total since start and a rolling last-hour figure. The counter is a
-    // singleton, so each host instance starts from zero and a test can own its own.
+    // singleton, so each host instance starts from zero and a test can own its own. Register it before UseExceptionHandler
+    // so it reads the status the handler writes: an exception the handler turns into a 4xx (SLOT_TAKEN, NOT_FOUND, ...) is
+    // not a server error and is not counted.
     public static void UseRequestErrorCounting(this WebApplication app) =>
         app.Use(async (context, next) =>
         {

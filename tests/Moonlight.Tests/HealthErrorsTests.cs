@@ -106,3 +106,38 @@ public class HealthErrorsTests(PostgresFixture db) : IClassFixture<PostgresFixtu
 
     private sealed record Counters(long SinceStart, long LastHour);
 }
+
+// A business error is answered with a 4xx by the exception handler, so it is not a server failure. The booking that loses
+// the slot race gets 409 SLOT_TAKEN through an ApiException, and the counter behind /health must not move.
+public sealed class BookingConflictErrorCountTests(PostgresFixture db) : AppointmentTestBase(db)
+{
+    [Fact]
+    public async Task A_slot_taken_conflict_is_not_counted_as_an_error()
+    {
+        var slot = await World.NewSlotAsync(Doctor, TimeSpan.FromDays(1));
+        var first = await World.NewPatientAsync();
+        var second = await World.NewPatientAsync();
+
+        var before = await CountersAsync();
+        await World.BookAsync(first, slot);
+
+        var conflict = await second.PostAsync("/api/v1/appointments", new { slotId = slot.Id });
+        Assert.Equal(409, conflict.StatusCode);
+        Assert.Equal("SLOT_TAKEN", conflict.Code);
+
+        var after = await CountersAsync();
+        Assert.Equal(before, after);
+    }
+
+    private async Task<(long SinceStart, long LastHour)> CountersAsync()
+    {
+        var body = await Factory.CreateClient().GetFromJsonAsync<HealthBodyWithErrors>("/health");
+        Assert.NotNull(body);
+        Assert.Equal("Healthy", body!.Status);
+        return (body.Errors.SinceStart, body.Errors.LastHour);
+    }
+
+    private sealed record HealthBodyWithErrors(string Status, Dictionary<string, string> Checks, Counters Errors);
+
+    private sealed record Counters(long SinceStart, long LastHour);
+}
