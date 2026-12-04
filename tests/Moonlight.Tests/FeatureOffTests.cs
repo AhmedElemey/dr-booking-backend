@@ -135,6 +135,39 @@ public class FeatureOffTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(feature, response["feature"].GetString());
     }
 
+    // The routes whose clinic comes from the resource answer 403 once the resource exists and its clinic has the switch off.
+    [Fact]
+    public async Task Resource_routes_answer_403_for_a_real_id_whose_clinic_has_the_switch_off()
+    {
+        var (id, patient, slot) = await CompletedVisitAsync();
+        Enable(FeatureKeys.VideoConsultation, FeatureKeys.Reviews);
+        var admin = await World.LoginAsync(await World.NewAdminAsync());
+        var off = await admin.PutAsync($"/api/v1/admin/clinics/{slot.ClinicId}/features", new
+        {
+            features = new Dictionary<string, bool?>
+            {
+                [FeatureKeys.VideoConsultation] = false,
+                [FeatureKeys.Reviews] = false,
+            },
+        });
+        Assert.Equal(200, off.StatusCode);
+
+        var patientVideo = await patient.GetAsync($"/api/v1/appointments/{id}/video");
+        Assert.Equal(403, patientVideo.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", patientVideo.Code);
+        Assert.Equal(FeatureKeys.VideoConsultation, patientVideo["feature"].GetString());
+
+        var dashboardVideo = await Staff.GetAsync($"/api/v1/dashboard/appointments/{id}/video");
+        Assert.Equal(403, dashboardVideo.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", dashboardVideo.Code);
+        Assert.Equal(FeatureKeys.VideoConsultation, dashboardVideo["feature"].GetString());
+
+        var reviews = await World.Anonymous().GetAsync($"/api/v1/doctors/{Doctor.Id}/reviews");
+        Assert.Equal(403, reviews.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", reviews.Code);
+        Assert.Equal(FeatureKeys.Reviews, reviews["feature"].GetString());
+    }
+
     // The switch answers for the clinic the visit happened in, not the deployment default (plan point 1).
     [Fact]
     public async Task Patient_routes_follow_the_visits_clinic_not_the_deployment_default()

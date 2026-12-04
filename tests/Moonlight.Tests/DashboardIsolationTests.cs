@@ -1,3 +1,6 @@
+using System.Net.Http.Headers;
+using System.Text.Json;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -12,23 +15,24 @@ namespace Moonlight.Tests;
 // must answer 404. The last test reads the Swagger document, so a new dashboard route without a case here fails CI.
 public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IAsyncLifetime
 {
-    // Routes whose request body is validated before the scope guard: they may answer 400, but they must never succeed.
-    private static readonly HashSet<string> BodyMayFailFirst =
+    // Every case sends a body the route accepts, so 404 is the only acceptable answer for clinic B's id: a 400 would
+    // mean the request never reached the clinic check. The two multipart cases send a real file for the same reason.
+    private static readonly byte[] Png = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
+
+    private static readonly byte[] Pdf = "%PDF-1.4\n%test\n"u8.ToArray();
+
+    // The provider list is shared by the deployment, so changing it is platform-admin work: a clinic answers 404, which
+    // does not confirm the route exists for it.
+    private static readonly HashSet<string> PlatformAdminOnlyRoutes =
     [
-        "POST /api/v1/dashboard/doctors/{id}/slots/bulk",
-        "PUT /api/v1/dashboard/doctors/{id}/photo",
-        "PUT /api/v1/dashboard/records/{id}/attachment",
-        "POST /api/v1/dashboard/patients/{userId}/records",
-        "POST /api/v1/dashboard/patients/{userId}/chart",
-        "PUT /api/v1/dashboard/chart/{id}",
-        "POST /api/v1/dashboard/holidays",
-        "POST /api/v1/dashboard/working-hours-templates",
-        "PUT /api/v1/dashboard/working-hours-templates/{id}",
-        "POST /api/v1/dashboard/coupons",
-        "PUT /api/v1/dashboard/coupons/{id}",
-        "POST /api/v1/dashboard/recall-campaigns",
-        "PUT /api/v1/dashboard/recall-campaigns/{id}",
+        "POST /api/v1/dashboard/insurance-providers",
+        "PUT /api/v1/dashboard/insurance-providers/{id}",
+        "DELETE /api/v1/dashboard/insurance-providers/{id}",
     ];
+
+    // A patient's access log is for the clinic admin; reception is refused, and clinic B's log is 404 even for admin A.
+    private const string AccessLogRoute = "GET /api/v1/dashboard/patients/{userId}/access-log";
 
     // Lists have no id in the path: the right proof is that none of clinic B's rows come back.
     private static readonly HashSet<string> CollectionRoutes =
@@ -48,15 +52,6 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/insurance-providers",
         "GET /api/v1/dashboard/reports/bookings",
         "GET /api/v1/dashboard/reports/revenue",
-    ];
-
-    // Shared platform rows a clinic may read but not change, and the access log only a clinic admin may open: 403 is the answer.
-    private static readonly HashSet<string> ForbiddenRoutes =
-    [
-        "POST /api/v1/dashboard/insurance-providers",
-        "PUT /api/v1/dashboard/insurance-providers/{id}",
-        "DELETE /api/v1/dashboard/insurance-providers/{id}",
-        "GET /api/v1/dashboard/patients/{userId}/access-log",
     ];
 
     // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.
@@ -79,6 +74,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private Service _serviceB = null!;
     private Slot _slotB = null!;
     private Session _staffA = null!;
+    private Session _adminA = null!;
+    private Session _doctorA = null!;
     private Session _patientB = null!;
     private Guid _appointmentB;
     private Guid _paymentB;
@@ -106,6 +103,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         _serviceB = await _world.NewServiceAsync(_doctorB);
         _slotB = await _world.NewSlotAsync(_doctorB, TimeSpan.FromHours(5));
         _staffA = await _world.LoginAsync(await _world.NewStaffAsync(_clinicA));
+        _adminA = await _world.LoginAsync(await _world.NewStaffAsync(_clinicA, isAdmin: true));
+        var doctorA = await _world.NewDoctorAsync(_clinicA, "Doc A");
+        _doctorA = await _world.LoginAsync(await _world.WithDbAsync(d => d.Users.FirstAsync(u => u.Id == doctorA.UserId)));
         _patientB = await _world.NewPatientAsync();
         _appointmentB = await _world.BookAsync(_patientB, _slotB);
         var patientBUserId = _patientB.User!.Id;
@@ -234,12 +234,14 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
 
     private string PatientB => $"/api/v1/dashboard/patients/{_patientB.User!.Id}";
 
-    private Dictionary<string, Func<Session, Task<Resp>>> Cases()
+    private enum Actor { Reception, ClinicAdmin, Doctor }
+
+    private Dictionary<string, Func<Session, Task<Resp>>> Cases(int run = 0)
     {
         var slotStart = _factory.Clock.SlotStart(TimeSpan.FromHours(9));
         var couponBody = new Dictionary<string, object?>
         {
-            ["code"] = "ISOX20",
+            ["code"] = $"ISO{run}X20",
             ["titleAr"] = "خصم",
             ["titleEn"] = "Discount",
             ["discountType"] = "Fixed",
@@ -275,14 +277,22 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/doctors"] = s => s.GetAsync("/api/v1/dashboard/doctors"),
             ["GET /api/v1/dashboard/doctors/{id}"] = s => s.GetAsync(DoctorB),
             ["PUT /api/v1/dashboard/doctors/{id}"] = s => s.PutAsync(DoctorB, new { nameAr = "x", nameEn = "x", specialtyId = ReferenceData.GeneralDentistryId }),
-            ["PUT /api/v1/dashboard/doctors/{id}/photo"] = s => s.PutAsync($"{DoctorB}/photo", new { }),
+            ["PUT /api/v1/dashboard/doctors/{id}/photo"] = s => MultipartAsync(s, HttpMethod.Put, $"{DoctorB}/photo", Png, "photo.png", "image/png"),
             ["GET /api/v1/dashboard/doctors/{id}/services"] = s => s.GetAsync($"{DoctorB}/services"),
             ["POST /api/v1/dashboard/doctors/{id}/services"] = s => s.PostAsync($"{DoctorB}/services", new { nameAr = "x", nameEn = "x", durationMinutes = 30 }),
             ["PUT /api/v1/dashboard/doctors/{id}/services/{serviceId}"] = s => s.PutAsync($"{DoctorB}/services/{_serviceB.Id}", new { nameAr = "x", nameEn = "x", durationMinutes = 30 }),
             ["DELETE /api/v1/dashboard/doctors/{id}/services/{serviceId}"] = s => s.DeleteAsync($"{DoctorB}/services/{_serviceB.Id}"),
             ["GET /api/v1/dashboard/doctors/{id}/slots"] = s => s.GetAsync($"{DoctorB}/slots?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(2):yyyy-MM-dd}"),
             ["POST /api/v1/dashboard/doctors/{id}/slots"] = s => s.PostAsync($"{DoctorB}/slots", new { startsAt = slotStart, endsAt = slotStart.AddMinutes(30) }),
-            ["POST /api/v1/dashboard/doctors/{id}/slots/bulk"] = s => s.PostAsync($"{DoctorB}/slots/bulk", new { startsAt = slotStart, endsAt = slotStart.AddMinutes(30) }),
+            ["POST /api/v1/dashboard/doctors/{id}/slots/bulk"] = s => s.PostAsync($"{DoctorB}/slots/bulk", new
+            {
+                fromDate = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(1).ToString("yyyy-MM-dd"),
+                toDate = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(2).ToString("yyyy-MM-dd"),
+                daysOfWeek = new[] { "Sunday", "Monday" },
+                startTime = "09:00",
+                endTime = "17:00",
+                slotMinutes = 30,
+            }),
             ["POST /api/v1/dashboard/doctors/{id}/slots/{slotId}/block"] = s => s.PostAsync($"{DoctorB}/slots/{_slotB.Id}/block"),
             ["POST /api/v1/dashboard/doctors/{id}/slots/{slotId}/unblock"] = s => s.PostAsync($"{DoctorB}/slots/{_slotB.Id}/unblock"),
             ["DELETE /api/v1/dashboard/doctors/{id}/slots/{slotId}"] = s => s.DeleteAsync($"{DoctorB}/slots/{_slotB.Id}"),
@@ -294,13 +304,13 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/clinic"] = s => s.GetAsync("/api/v1/dashboard/clinic"),
             ["PUT /api/v1/dashboard/clinic"] = s => s.PutAsync("/api/v1/dashboard/clinic", new { nameAr = "x", nameEn = "x", addressAr = "a", addressEn = "a", city = "Cairo", phone = "+20221111111" }),
             ["GET /api/v1/dashboard/holidays"] = s => s.GetAsync("/api/v1/dashboard/holidays"),
-            ["POST /api/v1/dashboard/holidays"] = s => s.PostAsync("/api/v1/dashboard/holidays", new { date = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(30).ToString("yyyy-MM-dd"), nameAr = "ع", nameEn = "h" }),
+            ["POST /api/v1/dashboard/holidays"] = s => s.PostAsync("/api/v1/dashboard/holidays", new { date = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(40 + run).ToString("yyyy-MM-dd"), nameAr = "ع", nameEn = "h" }),
             ["DELETE /api/v1/dashboard/holidays/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/holidays/{_holidayB}"),
             ["POST /api/v1/dashboard/holidays/import-egypt"] = s => s.PostAsync("/api/v1/dashboard/holidays/import-egypt", new { year = 2027 }),
             ["GET /api/v1/dashboard/holidays/{id}/conflicts"] = s => s.GetAsync($"/api/v1/dashboard/holidays/{_holidayB}/conflicts"),
             ["GET /api/v1/dashboard/working-hours-templates"] = s => s.GetAsync("/api/v1/dashboard/working-hours-templates"),
-            ["POST /api/v1/dashboard/working-hours-templates"] = s => s.PostAsync("/api/v1/dashboard/working-hours-templates", new { name = "t", slotMinutes = 30, rules = new[] { new { dayOfWeek = "Sunday", start = "09:00", end = "17:00" } } }),
-            ["PUT /api/v1/dashboard/working-hours-templates/{id}"] = s => s.PutAsync($"/api/v1/dashboard/working-hours-templates/{_templateB}", new { name = "t2", slotMinutes = 30, rules = Array.Empty<object>() }),
+            ["POST /api/v1/dashboard/working-hours-templates"] = s => s.PostAsync("/api/v1/dashboard/working-hours-templates", new { name = $"t{run}", slotMinutes = 30, rules = new[] { new { dayOfWeek = "Sunday", start = "09:00", end = "17:00" } } }),
+            ["PUT /api/v1/dashboard/working-hours-templates/{id}"] = s => s.PutAsync($"/api/v1/dashboard/working-hours-templates/{_templateB}", new { name = $"t{run}b", slotMinutes = 30, rules = new[] { new { dayOfWeek = "Sunday", start = "09:00", end = "17:00" } } }),
             ["DELETE /api/v1/dashboard/working-hours-templates/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/working-hours-templates/{_templateB}"),
             ["GET /api/v1/dashboard/waiting-list"] = s => s.GetAsync("/api/v1/dashboard/waiting-list"),
             ["POST /api/v1/dashboard/waiting-list/{id}/notify"] = s => s.PostAsync($"/api/v1/dashboard/waiting-list/{_waitingB}/notify"),
@@ -319,14 +329,14 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/patients/{userId}"] = s => s.GetAsync(PatientB),
             ["GET /api/v1/dashboard/patients/{userId}/access-log"] = s => s.GetAsync($"{PatientB}/access-log"),
             ["PUT /api/v1/dashboard/patients/{userId}/medical-info"] = s => s.PutAsync($"{PatientB}/medical-info", new { bloodType = "A+" }),
-            ["POST /api/v1/dashboard/patients/{userId}/records"] = s => s.PostAsync($"{PatientB}/records", new { kind = "Note", title = "x", body = "y" }),
-            ["PUT /api/v1/dashboard/records/{id}"] = s => s.PutAsync($"/api/v1/dashboard/records/{_recordB}", new { kind = "Note", title = "x", body = "y" }),
+            ["POST /api/v1/dashboard/patients/{userId}/records"] = s => s.PostAsync($"{PatientB}/records", new { kind = "Note", title = "Note title", body = "body", visibleToPatient = true }),
+            ["PUT /api/v1/dashboard/records/{id}"] = s => s.PutAsync($"/api/v1/dashboard/records/{_recordB}", new { kind = "Note", title = "Note title", body = "body", visibleToPatient = true }),
             ["DELETE /api/v1/dashboard/records/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/records/{_recordB}"),
-            ["PUT /api/v1/dashboard/records/{id}/attachment"] = s => s.PutAsync($"/api/v1/dashboard/records/{_recordB}/attachment", new { }),
+            ["PUT /api/v1/dashboard/records/{id}/attachment"] = s => MultipartAsync(s, HttpMethod.Put, $"/api/v1/dashboard/records/{_recordB}/attachment", Pdf, "scan.pdf", "application/pdf"),
             ["GET /api/v1/dashboard/records/{id}/attachment"] = s => s.GetAsync($"/api/v1/dashboard/records/{_recordB}/attachment"),
             ["GET /api/v1/dashboard/patients/{userId}/chart"] = s => s.GetAsync($"{PatientB}/chart"),
-            ["POST /api/v1/dashboard/patients/{userId}/chart"] = s => s.PostAsync($"{PatientB}/chart", new { tooth = 11, condition = "Healthy" }),
-            ["PUT /api/v1/dashboard/chart/{id}"] = s => s.PutAsync($"/api/v1/dashboard/chart/{_toothB}", new { tooth = 11, condition = "Healthy" }),
+            ["POST /api/v1/dashboard/patients/{userId}/chart"] = s => s.PostAsync($"{PatientB}/chart", new { tooth = 11, condition = "Caries" }),
+            ["PUT /api/v1/dashboard/chart/{id}"] = s => s.PutAsync($"/api/v1/dashboard/chart/{_toothB}", new { tooth = 11, condition = "Caries" }),
             ["DELETE /api/v1/dashboard/chart/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/chart/{_toothB}"),
 
             // reviews
@@ -345,9 +355,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
 
             // recall campaigns
             ["GET /api/v1/dashboard/recall-campaigns"] = s => s.GetAsync("/api/v1/dashboard/recall-campaigns"),
-            ["POST /api/v1/dashboard/recall-campaigns"] = s => s.PostAsync("/api/v1/dashboard/recall-campaigns", new { name = "c", messageAr = "رسالة", messageEn = "message", channel = "WhatsApp", mode = "OneOff", monthsSinceLastVisit = 6 }),
+            ["POST /api/v1/dashboard/recall-campaigns"] = s => s.PostAsync("/api/v1/dashboard/recall-campaigns", new { name = $"c{run}", messageAr = "رسالة", messageEn = "message", channel = "WhatsApp", monthsSinceLastVisit = 6 }),
             ["GET /api/v1/dashboard/recall-campaigns/{id}"] = s => s.GetAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}"),
-            ["PUT /api/v1/dashboard/recall-campaigns/{id}"] = s => s.PutAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}", new { name = "c2", messageAr = "ر", messageEn = "m", channel = "Whatsapp", monthsSinceLastVisit = 6 }),
+            ["PUT /api/v1/dashboard/recall-campaigns/{id}"] = s => s.PutAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}", new { name = $"c{run}b", messageAr = "ر", messageEn = "m", channel = "WhatsApp", monthsSinceLastVisit = 6 }),
             ["DELETE /api/v1/dashboard/recall-campaigns/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}"),
             ["POST /api/v1/dashboard/recall-campaigns/{id}/preview"] = s => s.PostAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}/preview"),
             ["POST /api/v1/dashboard/recall-campaigns/{id}/send-now"] = s => s.PostAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}/send-now"),
@@ -378,57 +388,145 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         yield return ("patient", _patientB.User!.Id);
     }
 
+    // Every dashboard route, called with clinic B's ids by each of clinic A's three roles: reception, the clinic admin
+    // and a doctor. A clinic B id must never be reachable; an admin-only route answers 404 rather than confirming it exists.
     [Fact]
-    public async Task Clinic_A_staff_never_reaches_clinic_B_through_a_dashboard_route()
+    public async Task Clinic_A_never_reaches_clinic_B_through_a_dashboard_route()
     {
+        var before = await SnapshotAsync();
         var failures = new List<string>();
-        foreach (var (key, call) in Cases())
+        var actors = new[] { (Actor.Reception, _staffA), (Actor.ClinicAdmin, _adminA), (Actor.Doctor, _doctorA) };
+        for (var run = 0; run < actors.Length; run++)
         {
-            var response = await call(_staffA);
-            if (CollectionRoutes.Contains(key))
+            var (actor, session) = actors[run];
+            foreach (var (key, call) in Cases(run))
             {
-                if (response.StatusCode != 200)
+                var response = await call(session);
+                if (!Allowed(key, actor, response))
                 {
-                    failures.Add($"{key} -> {(int)response.StatusCode} {response.Code}");
-                    continue;
+                    failures.Add($"{actor}: {key} -> {(int)response.StatusCode} {response.Code}");
                 }
-
-                var body = response.Body.ToString();
-                foreach (var (name, id) in BIds())
-                {
-                    if (body.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase))
-                    {
-                        failures.Add($"{key} -> leaked clinic B's {name}");
-                    }
-                }
-
-                continue;
-            }
-
-            var allowed = ForbiddenRoutes.Contains(key)
-                ? response.StatusCode == 403
-                : OwnClinicRoutes.Contains(key)
-                    ? response.StatusCode is 200 or 201
-                    : response.StatusCode == 404 || (BodyMayFailFirst.Contains(key) && response.StatusCode == 400);
-            if (!allowed)
-            {
-                failures.Add($"{key} -> {(int)response.StatusCode} {response.Code}");
             }
         }
 
         Assert.True(failures.Count == 0, string.Join("\n", failures));
 
+        // The reports carry amounts without ids, so a leak would not show as an id: clinic A's figures must be zero.
+        var revenue = await _staffA.GetAsync($"/api/v1/dashboard/reports/revenue?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}");
+        Assert.Equal(200, revenue.StatusCode);
+        foreach (var field in new[] { "expectedEgp", "collectedEgp", "onlineEgp", "cashEgp", "discountsEgp", "refundsEgp" })
+        {
+            Assert.Equal(0m, revenue["totals"].GetProperty(field).GetDecimal());
+        }
+
+        var bookings = await _staffA.GetAsync($"/api/v1/dashboard/reports/bookings?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}");
+        Assert.Equal(200, bookings.StatusCode);
+        Assert.Equal(0, bookings["totals"].GetProperty("count").GetInt32());
+
         // Nothing above may have written into clinic B, and none of its rows may have moved.
-        var clinicB = await _world.WithDbAsync(d => d.Clinics.AsNoTracking().FirstAsync(c => c.Id == _clinicB.Id));
-        Assert.Equal(_clinicB.NameEn, clinicB.NameEn);
-        Assert.Equal(1, await _world.WithDbAsync(d => d.Doctors.CountAsync(x => x.ClinicId == _clinicB.Id)));
-        Assert.Equal(1, await _world.WithDbAsync(d => d.Coupons.CountAsync(x => x.ClinicId == _clinicB.Id)));
-        Assert.Equal(1, await _world.WithDbAsync(d => d.ClinicHolidays.CountAsync(x => x.ClinicId == _clinicB.Id)));
-        Assert.Equal(1, await _world.WithDbAsync(d => d.WorkingHoursTemplates.CountAsync(x => x.ClinicId == _clinicB.Id)));
-        Assert.Equal(1, await _world.WithDbAsync(d => d.PatientRecordEntries.CountAsync(x => x.ClinicId == _clinicB.Id)));
-        Assert.Equal(1, await _world.WithDbAsync(d => d.RecallCampaigns.CountAsync(x => x.ClinicId == _clinicB.Id)));
-        Assert.Equal(1, await _world.WithDbAsync(d => d.Payments.CountAsync(x => x.Id == _paymentB && x.Status == PaymentStatus.Paid)));
-        Assert.Equal(1, await _world.WithDbAsync(d => d.Appointments.CountAsync(x => x.Id == _appointmentB)));
+        Assert.Equal(before, await SnapshotAsync());
+
+        // The rows Ahmed named, spelled out so a failure says which one moved.
+        var (appointment, slot, review) = await _world.WithDbAsync(async d => (
+            await d.Appointments.AsNoTracking().FirstAsync(a => a.Id == _appointmentB),
+            await d.Slots.AsNoTracking().FirstAsync(x => x.Id == _slotB.Id),
+            await d.Reviews.AsNoTracking().FirstAsync(r => r.Id == _reviewB)));
+        Assert.Equal(AppointmentStatus.Confirmed, appointment.Status);
+        Assert.Equal(SlotStatus.Open, slot.Status);
+        Assert.Equal(ReviewStatus.Published, review.Status);
+        Assert.Null(review.Reply);
+    }
+
+    // Everything about clinic B that a leak could change, plus the clinic A rows a leak could create for patient B.
+    private Task<string> SnapshotAsync() => _world.WithDbAsync(async d =>
+    {
+        var patientB = _patientB.User!.Id;
+        var parts = new List<string>
+        {
+            (await d.Clinics.AsNoTracking().FirstAsync(c => c.Id == _clinicB.Id)).NameEn,
+            (await d.Doctors.AsNoTracking().FirstAsync(x => x.Id == _doctorB.Id)).NameEn,
+            (await d.Doctors.AsNoTracking().FirstAsync(x => x.Id == _doctorB.Id)).PhotoUrl ?? "-",
+            (await d.Services.AsNoTracking().FirstAsync(x => x.Id == _serviceB.Id)).NameEn,
+            (await d.Slots.AsNoTracking().FirstAsync(x => x.Id == _slotB.Id)).Status.ToString(),
+            (await d.Slots.AsNoTracking().FirstAsync(x => x.Id == _slotB.Id)).StartsAt.ToString("O"),
+            (await d.Appointments.AsNoTracking().FirstAsync(x => x.Id == _appointmentB)).Status.ToString(),
+            (await d.Appointments.AsNoTracking().FirstAsync(x => x.Id == _appointmentB)).PatientNote ?? "-",
+            (await d.Payments.AsNoTracking().FirstAsync(x => x.Id == _paymentB)).Status.ToString(),
+            (await d.Reviews.AsNoTracking().FirstAsync(x => x.Id == _reviewB)).Status.ToString(),
+            (await d.Reviews.AsNoTracking().FirstAsync(x => x.Id == _reviewB)).Reply ?? "-",
+            (await d.ToothEntries.AsNoTracking().FirstAsync(x => x.Id == _toothB)).Tooth.ToString(),
+            (await d.ToothEntries.AsNoTracking().FirstAsync(x => x.Id == _toothB)).Condition.ToString(),
+            (await d.WaitingListEntries.AsNoTracking().FirstAsync(x => x.Id == _waitingB)).Status.ToString(),
+            (await d.WorkingHoursTemplates.AsNoTracking().FirstAsync(x => x.Id == _templateB)).Name,
+            (await d.RecallCampaigns.AsNoTracking().FirstAsync(x => x.Id == _campaignB)).Name,
+            (await d.Coupons.AsNoTracking().FirstAsync(x => x.Id == _couponB)).Code,
+            (await d.ClinicHolidays.AsNoTracking().FirstAsync(x => x.Id == _holidayB)).NameEn,
+            (await d.Doctors.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.Slots.CountAsync(x => x.DoctorId == _doctorB.Id)).ToString(),
+            (await d.PatientRecordEntries.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.ToothEntries.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.Coupons.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.ClinicHolidays.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.WorkingHoursTemplates.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.RecallCampaigns.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.WaitingListEntries.CountAsync(x => x.DoctorId == _doctorB.Id)).ToString(),
+            // A row written into clinic A for patient B would not show in any count above.
+            (await d.PatientRecordEntries.CountAsync(x => x.PatientUserId == patientB && x.ClinicId == _clinicA.Id)).ToString(),
+            (await d.ToothEntries.CountAsync(x => x.PatientUserId == patientB && x.ClinicId == _clinicA.Id)).ToString(),
+            (await d.PatientMedicalInfos.CountAsync(x => x.PatientUserId == patientB)).ToString(),
+            (await d.Appointments.CountAsync(x => x.PatientUserId == patientB)).ToString(),
+        };
+        return string.Join("|", parts);
+    });
+
+    private bool Allowed(string key, Actor actor, Resp response)
+    {
+        if (CollectionRoutes.Contains(key))
+        {
+            if (actor == Actor.Doctor && response.StatusCode == 403)
+            {
+                return true;
+            }
+
+            return response.StatusCode == 200 && !LeaksB(response);
+        }
+
+        if (OwnClinicRoutes.Contains(key))
+        {
+            return response.StatusCode is 200 or 201 || (actor == Actor.Doctor && response.StatusCode == 403);
+        }
+
+        if (PlatformAdminOnlyRoutes.Contains(key))
+        {
+            return actor == Actor.Doctor ? response.StatusCode == 403 : response.StatusCode == 404;
+        }
+
+        if (key == AccessLogRoute)
+        {
+            return actor == Actor.ClinicAdmin ? response.StatusCode == 404 : response.StatusCode == 403;
+        }
+
+        // Every other route takes clinic B's id: it must be invisible. A doctor may be refused by role first.
+        return response.StatusCode == 404 || (actor == Actor.Doctor && response.StatusCode == 403);
+    }
+
+    private bool LeaksB(Resp response)
+    {
+        var body = response.Body.ToString();
+        return BIds().Any(x => body.Contains(x.Id.ToString(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static async Task<Resp> MultipartAsync(Session session, HttpMethod method, string url, byte[] bytes, string name, string contentType)
+    {
+        using var form = new MultipartFormDataContent();
+        var part = new ByteArrayContent(bytes);
+        part.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        form.Add(part, "file", name);
+        using var request = new HttpRequestMessage(method, url) { Content = form };
+        using var response = await session.Client.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        var json = string.IsNullOrWhiteSpace(text) ? default : JsonDocument.Parse(text).RootElement.Clone();
+        return new Resp(response.StatusCode, json);
     }
 
     [Fact]
