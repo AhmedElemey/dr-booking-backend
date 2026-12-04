@@ -29,8 +29,8 @@ public class AdminClinicFeaturesTests(PostgresFixture db) : AppointmentTestBase(
         var otherClinic = await World.NewClinicAsync("Other Clinic");
         var otherDoctor = await World.NewDoctorAsync(otherClinic, "Dr Other");
         var otherStaff = await World.LoginAsync(await World.NewStaffAsync(otherClinic));
-        await admin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}/insurance-providers", new { providerIds = new[] { provider } });
-        await admin.PutAsync($"/api/v1/dashboard/doctors/{otherDoctor.Id}/insurance-providers", new { providerIds = new[] { provider } });
+        await Staff.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}/insurance-providers", new { providerIds = new[] { provider } });
+        await otherStaff.PutAsync($"/api/v1/dashboard/doctors/{otherDoctor.Id}/insurance-providers", new { providerIds = new[] { provider } });
 
         // the switch is turned off for the other clinic only
         var off = await admin.PutAsync($"/api/v1/admin/clinics/{otherClinic.Id}/features", new
