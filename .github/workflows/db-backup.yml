@@ -147,7 +147,7 @@ jobs:
           S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
           AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
+          AWS_DEFAULT_REGION: eu-central-003  # the B2 region; "auto" is R2-only
           DUMP_FILE: ${{ env.DUMP_FILE }}
           DUMP_NAME: ${{ env.DUMP_NAME }}
         run: |
