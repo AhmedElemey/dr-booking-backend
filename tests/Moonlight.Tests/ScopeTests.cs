@@ -213,6 +213,15 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
         Assert.EndsWith(".png", url);
         Assert.Equal(200, (int)(await _doctorA1Session.Client.GetAsync(new Uri(url).AbsolutePath)).StatusCode);
 
+        // A replaced photo is deleted, so the URL the doctor no longer shows stops resolving.
+        using var second = new MultipartFormDataContent { { new ByteArrayContent(png), "file", "me2.png" } };
+        var replaced = await _doctorA1Session.Client.PutAsync(path, second);
+        Assert.Equal(200, (int)replaced.StatusCode);
+        var newUrl = System.Text.Json.JsonDocument.Parse(await replaced.Content.ReadAsStringAsync()).RootElement.GetProperty("photoUrl").GetString()!;
+        Assert.NotEqual(url, newUrl);
+        Assert.Equal(404, (int)(await _doctorA1Session.Client.GetAsync(new Uri(url).AbsolutePath)).StatusCode);
+        Assert.Equal(200, (int)(await _doctorA1Session.Client.GetAsync(new Uri(newUrl).AbsolutePath)).StatusCode);
+
         using var bad = new MultipartFormDataContent { { new ByteArrayContent("not an image"u8.ToArray()), "file", "me.png" } };
         Assert.Equal(400, (int)(await _doctorA1Session.Client.PutAsync(path, bad)).StatusCode);
     }

@@ -30,6 +30,34 @@ public sealed class PhotoStorageTests
         Assert.Equal(name, resolved);
     }
 
+    [Theory]
+    [InlineData("/uploads", "https://api.example.test/uploads/doctors/abc.jpg", true, "abc.jpg")]
+    [InlineData("/uploads", "/uploads/doctors/abc.jpg", true, "abc.jpg")]
+    // Only this API's doctors folder holds a photo of ours; every other value is left alone in storage.
+    [InlineData("/uploads", "/uploads/private-records/abc.pdf", false, "")]
+    [InlineData("/uploads", "/uploads/doctors/../appsettings.json", false, "")]
+    [InlineData("/uploads", "/uploads/doctors/sub/abc.jpg", false, "")]
+    [InlineData("/uploads", "/uploads/doctors/", false, "")]
+    [InlineData("/uploads", "/other/uploads/doctors/abc.jpg", false, "")]
+    [InlineData("/uploads", "", false, "")]
+    public void Only_a_photo_in_this_api_s_doctors_folder_resolves(string requestPath, string publicPath, bool resolved, string name)
+    {
+        Assert.Equal(resolved, PhotoRequest.TryResolvePublicPath(requestPath, publicPath, out var fileName));
+        Assert.Equal(name, fileName);
+    }
+
+    [Fact]
+    public async Task Deleting_a_photo_sends_a_delete_for_its_key_only()
+    {
+        using var bucket = new RecordingS3();
+        var storage = new S3PhotoStorage(Client(bucket.Endpoint), "drbooking-doctor-photos", "/uploads");
+
+        await storage.DeleteAsync("https://api.example.test/uploads/doctors/old.jpg", CancellationToken.None);
+        await storage.DeleteAsync("https://api.example.test/uploads/private-records/patient.pdf", CancellationToken.None);
+
+        Assert.Equal(["DELETE /drbooking-doctor-photos/doctors/old.jpg"], bucket.Requests);
+    }
+
     [Fact]
     public void Empty_photo_settings_mean_local_disk()
     {
@@ -88,6 +116,74 @@ public sealed class PhotoStorageTests
                 RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED,
                 ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED,
             });
+
+    // Answers every request with 204 and remembers the method and path, so a delete can be asserted by its key.
+    private sealed class RecordingS3 : IDisposable
+    {
+        private readonly HttpListener listener = new();
+        private readonly List<string> requests = [];
+
+        public RecordingS3()
+        {
+            var port = new Random().Next(40000, 60000);
+            while (true)
+            {
+                try
+                {
+                    listener.Prefixes.Clear();
+                    listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+                    listener.Start();
+                    break;
+                }
+                catch (HttpListenerException)
+                {
+                    port++;
+                }
+            }
+
+            Endpoint = $"http://127.0.0.1:{port}";
+            _ = Task.Run(Loop);
+        }
+
+        public string Endpoint { get; }
+
+        public IReadOnlyList<string> Requests
+        {
+            get
+            {
+                lock (requests)
+                {
+                    return requests.ToArray();
+                }
+            }
+        }
+
+        public void Dispose() => listener.Close();
+
+        private async Task Loop()
+        {
+            while (listener.IsListening)
+            {
+                HttpListenerContext ctx;
+                try
+                {
+                    ctx = await listener.GetContextAsync();
+                }
+                catch
+                {
+                    return;
+                }
+
+                lock (requests)
+                {
+                    requests.Add($"{ctx.Request.HttpMethod} {ctx.Request.Url!.AbsolutePath}");
+                }
+
+                ctx.Response.StatusCode = 204;
+                ctx.Response.Close();
+            }
+        }
+    }
 
     // Answers 404 to every GET with the body S3 sends for a key that was never written.
     private sealed class MissingObjectS3 : IDisposable

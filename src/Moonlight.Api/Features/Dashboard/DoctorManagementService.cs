@@ -8,7 +8,7 @@ using Moonlight.Api.Infrastructure.Storage;
 
 namespace Moonlight.Api.Features.Dashboard;
 
-public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScope scope, IPhotoStorage storage, InsuranceService insurance)
+public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScope scope, IPhotoStorage storage, InsuranceService insurance, ILogger<DoctorManagementService> logger)
 {
     public const int MaxPhotoBytes = 2 * 1024 * 1024;
 
@@ -76,9 +76,25 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
             ?? throw ApiException.Validation("file", "Only jpeg, png and webp images are accepted.");
         stream.Position = 0;
 
+        var previousUrl = doctor.PhotoUrl;
         var path = await storage.SaveAsync($"{doctor.Id:N}-{Guid.NewGuid():N}.{extension}", stream, ct);
         doctor.PhotoUrl = baseUrl.TrimEnd('/') + path;
         await db.SaveChangesAsync(ct);
+
+        // The row points at the new file now, so the one it replaced is dead weight in the bucket: delete it after the save
+        // so a failed delete can never cost the doctor the photo that is showing.
+        if (!string.IsNullOrWhiteSpace(previousUrl) && !string.Equals(previousUrl, doctor.PhotoUrl, StringComparison.Ordinal))
+        {
+            try
+            {
+                await storage.DeleteAsync(previousUrl, ct);
+            }
+            catch (Exception e)
+            {
+                logger.LogWarning(e, "The replaced photo {PreviousPhotoUrl} of doctor {DoctorId} was left in storage.", previousUrl, doctor.Id);
+            }
+        }
+
         return doctor.PhotoUrl;
     }
 
