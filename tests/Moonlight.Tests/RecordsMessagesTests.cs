@@ -93,6 +93,24 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task The_file_lists_only_the_family_members_this_clinic_has_seen()
+    {
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.FamilyAccounts);
+        var (patient, userId) = await PatientWithVisitAsync();
+        var neverBooked = await NewMemberAsync(patient, "Nour");
+
+        var detail = await Staff.GetAsync($"/api/v1/dashboard/patients/{userId}");
+        Assert.Empty(detail["familyMembers"].EnumerateArray());
+
+        // once the member has a visit here, the clinic sees them
+        var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(3))).Id, serviceId = Service.Id, familyMemberId = neverBooked.Id });
+        Assert.Equal(201, booked.StatusCode);
+
+        detail = await Staff.GetAsync($"/api/v1/dashboard/patients/{userId}");
+        Assert.Equal(neverBooked.Id, Assert.Single(detail["familyMembers"].EnumerateArray()).GetProperty("id").GetGuid());
+    }
+
+    [Fact]
     public async Task Attachment_upload_accepts_pdf_and_rejects_other_types()
     {
         Enable(FeatureKeys.PatientRecords);
