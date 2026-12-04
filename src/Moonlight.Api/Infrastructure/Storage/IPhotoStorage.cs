@@ -60,6 +60,13 @@ public sealed class S3PhotoStorage(IAmazonS3 client, string bucket, string reque
                 "Storage:PhotosBucket, PhotosEndpoint, PhotosAccessKeyId and PhotosSecretAccessKey must all be set to use S3 storage for doctor photos, or all left empty to use local disk.");
         }
 
+        // The same endpoint rule as the patient-file bucket: a corrupted value must stop the host, not the first photo request.
+        if (!S3Endpoint.IsUsable(options.PhotosEndpoint!, out var endpointProblem))
+        {
+            throw new InvalidOperationException(
+                "Storage:PhotosEndpoint must be a single absolute https URL such as https://s3.eu-central-003.backblazeb2.com. " + endpointProblem);
+        }
+
         var config = new AmazonS3Config
         {
             ServiceURL = options.PhotosEndpoint,
