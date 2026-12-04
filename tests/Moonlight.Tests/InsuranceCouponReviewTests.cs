@@ -261,8 +261,11 @@ public class CouponTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(201, second.StatusCode);
 
         // each clinic's own coupon wins, so the same code means a different discount in each clinic
-        var atFirst = await World.Anonymous().PostAsync("/api/v1/coupons/validate", new { code = "SHARED", doctorId = Doctor.Id, serviceId = Service.Id });
-        var atOther = await World.Anonymous().PostAsync("/api/v1/coupons/validate", new { code = "SHARED", doctorId = otherDoctor.Id, serviceId = otherService.Id });
+        var patient = await World.NewPatientAsync();
+        var atFirst = await patient.PostAsync("/api/v1/coupons/validate", new { code = "SHARED", doctorId = Doctor.Id, serviceId = Service.Id });
+        var atOther = await patient.PostAsync("/api/v1/coupons/validate", new { code = "SHARED", doctorId = otherDoctor.Id, serviceId = otherService.Id });
+        Assert.Equal(200, atFirst.StatusCode);
+        Assert.Equal(200, atOther.StatusCode);
         Assert.True(atFirst["valid"].GetBoolean());
         Assert.True(atOther["valid"].GetBoolean());
         Assert.Equal(10m, atFirst["discountEgp"].GetDecimal());
