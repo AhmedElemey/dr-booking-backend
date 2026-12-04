@@ -80,6 +80,10 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         var (patient, userId) = await PatientWithVisitAsync();
         var omar = await NewMemberAsync(patient);
 
+        // The clinic has seen Omar (a booking here), so his file and medical info are its business.
+        var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(3))).Id, serviceId = Service.Id, familyMemberId = omar.Id });
+        Assert.Equal(201, booked.StatusCode);
+
         await Staff.PutAsync($"/api/v1/dashboard/patients/{userId}/medical-info", new { familyMemberId = omar.Id, bloodType = "A-" });
         await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { familyMemberId = omar.Id, kind = "Note", title = "Omar note", visibleToPatient = true });
         await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Note", title = "Own note", visibleToPatient = true });
@@ -190,6 +194,9 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         var child = await NewMemberAsync(patient, "Salma");
         var adult = await patient.PostAsync("/api/v1/me/family", new { fullName = "Mona", relation = "Spouse" });
         Assert.Equal(201, adult.StatusCode);
+        // Both have a booking here, so the clinic may write their records.
+        Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(3))).Id, serviceId = Service.Id, familyMemberId = child.Id })).StatusCode);
+        Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(4))).Id, serviceId = Service.Id, familyMemberId = adult.Id })).StatusCode);
 
         var forChild = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Consent", title = "Consent", familyMemberId = child.Id });
         Assert.True(forChild["signedByGuardian"].GetBoolean());
