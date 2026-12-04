@@ -129,6 +129,12 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         var payment = await PaymentAsync(paymentId);
         Assert.Equal(PaymentStatus.Refunded, payment.Status);
         Assert.NotNull(payment.RefundedAt);
+
+        // the automatic refund is in the money log too: who cancelled, and why
+        var audit = Assert.Single(await RefundsAsync(paymentId));
+        Assert.Equal(patient.User!.Id, audit.RefundedByUserId);
+        Assert.Equal(PaymentMethod.Online, audit.Method);
+        Assert.Equal("إلغاء الحجز", audit.Reason);
     }
 
     private Task<List<PaymentRefund>> RefundsAsync(Guid paymentId) =>

@@ -437,7 +437,16 @@ public sealed class PaymentService(
 
             foreach (var id in toRefund)
             {
-                if (await ClaimRefundAsync(id, ct) && !await FinishRefundAsync(id))
+                if (!await ClaimRefundAsync(id, ct))
+                {
+                    continue;
+                }
+
+                if (await FinishRefundAsync(id))
+                {
+                    await RecordAutomaticRefundAsync(id, ct);
+                }
+                else
                 {
                     logger.LogWarning("Refund of payment {PaymentId} was not accepted; it stays Paid for a manual refund.", id);
                 }
@@ -446,6 +455,29 @@ public sealed class PaymentService(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(ex, "Automatic refund for appointment {AppointmentId} failed; refund it from the dashboard.", appointmentId);
+        }
+    }
+
+    // A refund the system makes on its own still belongs in the money log: who cancelled the booking, and why.
+    private async Task RecordAutomaticRefundAsync(Guid paymentId, CancellationToken ct)
+    {
+        try
+        {
+            var payment = await db.Payments.AsNoTracking().FirstAsync(p => p.Id == paymentId, ct);
+            db.PaymentRefunds.Add(new PaymentRefund
+            {
+                PaymentId = payment.Id,
+                RefundedByUserId = current.Id,
+                Method = payment.Method,
+                AmountEgp = payment.AmountEgp,
+                Reason = "إلغاء الحجز",
+                CreatedAt = Now,
+            });
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Recording the automatic refund of payment {PaymentId} failed.", paymentId);
         }
     }
 
