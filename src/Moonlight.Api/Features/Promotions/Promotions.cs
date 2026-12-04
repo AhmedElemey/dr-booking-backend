@@ -109,7 +109,11 @@ public sealed partial class CouponService(
     public async Task<List<PromotionDto>> PublicOffersAsync(CancellationToken ct)
     {
         var today = ClinicTime.LocalDate(Now, ClinicTime.FindZone(Clinic.DefaultTimezone));
+        // The switch is per clinic, so only the offers of clinics that have promotions on are listed.
+        var clinicIds = await db.Clinics.AsNoTracking().Select(c => c.Id).ToListAsync(ct);
+        var enabled = clinicIds.Where(id => features.IsEnabled(FeatureKeys.Promotions, id)).ToList();
         var rows = await db.Coupons.AsNoTracking()
+            .Where(c => c.ClinicId != null && enabled.Contains(c.ClinicId!.Value))
             .Where(c => c.IsPublic && c.IsActive && c.ValidFrom <= today && c.ValidTo >= today && (c.MaxRedemptions == null || c.RedemptionsCount < c.MaxRedemptions))
             .OrderBy(c => c.ValidTo).ThenBy(c => c.Code).ToListAsync(ct);
         return rows.Select(c => new PromotionDto(
@@ -131,6 +135,7 @@ public sealed partial class CouponService(
             .ThrowIfAny();
 
         var doctor = await db.Doctors.AsNoTracking().Include(d => d.Clinic).FirstOrDefaultAsync(d => d.Id == request.DoctorId, ct) ?? throw ApiException.NotFound();
+        features.Require(FeatureKeys.Promotions, doctor.ClinicId);
         var service = request.ServiceId is { } serviceId
             ? await db.Services.AsNoTracking().FirstOrDefaultAsync(s => s.Id == serviceId && s.DoctorId == doctor.Id && s.IsActive, ct)
               ?? throw ApiException.Validation("serviceId", "The service does not exist for this doctor.")
@@ -404,7 +409,6 @@ public sealed partial class CouponService(
 
 [ApiController]
 [Authorize]
-[RequireFeature(FeatureKeys.Promotions)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]

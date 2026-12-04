@@ -208,6 +208,7 @@ public sealed class AppointmentService(
         ValidateNote(request.PatientNote);
 
         var slot = await FindBookableSlotAsync(slotId, patient: false, ct);
+        using var clinicScope = features.UseClinic(slot.ClinicId);
         await EnsureClinicOpenAsync(slot, ct);
         var service = await ValidateServiceAsync(request.ServiceId, slot.DoctorId, ct);
         var patient = await FindOrCreatePatientAsync(phone, request.PatientName!.Trim(), ct);

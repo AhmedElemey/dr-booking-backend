@@ -22,11 +22,6 @@ public sealed class ReviewPromptProcessor(
 {
     public async Task<int> RunOnceAsync(CancellationToken ct)
     {
-        if (!features.IsEnabled(FeatureKeys.Reviews))
-        {
-            return 0;
-        }
-
         var now = clock.GetUtcNow().UtcDateTime;
         var dueBefore = now.AddMinutes(-jobs.Value.ReviewPromptDelayMinutes);
         // The switch is per clinic, so the job asks for the clinics that still have it on.
