@@ -108,6 +108,79 @@ public sealed class ClinicFeatureOverridesTests(PostgresFixture db) : IClassFixt
         Assert.True(overrides.Get(clinicId, FeatureKeys.LiveQueue));
     }
 
+    // Fails every scope request while Broken is set, like a database that went away.
+    private sealed class FlakyScopeFactory(IServiceScopeFactory inner) : IServiceScopeFactory
+    {
+        public bool Broken;
+        public int Failures;
+        public int Calls;
+
+        // Fails the next Failures calls (a database that is still waking up), or every call while Broken is set.
+        public IServiceScope CreateScope()
+        {
+            Calls++;
+            if (Broken || Failures-- > 0)
+            {
+                throw new InvalidOperationException("database unreachable");
+            }
+
+            return inner.CreateScope();
+        }
+    }
+
+    private static ClinicFeatureOverridesRefresher Refresher(ClinicFeatureOverrides overrides) =>
+        new(overrides, Microsoft.Extensions.Logging.Abstractions.NullLogger<ClinicFeatureOverridesRefresher>.Instance, TimeSpan.FromMilliseconds(1));
+
+    [Fact]
+    public async Task The_host_does_not_start_when_all_five_first_loads_fail()
+    {
+        await using var provider = Provider();
+        var scopes = new FlakyScopeFactory(provider.GetRequiredService<IServiceScopeFactory>()) { Broken = true };
+        var refresher = Refresher(new ClinicFeatureOverrides(scopes));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => refresher.StartAsync(CancellationToken.None));
+        Assert.Equal(5, scopes.Calls);
+    }
+
+    [Fact]
+    public async Task A_database_that_wakes_up_within_the_five_attempts_is_not_a_failure()
+    {
+        await using var provider = Provider();
+        var scopes = new FlakyScopeFactory(provider.GetRequiredService<IServiceScopeFactory>()) { Failures = 4 };
+        var overrides = new ClinicFeatureOverrides(scopes);
+        var refresher = Refresher(overrides);
+
+        await refresher.StartAsync(CancellationToken.None);
+
+        Assert.True(overrides.IsLoaded);
+        Assert.Equal(5, scopes.Calls);
+        await refresher.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task A_failed_refresh_after_a_good_load_keeps_the_last_good_values()
+    {
+        await using var provider = Provider();
+        Guid clinicId;
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            clinicId = await NewClinicWithOverrideAsync(scope.ServiceProvider.GetRequiredService<MoonlightDbContext>(), FeatureKeys.Reports, true);
+        }
+
+        var scopes = new FlakyScopeFactory(provider.GetRequiredService<IServiceScopeFactory>());
+        var overrides = new ClinicFeatureOverrides(scopes);
+        var refresher = Refresher(overrides);
+        await refresher.StartAsync(CancellationToken.None);
+        Assert.True(overrides.Get(clinicId, FeatureKeys.Reports));
+
+        scopes.Broken = true;
+        await refresher.RefreshQuietlyAsync(CancellationToken.None);
+
+        Assert.True(overrides.IsLoaded);
+        Assert.True(overrides.Get(clinicId, FeatureKeys.Reports));
+        await refresher.StopAsync(CancellationToken.None);
+    }
+
     [Fact]
     public async Task The_host_loads_the_overrides_before_the_first_request_and_runs_the_refresher()
     {
