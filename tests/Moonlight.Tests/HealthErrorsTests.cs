@@ -86,7 +86,8 @@ public class HealthErrorsTests(PostgresFixture db) : IClassFixture<PostgresFixtu
     public async Task A_failed_request_is_counted()
     {
         await using var factory = new MoonlightApiFactory(
-            "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2");
+            "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2",
+            configureServices: HealthTests.WithoutFeatureRefresher);
         var client = factory.CreateClient();
 
         // The database is unreachable, so /health answers 503 - a 5xx the middleware counts. The count is written after
