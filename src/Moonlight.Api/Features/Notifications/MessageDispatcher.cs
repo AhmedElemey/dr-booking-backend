@@ -57,7 +57,10 @@ public sealed class MessageDispatcher(
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
-    /// <summary>Standard appointment delivery: push to every device, SMS when there is none and SMS is on, plus WhatsApp when enabled.</summary>
+    /// <summary>
+    /// Standard appointment delivery: push to every device. WhatsApp goes first when it is allowed; SMS (when it is on and
+    /// the patient has no device) is the fallback and is sent only if WhatsApp failed or is not allowed, so nobody gets the same text twice.
+    /// </summary>
     public async Task SendAsync(User patient, Guid? clinicId, OutboundContent content, bool pushEnabled, CancellationToken ct)
     {
         var tokens = pushEnabled
@@ -68,24 +71,34 @@ public sealed class MessageDispatcher(
         {
             await PushAsync(patient, clinicId, tokens, content, ct);
         }
-        else if (smsOptions.Value.NotificationsEnabled || features.IsEnabled(FeatureKeys.SmsNotifications))
+
+        var whatsApp = WhatsAppAllowed(patient)
+            ? await WhatsAppAsync(patient, clinicId, content, ct)
+            : DeliveryOutcome.Skipped;
+
+        if (tokens.Count == 0
+            && whatsApp != DeliveryOutcome.Sent
+            && (smsOptions.Value.NotificationsEnabled || features.IsEnabled(FeatureKeys.SmsNotifications)))
         {
             await SmsAsync(patient, clinicId, content, ct);
-        }
-
-        if (WhatsAppAllowed(patient))
-        {
-            await WhatsAppAsync(patient, clinicId, content, ct);
         }
     }
 
     /// <summary>Recall delivery honouring the campaign's channel. Skipped when the patient cannot be reached that way.</summary>
     public async Task<RecallDelivery> SendRecallAsync(User patient, Guid clinicId, OutboundContent content, RecallChannel channel, CancellationToken ct)
     {
-        var whatsAppOk = WhatsAppAllowed(patient);
-        if (channel is RecallChannel.WhatsApp or RecallChannel.Auto && whatsAppOk)
+        var whatsAppFailed = false;
+        if (channel is RecallChannel.WhatsApp or RecallChannel.Auto && WhatsAppAllowed(patient))
         {
-            return new RecallDelivery(await WhatsAppAsync(patient, clinicId, content, ct), RecallChannel.WhatsApp);
+            var outcome = await WhatsAppAsync(patient, clinicId, content, ct);
+
+            // An explicit WhatsApp campaign stays WhatsApp only; Auto carries on with push and SMS when WhatsApp failed.
+            if (outcome == DeliveryOutcome.Sent || channel == RecallChannel.WhatsApp)
+            {
+                return new RecallDelivery(outcome, RecallChannel.WhatsApp);
+            }
+
+            whatsAppFailed = true;
         }
 
         if (channel == RecallChannel.WhatsApp)
@@ -104,8 +117,14 @@ public sealed class MessageDispatcher(
 
         var smsAllowed = channel == RecallChannel.Sms
             || (channel == RecallChannel.Auto && (smsOptions.Value.NotificationsEnabled || features.IsEnabled(FeatureKeys.SmsNotifications)));
-        return smsAllowed
-            ? new RecallDelivery(await SmsAsync(patient, clinicId, content, ct), RecallChannel.Sms)
+        if (smsAllowed)
+        {
+            return new RecallDelivery(await SmsAsync(patient, clinicId, content, ct), RecallChannel.Sms);
+        }
+
+        // Nothing else could carry it: a failed WhatsApp attempt is a failure, not a skip.
+        return whatsAppFailed
+            ? new RecallDelivery(DeliveryOutcome.Failed, RecallChannel.WhatsApp)
             : new RecallDelivery(DeliveryOutcome.Skipped, channel);
     }
 
