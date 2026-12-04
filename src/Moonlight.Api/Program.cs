@@ -102,6 +102,27 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapHealthEndpoint();
+app.MapGet($"{storage.RequestPath.TrimEnd('/')}/{{folder}}/{{file}}", async (string folder, string file, IPhotoStorage photos, CancellationToken ct) =>
+{
+    if (!string.Equals(folder, "doctors", StringComparison.Ordinal))
+    {
+        return Results.NotFound();
+    }
+
+    var stream = await photos.OpenAsync(folder, file, ct);
+    if (stream is null)
+    {
+        return Results.NotFound();
+    }
+
+    var contentType = Path.GetExtension(file).ToLowerInvariant() switch
+    {
+        ".png" => "image/png",
+        ".webp" => "image/webp",
+        _ => "image/jpeg",
+    };
+    return Results.File(stream, contentType);
+}).AllowAnonymous();
 app.MapControllers();
 
 app.Run();
