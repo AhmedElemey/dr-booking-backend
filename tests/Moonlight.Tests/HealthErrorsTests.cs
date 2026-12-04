@@ -73,13 +73,14 @@ public class HealthErrorsTests(PostgresFixture db) : IClassFixture<PostgresFixtu
             "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2");
         var client = factory.CreateClient();
 
-        // The database is unreachable, so /health answers 503 - a 5xx the middleware counts. The body is read from that
-        // same response: GetFromJsonAsync throws on a non-success status before the body is ever deserialized.
-        var response = await client.GetAsync("/health");
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        var body = await response.Content.ReadFromJsonAsync<Body>();
+        // The database is unreachable, so /health answers 503 - a 5xx the middleware counts. The count is written after
+        // the handler returns, so the first response still reports zeros in its own body; the second one reports it.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health")).StatusCode);
+
+        var second = await client.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, second.StatusCode);
+        var body = await second.Content.ReadFromJsonAsync<Body>();
         Assert.NotNull(body);
-        // The response that carried this body is itself counted before or after the body was written.
         Assert.True(body!.Errors.SinceStart >= 1);
         Assert.True(body.Errors.LastHour >= 1);
     }
