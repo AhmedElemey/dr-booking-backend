@@ -27,7 +27,7 @@ public sealed record DoctorInsuranceInputDto(List<Guid>? ProviderIds);
 
 public sealed record InsuranceDecisionDto(InsuranceStatus? Status, string? Note);
 
-public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope, AppointmentMapper mapper, Language lang)
+public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope, AppointmentMapper mapper, Language lang, CurrentUser current)
 {
     public async Task<List<InsuranceProviderRefDto>> PublicListAsync(CancellationToken ct)
     {
@@ -40,6 +40,7 @@ public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope
 
     public async Task<InsuranceProviderDto> CreateAsync(InsuranceProviderInputDto request, CancellationToken ct)
     {
+        EnsureMayWriteProviders();
         Validate(request);
         var provider = new InsuranceProvider { NameAr = request.NameAr!.Trim(), NameEn = request.NameEn!.Trim(), IsActive = request.IsActive ?? true };
         db.InsuranceProviders.Add(provider);
@@ -49,6 +50,7 @@ public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope
 
     public async Task<InsuranceProviderDto> UpdateAsync(Guid id, InsuranceProviderInputDto request, CancellationToken ct)
     {
+        EnsureMayWriteProviders();
         Validate(request);
         var provider = await db.InsuranceProviders.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw ApiException.NotFound();
         provider.NameAr = request.NameAr!.Trim();
@@ -61,6 +63,7 @@ public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope
     // Appointments may reference a provider, so it is deactivated rather than deleted once used.
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
+        EnsureMayWriteProviders();
         var provider = await db.InsuranceProviders.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw ApiException.NotFound();
         if (await db.Appointments.AnyAsync(a => a.InsuranceProviderId == id, ct))
         {
@@ -71,6 +74,15 @@ public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope
 
         db.InsuranceProviders.Remove(provider);
         await db.SaveChangesAsync(ct);
+    }
+
+    // Providers are one list shared by every clinic of the deployment: a clinic may use them, not rename or remove them.
+    private void EnsureMayWriteProviders()
+    {
+        if (current.Role != UserRole.PlatformAdmin)
+        {
+            throw new ApiException(ErrorCodes.Forbidden, "Only the platform admin can add, rename or remove an insurance provider.");
+        }
     }
 
     public async Task<List<InsuranceProviderRefDto>> SetDoctorProvidersAsync(Guid doctorId, DoctorInsuranceInputDto request, CancellationToken ct)

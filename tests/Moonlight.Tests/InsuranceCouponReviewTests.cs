@@ -9,9 +9,15 @@ namespace Moonlight.Tests;
 
 public class InsuranceTests(PostgresFixture db) : Phase2TestBase(db)
 {
+    // Providers are platform-wide rows, so only the platform admin may add or change them.
+    private Session? _platformAdmin;
+
+    private async Task<Session> PlatformAdminAsync() =>
+        _platformAdmin ??= await World.LoginAsync(await World.NewAdminAsync());
+
     private async Task<Guid> NewProviderAsync(string name = "Misr Insurance")
     {
-        var response = await Staff.PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = name + " ar", nameEn = name, isActive = true });
+        var response = await (await PlatformAdminAsync()).PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = name + " ar", nameEn = name, isActive = true });
         Assert.Equal(201, response.StatusCode);
         return response.Id;
     }
@@ -21,7 +27,7 @@ public class InsuranceTests(PostgresFixture db) : Phase2TestBase(db)
     {
         Enable(FeatureKeys.Insurance);
         var provider = await NewProviderAsync();
-        var inactive = (await Staff.PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = "x", nameEn = "Hidden", isActive = false })).Id;
+        var inactive = (await (await PlatformAdminAsync()).PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = "x", nameEn = "Hidden", isActive = false })).Id;
 
         var publicList = await World.Anonymous().GetAsync("/api/v1/insurance-providers", "en");
         var names = publicList.Body.EnumerateArray().Select(p => p.GetProperty("name").GetString()).ToList();
@@ -38,9 +44,16 @@ public class InsuranceTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Empty((await World.Anonymous().GetAsync($"/api/v1/doctors?insuranceProviderId={inactive}"))["items"].EnumerateArray());
         _ = otherDoctor;
 
-        var renamed = await Staff.PutAsync($"/api/v1/dashboard/insurance-providers/{provider}", new { nameAr = "a", nameEn = "Renamed", isActive = true });
+        var admin = await PlatformAdminAsync();
+        var renamed = await admin.PutAsync($"/api/v1/dashboard/insurance-providers/{provider}", new { nameAr = "a", nameEn = "Renamed", isActive = true });
         Assert.Equal("Renamed", renamed["nameEn"].GetString());
-        Assert.Equal(204, (await Staff.DeleteAsync($"/api/v1/dashboard/insurance-providers/{inactive}")).StatusCode);
+        Assert.Equal(204, (await admin.DeleteAsync($"/api/v1/dashboard/insurance-providers/{inactive}")).StatusCode);
+
+        // a clinic uses the shared list but never rewrites it
+        Assert.Equal(403, (await Staff.PostAsync("/api/v1/dashboard/insurance-providers", new { nameAr = "x", nameEn = "Staff Made", isActive = true })).StatusCode);
+        Assert.Equal(403, (await Staff.PutAsync($"/api/v1/dashboard/insurance-providers/{provider}", new { nameAr = "x", nameEn = "Staff Renamed", isActive = true })).StatusCode);
+        Assert.Equal(403, (await Staff.DeleteAsync($"/api/v1/dashboard/insurance-providers/{provider}")).StatusCode);
+        Assert.Equal("Renamed", (await Staff.GetAsync($"/api/v1/dashboard/insurance-providers")).Body.EnumerateArray().First(p => p.GetProperty("id").GetGuid() == provider).GetProperty("nameEn").GetString());
     }
 
     [Fact]
