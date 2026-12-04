@@ -1,8 +1,11 @@
+using System.Net;
+
 namespace Moonlight.Api.Infrastructure.Storage;
 
-// One rule for every S3 endpoint the app accepts: a single absolute https URL with a host and no path, query, fragment or
-// credentials. A corrupted value (another host glued in front of it, a stray space, a path) still parses as a URL and then
-// fails at the first request, far from the deploy that caused it, so it is refused at startup instead.
+// One rule for every S3 endpoint the app accepts: a single absolute URL with a host and no path, query, fragment or
+// credentials, over https except for a loopback host. A corrupted value (another host glued in front of it, a stray
+// space, a path) still parses as a URL and then fails at the first request, far from the deploy that caused it, so it is
+// refused at startup instead.
 public static class S3Endpoint
 {
     public static bool IsUsable(string value, out string problem)
@@ -20,9 +23,9 @@ public static class S3Endpoint
             return false;
         }
 
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || !IsSecureOrLoopback(uri))
         {
-            problem = "The configured value is not an absolute https URL.";
+            problem = "The configured value is not an absolute https URL. Plain http is accepted only for a loopback host, such as a local MinIO at http://127.0.0.1:9000.";
             return false;
         }
 
@@ -39,5 +42,25 @@ public static class S3Endpoint
         }
 
         return true;
+    }
+
+    // https everywhere; plain http only when the host is this machine, which is how a local MinIO or the storage test's
+    // in-process S3 look-alike is reached. A public host over http is still refused, because that is the TLS failure the
+    // endpoint rule exists to prevent.
+    private static bool IsSecureOrLoopback(Uri uri)
+    {
+        if (uri.Scheme == Uri.UriSchemeHttps)
+        {
+            return true;
+        }
+
+        if (uri.Scheme != Uri.UriSchemeHttp)
+        {
+            return false;
+        }
+
+        var host = uri.Host.Trim('[', ']');
+        return host is "localhost"
+            || (IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address));
     }
 }
