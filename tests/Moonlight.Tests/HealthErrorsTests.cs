@@ -1,0 +1,88 @@
+using System.Net;
+using System.Net.Http.Json;
+
+using Moonlight.Api.Common;
+
+namespace Moonlight.Tests;
+
+// The 5xx counter behind /health: the total since start, a rolling last hour built from one-minute slots, and the
+// numbers the hourly monitor reads off the endpoint.
+public class HealthErrorsTests(PostgresFixture db) : IClassFixture<PostgresFixture>
+{
+    private static readonly DateTime Start = new(2026, 12, 4, 10, 0, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void Errors_in_the_same_minute_are_added_up()
+    {
+        var errors = new RequestErrors();
+        errors.Record(Start);
+        errors.Record(Start.AddSeconds(30));
+
+        var snapshot = errors.Snapshot(Start.AddSeconds(45));
+
+        Assert.Equal(2L, snapshot.SinceStart);
+        Assert.Equal(2L, snapshot.LastHour);
+    }
+
+    [Fact]
+    public void A_slot_that_comes_round_again_starts_from_zero()
+    {
+        var errors = new RequestErrors();
+        errors.Record(Start);
+        errors.Record(Start);
+
+        // One window later the same slot is reused, so the two errors from the first minute must be gone.
+        var later = Start.AddMinutes(60);
+        errors.Record(later);
+
+        var snapshot = errors.Snapshot(later);
+        Assert.Equal(3L, snapshot.SinceStart);
+        Assert.Equal(1L, snapshot.LastHour);
+    }
+
+    [Fact]
+    public void An_error_older_than_an_hour_is_not_counted()
+    {
+        var errors = new RequestErrors();
+        errors.Record(Start);
+
+        Assert.Equal(1L, errors.Snapshot(Start.AddMinutes(59)).LastHour);
+        Assert.Equal(0L, errors.Snapshot(Start.AddMinutes(60)).LastHour);
+        Assert.Equal(1L, errors.Snapshot(Start.AddMinutes(60)).SinceStart);
+    }
+
+    [Fact]
+    public async Task Health_reports_the_counters()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var client = factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+
+        var body = await client.GetFromJsonAsync<Body>("/health");
+        Assert.NotNull(body);
+        Assert.NotNull(body!.Errors);
+        Assert.True(body.Errors.SinceStart >= 0);
+        Assert.True(body.Errors.LastHour >= 0);
+    }
+
+    [Fact]
+    public async Task A_failed_request_is_counted()
+    {
+        await using var factory = new MoonlightApiFactory(
+            "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2");
+        var client = factory.CreateClient();
+
+        // The database is unreachable, so /health answers 503 - a 5xx the middleware counts.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health")).StatusCode);
+
+        var body = await client.GetFromJsonAsync<Body>("/health");
+        Assert.NotNull(body);
+        Assert.Equal(1L, body!.Errors.SinceStart);
+        Assert.Equal(1L, body.Errors.LastHour);
+    }
+
+    private sealed record Body(string Status, Dictionary<string, string> Checks, Counters Errors);
+
+    private sealed record Counters(long SinceStart, long LastHour);
+}
