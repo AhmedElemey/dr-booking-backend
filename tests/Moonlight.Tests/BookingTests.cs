@@ -187,7 +187,7 @@ public class BookingTests(PostgresFixture db) : AppointmentTestBase(db)
     [Fact]
     public async Task Booking_limits_are_configurable()
     {
-        await using var factory = new MoonlightApiFactory(ConnectionString, settings: new() { ["Booking:MaxUpcomingPerPatient"] = "1" });
+        await using var factory = new MoonlightApiFactory(ConnectionString, settings: new() { ["Booking:MaxUpcomingPerClinic"] = "1" });
         var world = new TestWorld(factory);
         var clinic = await world.NewClinicAsync();
         var doctor = await world.NewDoctorAsync(clinic);

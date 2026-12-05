@@ -287,6 +287,22 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
         return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, staff.ClinicId, null, staff.IsAdmin);
     }
 
+    /// <summary>
+    /// Remove a person's membership of one clinic. The sessions that answered for that clinic end with it: their refresh
+    /// tokens are revoked, so the next refresh cannot hand out a token for a clinic they no longer belong to.
+    /// </summary>
+    public async Task RemoveMembershipAsync(Guid userId, Guid clinicId, CancellationToken ct)
+    {
+        var membership = await db.Memberships.FirstOrDefaultAsync(m => m.UserId == userId && m.ClinicId == clinicId, ct)
+            ?? throw ApiException.NotFound();
+        db.Memberships.Remove(membership);
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        await db.RefreshTokens.Where(t => t.UserId == userId && t.ClinicId == clinicId && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
+        await db.SaveChangesAsync(ct);
+    }
+
     private async Task<string> UniqueClinicSlugAsync(string name, CancellationToken ct)
     {
         var baseSlug = Slug.From(name, "clinic");

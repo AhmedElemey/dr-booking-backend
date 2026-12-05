@@ -110,7 +110,8 @@ public sealed class AuthService(
     {
         new ValidationErrors().Require(clinicId is not null, "clinicId", "clinicId is required.").ThrowIfAny();
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct) ?? throw ApiException.NotFound();
-        if (!await db.Memberships.AnyAsync(m => m.UserId == user.Id && m.ClinicId == clinicId, ct))
+        // A clinic that has been switched off cannot be signed in to, and neither can one the person no longer belongs to.
+        if (!user.IsActive || !await db.Memberships.AnyAsync(m => m.UserId == user.Id && m.ClinicId == clinicId && m.Clinic!.IsActive, ct))
         {
             throw ApiException.NotFound();
         }
@@ -145,6 +146,15 @@ public sealed class AuthService(
 
         var user = await db.Users.FirstAsync(u => u.Id == stored.UserId, ct);
         if (!user.IsActive)
+        {
+            await RevokeFamilyAsync(stored.FamilyId, now, ct);
+            throw new ApiException(ErrorCodes.Unauthorized);
+        }
+
+        // The clinic the session answers for is re-checked on every refresh: a membership removed since sign-in, or a
+        // clinic switched off, ends the session instead of handing out a token for a clinic the person has left.
+        if (stored.ClinicId is { } clinicId
+            && !await db.Memberships.AnyAsync(m => m.UserId == user.Id && m.ClinicId == clinicId && m.Clinic!.IsActive, ct))
         {
             await RevokeFamilyAsync(stored.FamilyId, now, ct);
             throw new ApiException(ErrorCodes.Unauthorized);

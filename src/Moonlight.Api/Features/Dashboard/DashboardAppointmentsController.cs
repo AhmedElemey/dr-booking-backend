@@ -34,7 +34,7 @@ public class DashboardAppointmentsController(AppointmentService appointments) : 
     public Task<DashboardAppointmentDto> Get(Guid id, CancellationToken ct) => appointments.GetDashboardAsync(id, ct);
 
     /// <summary>Book on behalf of a phone-in patient (found or created by phone). Exempt from patient booking limits and lead time.</summary>
-    /// <remarks>PHONE_IN_USE when the phone belongs to a doctor or staff user.</remarks>
+    /// <remarks>A phone that belongs to a doctor or staff user books on that person's own account.</remarks>
     [HttpPost]
     [ProducesResponseType(typeof(DashboardAppointmentDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]

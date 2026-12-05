@@ -4,7 +4,10 @@ public sealed class BookingOptions
 {
     public const string Section = "Booking";
 
-    public int MaxUpcomingPerPatient { get; set; } = 3;
+    // Per account, family members included: three upcoming visits in one clinic, six across the platform.
+    public int MaxUpcomingPerClinic { get; set; } = 3;
+
+    public int MaxUpcomingPerAccount { get; set; } = 6;
 
     public int PatientCancelWindowHours { get; set; } = 2;
 

@@ -56,6 +56,13 @@ public static class UserScope
         return (membership.ClinicId, doctorId, false);
     }
 
+    /// <summary>
+    /// Whether this person is a clinic admin of this clinic. The membership row is the only source: the older
+    /// ClinicStaff.IsAdmin copy is still written for the rows that predate memberships and is read by nothing here.
+    /// </summary>
+    public static Task<bool> IsClinicAdminAsync(this MoonlightDbContext db, Guid userId, Guid clinicId, CancellationToken ct) =>
+        db.Memberships.AsNoTracking().AnyAsync(m => m.UserId == userId && m.ClinicId == clinicId && m.IsClinicAdmin, ct);
+
     public static async Task<UserDto> ToDtoAsync(this MoonlightDbContext db, User user, CancellationToken ct)
     {
         var (clinicId, doctorId, isClinicAdmin) = await db.LoadScopeAsync(user, ct);

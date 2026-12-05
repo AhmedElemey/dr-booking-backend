@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Holidays;
@@ -455,7 +456,8 @@ public sealed class AppointmentService(
         }
 
         var userId = current.Id;
-        if (!await db.ClinicStaff.AsNoTracking().AnyAsync(s => s.UserId == userId && s.IsAdmin, ct))
+        var clinicId = current.ClinicId ?? throw new ApiException(ErrorCodes.Forbidden);
+        if (!await db.IsClinicAdminAsync(userId, clinicId, ct))
         {
             throw new ApiException(ErrorCodes.Forbidden, "Only a clinic admin or the visit's doctor can correct a visit status.");
         }
@@ -702,13 +704,26 @@ public sealed class AppointmentService(
             active = active.Where(a => a.Id != excluded);
         }
 
-        if (checkTotal)
+        // The caps count the account, not one person: a family's bookings share the three of a clinic and the six of the
+        // platform. Family rows carry the account's own user id, and the clinic filter is off so the platform cap sees
+        // every clinic even inside a request that is scoped to one.
+        var account = db.Appointments.IgnoreQueryFilters().Where(a =>
+            a.PatientUserId == patientId &&
+            (a.Status == AppointmentStatus.Confirmed || a.Status == AppointmentStatus.Pending));
+        if (excludeAppointmentId is { } excludedFromAccount)
         {
-            var upcoming = await active.CountAsync(a => a.Slot!.StartsAt > now, ct);
-            if (upcoming >= Booking.MaxUpcomingPerPatient)
-            {
-                throw new ApiException(ErrorCodes.BookingLimit);
-            }
+            account = account.Where(a => a.Id != excludedFromAccount);
+        }
+
+        var upcoming = account.Where(a => a.Slot!.StartsAt > now);
+        if (await upcoming.CountAsync(a => a.ClinicId == slot.ClinicId, ct) >= Booking.MaxUpcomingPerClinic)
+        {
+            throw new ApiException(ErrorCodes.BookingLimit);
+        }
+
+        if (checkTotal && await upcoming.CountAsync(ct) >= Booking.MaxUpcomingPerAccount)
+        {
+            throw new ApiException(ErrorCodes.BookingLimit);
         }
 
         var clinicTimezone = await db.Doctors.Where(d => d.Id == slot.DoctorId).Select(d => d.Clinic!.Timezone).FirstAsync(ct);
@@ -826,11 +841,8 @@ public sealed class AppointmentService(
             var user = await db.Users.FirstOrDefaultAsync(u => u.Phone == phone, ct);
             if (user is not null)
             {
-                if (user.Role != UserRole.Patient)
-                {
-                    throw new ApiException(ErrorCodes.PhoneInUse);
-                }
-
+                // A doctor or a clinic staff member who books as a patient is the same person: the visit goes on their own
+                // account and the clinic sees it under their name, instead of the phone being refused as already in use.
                 if (string.IsNullOrWhiteSpace(user.FullName))
                 {
                     user.FullName = name;
