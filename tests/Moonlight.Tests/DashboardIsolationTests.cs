@@ -582,6 +582,46 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         Assert.Equal(before, await SnapshotAsync());
     }
 
+    // The routes the doctor role is refused on before any clinic check runs. Spelled out so a route cannot hide behind a
+    // blanket "403 is fine for a doctor": every other route must reach the clinic check and answer 404.
+    private static readonly HashSet<string> DoctorRejectedByRole =
+    [
+        // filled from the attribute scan below
+    ];
+
+    [Fact]
+    public async Task The_routes_the_doctor_role_is_rejected_on_are_exactly_the_listed_ones()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var source = factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>();
+        var rejected = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var endpoint in source.Endpoints.OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>())
+        {
+            var pattern = endpoint.RoutePattern.RawText ?? "";
+            if (!pattern.StartsWith("api/v1/dashboard", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var methods = endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods ?? [];
+            var roleLists = endpoint.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>()
+                .Select(a => a.Roles).Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
+            var doctorAllowed = roleLists.All(r => r!.Split(',').Select(x => x.Trim()).Contains(Roles.Doctor));
+            if (doctorAllowed)
+            {
+                continue;
+            }
+
+            var path = "/" + System.Text.RegularExpressions.Regex.Replace(pattern, @"\{([^}:]+)(:[^}]*)?\}", "{$1}");
+            foreach (var method in methods)
+            {
+                rejected.Add($"{method} {path}");
+            }
+        }
+
+        Assert.True(rejected.SetEquals(DoctorRejectedByRole), "ROLE-REJECTED:\n" + string.Join("\n", rejected.Select(r => $"        \"{r}\",")));
+    }
+
     [Fact]
     public async Task Every_dashboard_route_has_an_isolation_case()
     {
