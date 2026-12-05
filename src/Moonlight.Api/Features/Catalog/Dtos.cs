@@ -6,7 +6,7 @@ namespace Moonlight.Api.Features.Catalog;
 
 public sealed record SpecialtyDto(Guid Id, string Name);
 
-public sealed record ClinicSummaryDto(Guid Id, string Name, string City);
+public sealed record ClinicSummaryDto(Guid Id, string Slug, string Name, string City);
 
 public sealed record DoctorSummaryDto(
     Guid Id,

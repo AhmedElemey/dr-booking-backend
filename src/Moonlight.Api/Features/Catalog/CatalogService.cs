@@ -224,7 +224,7 @@ public sealed class CatalogService(
         lang.Pick(d.NameAr, d.NameEn),
         d.PhotoUrl,
         new SpecialtyDto(d.Specialty!.Id, lang.Pick(d.Specialty.NameAr, d.Specialty.NameEn)),
-        new ClinicSummaryDto(d.Clinic!.Id, lang.Pick(d.Clinic.NameAr, d.Clinic.NameEn), d.Clinic.City),
+        new ClinicSummaryDto(d.Clinic!.Id, d.Clinic.Slug, lang.Pick(d.Clinic.NameAr, d.Clinic.NameEn), d.Clinic.City),
         d.YearsExperience,
         PricesVisible(d.Clinic!) ? d.ConsultationFeeEgp : null,
         OffersVideoPublic(d),
