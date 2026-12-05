@@ -1,0 +1,38 @@
+using Moonlight.Api.Common;
+using Moonlight.Api.Features.Admin;
+
+namespace Moonlight.Api.Console.Features.Clinics;
+
+/// <summary>
+/// A clinic in the console is a row in the clinic's own table. The console reads and writes it through the same service
+/// the admin API uses, so there is one set of rules, one set of feature overrides and one audit trail. Nothing here
+/// provisions a repository, creates a key or runs a job: a clinic is a row and its switches are rows next to it.
+/// </summary>
+public static class ClinicEndpoints
+{
+    public static void MapClinics(this RouteGroupBuilder api)
+    {
+        var clinics = api.MapGroup("clinics").WithTags("Clinics");
+
+        clinics.MapGet("", (AdminService admin, int? page, int? pageSize, CancellationToken ct) =>
+            admin.ListClinicsAsync(PageRequest.Create(page, pageSize), ct));
+
+        clinics.MapGet("{id:guid}/features", (Guid id, AdminService admin, CancellationToken ct) =>
+            admin.GetFeaturesAsync(id, ct));
+
+        clinics.MapPut("{id:guid}/features", (Guid id, UpdateClinicFeaturesDto request, AdminService admin, CancellationToken ct) =>
+            admin.UpdateFeaturesAsync(id, request, ct));
+
+        clinics.MapPost("", async (CreateClinicDto request, AdminService admin, CancellationToken ct) =>
+        {
+            var created = await admin.CreateClinicAsync(request, ct);
+            return Results.Created($"/api/v1/console/clinics/{created.Id}", created);
+        });
+
+        clinics.MapPost("{id:guid}/suspend", (Guid id, AdminService admin, CancellationToken ct) =>
+            admin.SetClinicActiveAsync(id, false, ct));
+
+        clinics.MapPost("{id:guid}/activate", (Guid id, AdminService admin, CancellationToken ct) =>
+            admin.SetClinicActiveAsync(id, true, ct));
+    }
+}

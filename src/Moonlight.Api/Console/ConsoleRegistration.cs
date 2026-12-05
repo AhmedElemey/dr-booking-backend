@@ -1,0 +1,29 @@
+using Moonlight.Api.Console.Features.Audit;
+using Moonlight.Api.Console.Features.Catalog;
+using Moonlight.Api.Console.Features.Clinics;
+using Moonlight.Api.Console.Features.Platform;
+
+namespace Moonlight.Api.Console;
+
+/// <summary>
+/// The console's own routes, served by this API on the clinic's real tables. Nothing here provisions anything: a clinic
+/// is a row, and its switches are rows next to it.
+/// </summary>
+public static class ConsoleRegistration
+{
+    public const string RoutePrefix = "/api/v1/console";
+
+    public const string AdminPolicy = "ConsoleAdmin";
+
+    public static void MapConsoleApi(this WebApplication app)
+    {
+        // Internal surface: kept out of the clinic API's OpenAPI document, which keeps its documented contract.
+        var api = app.MapGroup(RoutePrefix)
+            .RequireAuthorization(AdminPolicy)
+            .ExcludeFromDescription();
+        api.MapPlatform();
+        api.MapCatalog();
+        api.MapClinics();
+        api.MapAudit();
+    }
+}

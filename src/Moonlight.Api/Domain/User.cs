@@ -19,6 +19,32 @@ public class User
     public bool MarketingOptIn { get; set; } = true;
 
     public DateTime CreatedAt { get; set; }
+
+    // The console's second factor. The secret is stored protected by the data protection key ring, never in the clear,
+    // and it is never returned by any endpoint after enrolment.
+    public string? TotpSecret { get; set; }
+
+    public DateTime? TotpEnabledAt { get; set; }
+
+    public int TotpFailedAttempts { get; set; }
+
+    public DateTime? TotpLockedUntil { get; set; }
+}
+
+// One console recovery code: stored hashed, shown once when it is created, and usable once.
+public class ConsoleRecoveryCode
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid UserId { get; set; }
+
+    public User? User { get; set; }
+
+    public required string CodeHash { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    public DateTime? UsedAt { get; set; }
 }
 
 public class ClinicStaff

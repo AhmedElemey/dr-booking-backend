@@ -37,6 +37,36 @@ public sealed class AuthOptions
     public string? FixedOtp { get; set; }
 }
 
+public sealed class ConsoleOptions
+{
+    public const string Section = "Console";
+
+    /// <summary>The authentication scheme a console session is read with. It has its own key: no fallback to Jwt:Key.</summary>
+    public const string Scheme = "Console";
+
+    // Console:Jwt:Key (Console__Jwt__Key). Without this key the console routes are not served at all, rather than
+    // signing sessions with the API's key.
+    public string JwtKey { get; set; } = "";
+
+    public string Issuer { get; set; } = "dr-booking-console";
+
+    public string Audience { get; set; } = "dr-booking-console";
+
+    // Short by design: a console session has no refresh token, so it ends and the admin signs in again.
+    public int TokenMinutes { get; set; } = 30;
+
+    // How long the sign-in challenge, the QR and the enrolment may take between the code and the authenticator.
+    public int ChallengeMinutes { get; set; } = 5;
+
+    public int MaxTotpAttempts { get; set; } = 5;
+
+    public int LockoutMinutes { get; set; } = 15;
+
+    public int RecoveryCodeCount { get; set; } = 10;
+
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(JwtKey);
+}
+
 public sealed class RateLimitOptions
 {
     public const string Section = "RateLimits";

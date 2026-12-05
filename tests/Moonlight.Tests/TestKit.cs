@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
@@ -88,7 +89,22 @@ public sealed class TestWorld(MoonlightApiFactory factory)
     {
         var client = Factory.CreateClient();
         var anonymous = new Session(client);
-        var response = await anonymous.PostAsync("/api/v1/auth/otp/verify", new { phone, code = MoonlightApiFactory.FixedOtp });
+        var code = MoonlightApiFactory.FixedOtp;
+        var role = await WithDbAsync(async db => (await db.Users.FirstOrDefaultAsync(u => u.Phone == phone))?.Role);
+        if (role == UserRole.PlatformAdmin)
+        {
+            // The fixed development code never opens a platform admin, so the admin signs in with the code the test
+            // host recorded from the SMS it sent.
+            code = LastRecordedCode(phone);
+            if (code is null)
+            {
+                var requested = await anonymous.PostAsync("/api/v1/auth/otp/request", new { phone });
+                Assert.Equal(204, requested.StatusCode);
+                code = LastRecordedCode(phone) ?? throw new InvalidOperationException("No code was recorded for " + phone);
+            }
+        }
+
+        var response = await anonymous.PostAsync("/api/v1/auth/otp/verify", new { phone, code });
         Assert.Equal(200, response.StatusCode);
         var token = response["accessToken"].GetString()!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -97,6 +113,13 @@ public sealed class TestWorld(MoonlightApiFactory factory)
     }
 
     public async Task<Session> LoginAsync(User user) => await LoginAsync(user.Phone);
+
+    private string? LastRecordedCode(string phone)
+    {
+        var message = Factory.Sms.Sent.LastOrDefault(s => s.Phone == phone).Message;
+        var match = System.Text.RegularExpressions.Regex.Match(message ?? "", @"\d{6}");
+        return match.Success ? match.Value : null;
+    }
 
     public async Task<Session> NewPatientAsync() => await LoginAsync(NewPhone());
 

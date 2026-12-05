@@ -22,6 +22,50 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Moonlight.Api.Console.Domain.ConsoleAuditEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("actor");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<Guid?>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<string>("DetailsJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("details_json");
+
+                    b.HasKey("Id")
+                        .HasName("pk_console_audit_entries");
+
+                    b.HasIndex("At")
+                        .HasDatabaseName("ix_console_audit_entries_at");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_console_audit_entries_clinic_id");
+
+                    b.ToTable("console_audit_entries", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.Appointment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -459,6 +503,40 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasDatabaseName("ix_clinic_staff_user_id_clinic_id");
 
                     b.ToTable("clinic_staff", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.ConsoleRecoveryCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("code_hash");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("UsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("used_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_console_recovery_codes");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_console_recovery_codes_user_id");
+
+                    b.ToTable("console_recovery_codes", (string)null);
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.Coupon", b =>
@@ -1933,6 +2011,23 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("role");
 
+                    b.Property<DateTime?>("TotpEnabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("totp_enabled_at");
+
+                    b.Property<int>("TotpFailedAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("totp_failed_attempts");
+
+                    b.Property<DateTime?>("TotpLockedUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("totp_locked_until");
+
+                    b.Property<string>("TotpSecret")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("totp_secret");
+
                     b.Property<bool>("WhatsAppOptIn")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -2176,6 +2271,18 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_clinic_staff_users_user_id");
 
                     b.Navigation("Clinic");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.ConsoleRecoveryCode", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_console_recovery_codes_users_user_id");
 
                     b.Navigation("User");
                 });
