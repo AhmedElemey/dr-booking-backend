@@ -63,3 +63,11 @@ the flag off every route answers `403 FEATURE_DISABLED`, like every other `[Requ
 
 Attendance and work schedules; advances, payroll adjustments and payslips; expenses and receipts; the `clinicFinance`
 flag; any employee-facing endpoint; any report.
+
+## Attendance
+
+- The clinic side (`/api/v1/dashboard/attendance`) is clinic admins only. The person's own side (`/api/v1/me/attendance`) sits behind the same `teamManagement` switch and reads only the record linked to the signed-in account.
+- `/me/attendance` answers clinic staff only. A doctor who is also linked to a staff record does not get it in this version: that is deliberate, the doctor's own view is the agenda. Adding doctors to it later is a role-gate change, not a data change.
+- Only a person whose record is `Active` can clock in or out, themselves or through an admin.
+- An admin corrects a day by sending `at` (the instant to record) and `reason` with a check-in or a check-out. A correction without a reason is refused, a correction in the future is refused, and every correction writes a clinic audit row with the reason.
+- Days in the clinic's holiday list are not counted as absences, and today is never an absence yet.

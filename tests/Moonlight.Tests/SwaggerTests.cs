@@ -177,6 +177,14 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "GET /api/v1/dashboard/staff/linkable",
         "GET /api/v1/dashboard/staff/{id}/salary-history",
         "GET /api/v1/dashboard/staff/{id}/audit",
+        "GET /api/v1/dashboard/attendance",
+        "POST /api/v1/dashboard/attendance/check-in",
+        "POST /api/v1/dashboard/attendance/check-out",
+        "GET /api/v1/dashboard/attendance/schedule/{staffMemberId}",
+        "PUT /api/v1/dashboard/attendance/schedule/{staffMemberId}",
+        "GET /api/v1/me/attendance",
+        "POST /api/v1/me/attendance/check-in",
+        "POST /api/v1/me/attendance/check-out",
     ];
 
     // The console sign-in is anonymous by design: the phone code opens only a challenge, and the session needs the
