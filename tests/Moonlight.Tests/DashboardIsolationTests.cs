@@ -61,6 +61,22 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "DELETE /api/v1/dashboard/clinic/logo",
         "PUT /api/v1/dashboard/clinic/cover",
         "DELETE /api/v1/dashboard/clinic/cover",
+        "GET /api/v1/dashboard/staff",
+        "POST /api/v1/dashboard/staff",
+        "GET /api/v1/dashboard/staff/linkable",
+    ];
+
+    // The staff routes that take an id: the clinic admin gets 404 for clinic B's id, everyone else is refused by role.
+    private static readonly HashSet<string> ClinicAdminOnlyByIdRoutes =
+    [
+        "GET /api/v1/dashboard/staff/{id}",
+        "PUT /api/v1/dashboard/staff/{id}",
+        "POST /api/v1/dashboard/staff/{id}/end",
+        "POST /api/v1/dashboard/staff/{id}/reactivate",
+        "PUT /api/v1/dashboard/staff/{id}/link",
+        "DELETE /api/v1/dashboard/staff/{id}/link",
+        "GET /api/v1/dashboard/staff/{id}/salary-history",
+        "GET /api/v1/dashboard/staff/{id}/audit",
     ];
 
     // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.
@@ -97,6 +113,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private Guid _campaignB;
     private Guid _waitingB;
     private Guid _providerId;
+    private Guid _staffB;
 
     public async Task InitializeAsync()
     {
@@ -115,6 +132,23 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         _adminA = await _world.LoginAsync(await _world.NewStaffAsync(_clinicA, isAdmin: true));
         var doctorA = await _world.NewDoctorAsync(_clinicA, "Doc A");
         _doctorA = await _world.LoginAsync(await _world.WithDbAsync(d => d.Users.FirstAsync(u => u.Id == doctorA.UserId)));
+        _staffB = await _world.WithDbAsync(async d =>
+        {
+            var row = new StaffMember
+            {
+                ClinicId = _clinicB.Id,
+                FullName = "B staff",
+                JobTitle = "Assistant",
+                MonthlySalaryEgp = 5000m,
+                HiredOn = DateOnly.FromDateTime(_factory.Clock.UtcNow),
+                Status = StaffStatus.Active,
+                CreatedAt = _factory.Clock.UtcNow,
+                UpdatedAt = _factory.Clock.UtcNow,
+            };
+            d.StaffMembers.Add(row);
+            await d.SaveChangesAsync();
+            return row.Id;
+        });
         _patientB = await _world.NewPatientAsync();
         _appointmentB = await _world.BookAsync(_patientB, _slotB);
         var patientBUserId = _patientB.User!.Id;
@@ -371,6 +405,19 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["DELETE /api/v1/dashboard/coupons/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/coupons/{_couponB}"),
             ["GET /api/v1/dashboard/coupons/{id}/redemptions"] = s => s.GetAsync($"/api/v1/dashboard/coupons/{_couponB}/redemptions"),
 
+            // staff
+            ["GET /api/v1/dashboard/staff"] = s => s.GetAsync("/api/v1/dashboard/staff"),
+            ["POST /api/v1/dashboard/staff"] = s => s.PostAsync("/api/v1/dashboard/staff", new { fullName = $"A staff {run}", jobTitle = "Assistant", monthlySalaryEgp = 4000m }),
+            ["GET /api/v1/dashboard/staff/linkable"] = s => s.GetAsync("/api/v1/dashboard/staff/linkable"),
+            ["GET /api/v1/dashboard/staff/{id}"] = s => s.GetAsync($"/api/v1/dashboard/staff/{_staffB}"),
+            ["PUT /api/v1/dashboard/staff/{id}"] = s => s.PutAsync($"/api/v1/dashboard/staff/{_staffB}", new { jobTitle = "clinic A was here" }),
+            ["POST /api/v1/dashboard/staff/{id}/end"] = s => s.PostAsync($"/api/v1/dashboard/staff/{_staffB}/end", new { endedOn = "2026-03-01" }),
+            ["POST /api/v1/dashboard/staff/{id}/reactivate"] = s => s.PostAsync($"/api/v1/dashboard/staff/{_staffB}/reactivate"),
+            ["PUT /api/v1/dashboard/staff/{id}/link"] = s => s.PutAsync($"/api/v1/dashboard/staff/{_staffB}/link", new { membershipId = Guid.NewGuid() }),
+            ["DELETE /api/v1/dashboard/staff/{id}/link"] = s => s.DeleteAsync($"/api/v1/dashboard/staff/{_staffB}/link"),
+            ["GET /api/v1/dashboard/staff/{id}/salary-history"] = s => s.GetAsync($"/api/v1/dashboard/staff/{_staffB}/salary-history"),
+            ["GET /api/v1/dashboard/staff/{id}/audit"] = s => s.GetAsync($"/api/v1/dashboard/staff/{_staffB}/audit"),
+
             // recall campaigns
             ["GET /api/v1/dashboard/recall-campaigns"] = s => s.GetAsync("/api/v1/dashboard/recall-campaigns"),
             ["POST /api/v1/dashboard/recall-campaigns"] = s => s.PostAsync("/api/v1/dashboard/recall-campaigns", new { name = $"c{run}", messageAr = "رسالة", messageEn = "message", channel = "WhatsApp", monthsSinceLastVisit = 6, mode = "OneOff" }),
@@ -521,6 +568,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             return actor == Actor.ClinicAdmin ? response.StatusCode is 200 or 201 : response.StatusCode == 403;
         }
 
+        if (ClinicAdminOnlyByIdRoutes.Contains(key))
+        {
+            return actor == Actor.ClinicAdmin ? response.StatusCode == 404 : response.StatusCode == 403;
+        }
+
         if (OwnClinicRoutes.Contains(key))
         {
             return actor == Actor.Doctor && DoctorRejectedByRole.Contains(key) ? response.StatusCode == 403 : response.StatusCode is 200 or 201;
@@ -637,6 +689,17 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "PUT /api/v1/dashboard/insurance-providers/{id}",
         "PUT /api/v1/dashboard/recall-campaigns/{id}",
         "PUT /api/v1/dashboard/working-hours-templates/{id}",
+        "GET /api/v1/dashboard/staff",
+        "POST /api/v1/dashboard/staff",
+        "GET /api/v1/dashboard/staff/linkable",
+        "GET /api/v1/dashboard/staff/{id}",
+        "PUT /api/v1/dashboard/staff/{id}",
+        "POST /api/v1/dashboard/staff/{id}/end",
+        "POST /api/v1/dashboard/staff/{id}/reactivate",
+        "PUT /api/v1/dashboard/staff/{id}/link",
+        "DELETE /api/v1/dashboard/staff/{id}/link",
+        "GET /api/v1/dashboard/staff/{id}/salary-history",
+        "GET /api/v1/dashboard/staff/{id}/audit",
     ];
 
     [Fact]

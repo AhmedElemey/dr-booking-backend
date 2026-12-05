@@ -29,6 +29,7 @@ public static class FeatureKeys
     public const string LiveQueue = "liveQueue";
     public const string ManualReview = "manualReview";
     public const string PublicPrices = "publicPrices";
+    public const string TeamManagement = "teamManagement";
 
     // Platform keys answer for the whole deployment: a clinic override cannot change them. The family list belongs to
     // the patient's account, so it is a platform key; booking for a family member still uses the booking clinic's value.
@@ -80,6 +81,7 @@ public static class FeatureKeys
         LiveQueue,
         ManualReview,
         PublicPrices,
+        TeamManagement,
     ];
 }
 

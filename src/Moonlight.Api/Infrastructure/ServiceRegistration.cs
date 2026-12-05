@@ -178,6 +178,7 @@ public static class ServiceRegistration
             S3RecordFileStorage.TryCreate(sp.GetRequiredService<IOptions<StorageOptions>>().Value)
             ?? ActivatorUtilities.CreateInstance<LocalDiskRecordFileStorage>(sp));
         services.AddScoped<MessageDispatcher>();
+        services.AddScoped<Moonlight.Api.Features.Team.StaffService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ReminderProcessor>();
         services.AddScoped<ReviewPromptProcessor>();

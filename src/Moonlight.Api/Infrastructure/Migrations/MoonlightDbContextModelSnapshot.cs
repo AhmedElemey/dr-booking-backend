@@ -412,6 +412,63 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("clinics", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicAuditEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<string>("AfterJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("after_json");
+
+                    b.Property<string>("BeforeJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("before_json");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Entity")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("entity");
+
+                    b.Property<Guid>("EntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_audit_log");
+
+                    b.HasIndex("ClinicId", "Entity", "EntityId", "CreatedAt")
+                        .HasDatabaseName("ix_clinic_audit_log_clinic_id_entity_entity_id_created_at");
+
+                    b.ToTable("clinic_audit_log", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicFeatureOverride", b =>
                 {
                     b.Property<Guid>("ClinicId")
@@ -1896,6 +1953,132 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.StaffMember", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly?>("EndedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("ended_on");
+
+                    b.Property<string>("FullName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("full_name");
+
+                    b.Property<DateOnly>("HiredOn")
+                        .HasColumnType("date")
+                        .HasColumnName("hired_on");
+
+                    b.Property<string>("JobTitle")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("job_title");
+
+                    b.Property<Guid?>("MembershipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("membership_id");
+
+                    b.Property<decimal>("MonthlySalaryEgp")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("monthly_salary_egp");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("phone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_staff_members");
+
+                    b.HasIndex("ClinicId", "MembershipId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_staff_members_clinic_id_membership_id")
+                        .HasFilter("membership_id IS NOT NULL");
+
+                    b.HasIndex("ClinicId", "Status")
+                        .HasDatabaseName("ix_staff_members_clinic_id_status");
+
+                    b.ToTable("staff_members", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_staff_members_ended_on", "ended_on IS NULL OR ended_on >= hired_on");
+                        });
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.StaffSalaryHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ChangedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("changed_by_user_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<decimal>("MonthlySalaryEgp")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("monthly_salary_egp");
+
+                    b.Property<Guid>("StaffMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_member_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_staff_salary_histories");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_staff_salary_histories_clinic_id");
+
+                    b.HasIndex("StaffMemberId", "EffectiveFrom")
+                        .IsUnique()
+                        .HasDatabaseName("ix_staff_salary_histories_staff_member_id_effective_from");
+
+                    b.ToTable("staff_salary_histories", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.ToothEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2282,6 +2465,16 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Navigation("ChangedBy");
 
                     b.Navigation("Clinic");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicAuditEntry", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_audit_log_clinics_clinic_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicFeatureOverride", b =>
@@ -2703,6 +2896,33 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_slots_doctors_doctor_id");
 
                     b.Navigation("Doctor");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.StaffMember", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_members_clinics_clinic_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.StaffSalaryHistory", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_salary_histories_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.StaffMember", null)
+                        .WithMany()
+                        .HasForeignKey("StaffMemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_salary_histories_staff_members_staff_member_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.ToothEntry", b =>

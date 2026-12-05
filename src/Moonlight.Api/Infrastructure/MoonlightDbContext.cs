@@ -50,6 +50,12 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<ClinicHoliday> ClinicHolidays => Set<ClinicHoliday>();
 
+    public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
+
+    public DbSet<StaffSalaryHistory> StaffSalaryHistories => Set<StaffSalaryHistory>();
+
+    public DbSet<ClinicAuditEntry> ClinicAuditLog => Set<ClinicAuditEntry>();
+
     public DbSet<WorkingHoursTemplate> WorkingHoursTemplates => Set<WorkingHoursTemplate>();
 
     public DbSet<WaitingListEntry> WaitingListEntries => Set<WaitingListEntry>();
@@ -286,6 +292,41 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         });
 
         modelBuilder.Entity<Doctor>(e => e.Property(d => d.OffersVideo).HasDefaultValue(false));
+
+        modelBuilder.Entity<StaffMember>(e =>
+        {
+            e.Property(s => s.FullName).HasMaxLength(200);
+            e.Property(s => s.JobTitle).HasMaxLength(100);
+            e.Property(s => s.Phone).HasMaxLength(20);
+            e.Property(s => s.Notes).HasMaxLength(1000);
+            e.Property(s => s.MonthlySalaryEgp).HasPrecision(12, 2);
+            e.Property(s => s.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(s => new { s.ClinicId, s.Status });
+            e.HasIndex(s => new { s.ClinicId, s.MembershipId }).IsUnique().HasFilter("membership_id IS NOT NULL");
+            e.ToTable(t => t.HasCheckConstraint(
+                "ck_staff_members_ended_on",
+                "ended_on IS NULL OR ended_on >= hired_on"));
+            e.HasOne<Clinic>().WithMany().HasForeignKey(s => s.ClinicId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<StaffSalaryHistory>(e =>
+        {
+            e.Property(h => h.MonthlySalaryEgp).HasPrecision(12, 2);
+            e.HasIndex(h => new { h.StaffMemberId, h.EffectiveFrom }).IsUnique();
+            e.HasOne<Clinic>().WithMany().HasForeignKey(h => h.ClinicId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<StaffMember>().WithMany().HasForeignKey(h => h.StaffMemberId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ClinicAuditEntry>(e =>
+        {
+            e.Property(a => a.Entity).HasMaxLength(50);
+            e.Property(a => a.Action).HasMaxLength(30);
+            e.Property(a => a.Reason).HasMaxLength(500);
+            e.Property(a => a.BeforeJson).HasColumnType("jsonb");
+            e.Property(a => a.AfterJson).HasColumnType("jsonb");
+            e.HasIndex(a => new { a.ClinicId, a.Entity, a.EntityId, a.CreatedAt });
+            e.HasOne<Clinic>().WithMany().HasForeignKey(a => a.ClinicId).OnDelete(DeleteBehavior.Restrict);
+        });
 
         modelBuilder.Entity<ClinicHoliday>(e =>
         {
@@ -543,5 +584,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<OutboundMessage>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<MedicalRecordAccess>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<RecallCampaign>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<StaffMember>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<StaffSalaryHistory>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<ClinicAuditEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
     }
 }
