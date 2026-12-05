@@ -116,6 +116,8 @@ public sealed class AppointmentService(
             ?? throw ApiException.NotFound();
         var slot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
         using var clinicScope = features.UseClinic(slot.ClinicId);
+        // patientSelfService is a clinic switch: the appointment's clinic decides, not the deployment-wide default.
+        features.Require(FeatureKeys.PatientSelfService);
         if (appointment.Status == AppointmentStatus.Pending)
         {
             // The clinic has not confirmed yet, so a pending booking cancels freely, without the cancel window.
@@ -142,6 +144,8 @@ public sealed class AppointmentService(
         EnsureConfirmed(appointment);
         var oldSlot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
         using var clinicScope = features.UseClinic(oldSlot.ClinicId);
+        // patientSelfService is a clinic switch: the appointment's clinic decides, not the deployment-wide default.
+        features.Require(FeatureKeys.PatientSelfService);
         if (!AppointmentRules.IsInsidePatientWindow(Now, oldSlot.StartsAt, TimeSpan.FromHours(Booking.PatientCancelWindowHours)))
         {
             throw new ApiException(ErrorCodes.CancelWindowPassed);

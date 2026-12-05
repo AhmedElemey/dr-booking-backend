@@ -28,7 +28,7 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
 
     private Task<Payment> PaymentAsync(Guid id) => World.WithDbAsync(d => d.Payments.AsNoTracking().FirstAsync(p => p.Id == id));
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Pay_returns_a_mock_checkout_and_the_webhook_marks_it_paid_idempotently()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -67,7 +67,7 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         Assert.Equal("PAYMENT_NOT_ALLOWED", again.Code);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Pay_validates_the_return_url_and_the_appointment_state()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -84,7 +84,7 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         Assert.Equal(404, (await other.PostAsync($"{Patient(id)}/pay", new { returnUrl = ReturnUrl })).StatusCode);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Mock_checkout_page_is_served_and_failed_payments_can_be_retried()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -107,7 +107,7 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         Assert.Equal(404, (await World.Anonymous().GetAsync($"/api/v1/payments/mock-checkout/{Guid.NewGuid()}")).StatusCode);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Webhook_for_another_provider_is_404()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -115,7 +115,7 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         Assert.Equal(404, response.StatusCode);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Patient_cancelling_a_paid_appointment_refunds_it()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -139,7 +139,7 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         Assert.Equal("إلغاء الحجز", audit.Reason);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Automatic_refund_without_a_signed_in_user_is_recorded_as_the_system()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -160,11 +160,9 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
     [Fact]
     public async Task Automatic_refund_stays_off_the_provider_while_online_payments_are_off()
     {
-        Enable(FeatureKeys.OnlinePayments);
-        var (id, patient) = await BookedAsync();
-        var paymentId = (await patient.PostAsync($"{Patient(id)}/pay", new { returnUrl = ReturnUrl }))["paymentId"].GetGuid();
-        await WebhookAsync(paymentId, true);
         Disable(FeatureKeys.OnlinePayments);
+        var (id, patient) = await BookedAsync();
+        var paymentId = await PaidOnlineAsync(id);
 
         var cancelled = await patient.PostAsync($"{Patient(id)}/cancel");
 
@@ -173,6 +171,29 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         Assert.Equal(PaymentStatus.Paid, (await PaymentAsync(paymentId)).Status);
         Assert.Empty(await RefundsAsync(paymentId));
     }
+
+    // A paid online payment written straight into the database. The online switch is off for the whole platform, so no
+    // API call can create one; these two tests are about what happens to a paid visit once the switch is off.
+    private Task<Guid> PaidOnlineAsync(Guid appointmentId) => World.WithDbAsync(async db =>
+    {
+        var appointment = await db.Appointments.AsNoTracking().FirstAsync(a => a.Id == appointmentId);
+        var payment = new Payment
+        {
+            AppointmentId = appointmentId,
+            AmountEgp = appointment.PriceEgp ?? 500m,
+            Status = PaymentStatus.Paid,
+            Method = PaymentMethod.Online,
+            Kind = PaymentKind.Full,
+            Provider = "Paymob",
+            ProviderRef = "test-ref",
+            ProviderTransactionId = "test-transaction",
+            CreatedAt = Now,
+            PaidAt = Now,
+        };
+        db.Payments.Add(payment);
+        await db.SaveChangesAsync();
+        return payment.Id;
+    });
 
     private Task<List<PaymentRefund>> RefundsAsync(Guid paymentId) =>
         World.WithDbAsync(d => d.PaymentRefunds.AsNoTracking().Where(r => r.PaymentId == paymentId).OrderBy(r => r.CreatedAt).ToListAsync());
@@ -248,13 +269,10 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
     [Fact]
     public async Task An_online_refund_is_refused_with_a_clear_409_while_online_payments_are_off()
     {
-        Enable(FeatureKeys.OnlinePayments);
-        var (id, patient) = await BookedAsync();
-        var paymentId = (await patient.PostAsync($"{Patient(id)}/pay", new { returnUrl = ReturnUrl }))["paymentId"].GetGuid();
-        await WebhookAsync(paymentId, true);
-        Assert.Equal(PaymentStatus.Paid, (await PaymentAsync(paymentId)).Status);
-
         Disable(FeatureKeys.OnlinePayments);
+        var (id, _) = await BookedAsync();
+        var paymentId = await PaidOnlineAsync(id);
+
         var refund = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund", new { reason = "asked at the desk" });
 
         Assert.Equal(409, refund.StatusCode);
@@ -351,7 +369,7 @@ public class PaymobWebhookTests(PostgresFixture db) : Phase2TestBase(db, new Dic
 
     private static string Sign(string transaction) => PaymobPaymentProvider.ComputeHmac(JsonDocument.Parse(transaction).RootElement, Secret);
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Hmac_verified_webhook_is_idempotent_and_a_bad_signature_is_rejected_without_changes()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -386,7 +404,7 @@ public class PaymobWebhookTests(PostgresFixture db) : Phase2TestBase(db, new Dic
         Assert.Contains(_paymob.Calls, c => c.Url.EndsWith("/api/acceptance/void_refund/refund") && c.Body.Contains("8800"));
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Pending_token_and_mismatching_callbacks_leave_the_payment_untouched()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -415,7 +433,7 @@ public class PaymobWebhookTests(PostgresFixture db) : Phase2TestBase(db, new Dic
         Assert.Equal(PaymentStatus.Paid, await StatusAsync());
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Provider_failure_is_a_502_and_the_attempt_is_marked_failed()
     {
         Enable(FeatureKeys.OnlinePayments);
