@@ -198,7 +198,8 @@ public class AuthTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IAs
         var dashboard = await patient.GetAsync("/api/v1/dashboard/doctors");
         Assert.Equal(403, dashboard.StatusCode);
         Assert.Equal("FORBIDDEN", dashboard.Code);
-        Assert.Equal(403, (await patient.GetAsync("/api/v1/admin/clinics")).StatusCode);
+        // The admin surface is the console's own scheme, so a clinic token is refused as no credential, not as a wrong role.
+        Assert.Equal(401, (await patient.GetAsync("/api/v1/admin/clinics")).StatusCode);
 
         var clinic = await _world.NewClinicAsync();
         var doctor = await _world.NewDoctorAsync(clinic);

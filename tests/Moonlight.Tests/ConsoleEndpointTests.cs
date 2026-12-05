@@ -243,7 +243,8 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         var token = (await signedIn.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
 
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/admin/clinics")).StatusCode);
+        // A clinic token is not a credential on the admin surface at all: it answers to the console scheme only.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/admin/clinics")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/console/clinics")).StatusCode);
     }
     // The first step is answered the same way for an unknown address and a wrong password, and five wrong passwords lock

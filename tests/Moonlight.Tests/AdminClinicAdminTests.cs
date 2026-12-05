@@ -63,8 +63,9 @@ public class AdminClinicAdminTests(PostgresFixture db) : Phase2TestBase(db)
     {
         var admin = await AdminAsync();
         Assert.Equal(404, (await admin.PatchAsync($"/api/v1/admin/users/{Guid.NewGuid()}/admin", new { isAdmin = true })).StatusCode);
-        Assert.Equal(403, (await Staff.PatchAsync($"/api/v1/admin/users/{Doctor.UserId}/admin", new { isAdmin = true })).StatusCode);
+        // The admin surface answers to the console scheme only: a clinic token is no credential there.
+        Assert.Equal(401, (await Staff.PatchAsync($"/api/v1/admin/users/{Doctor.UserId}/admin", new { isAdmin = true })).StatusCode);
         var patient = await World.NewPatientAsync();
-        Assert.Equal(403, (await patient.PatchAsync($"/api/v1/admin/users/{Doctor.UserId}/admin", new { isAdmin = true })).StatusCode);
+        Assert.Equal(401, (await patient.PatchAsync($"/api/v1/admin/users/{Doctor.UserId}/admin", new { isAdmin = true })).StatusCode);
     }
 }
