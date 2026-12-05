@@ -159,9 +159,12 @@ public class StaffIsolationTests(PostgresFixture db) : AppointmentTestBase(db)
         scopedToA.Enter(Clinic.Id);
         await using (var scoped = ScopedDb(scopedToA))
         {
-            Assert.Empty(await scoped.StaffMembers.ToListAsync());
-            Assert.Empty(await scoped.StaffSalaryHistories.ToListAsync());
-            Assert.Empty(await scoped.ClinicAuditLog.ToListAsync());
+            // Clinic A's own rows, and not one of clinic B's, with no Where of its own.
+            var staffRows = await scoped.StaffMembers.ToListAsync();
+            Assert.All(staffRows, s => Assert.Equal(Clinic.Id, s.ClinicId));
+            Assert.Contains(staffRows, s => s.Id == mine.Id);
+            Assert.All(await scoped.StaffSalaryHistories.ToListAsync(), h => Assert.Equal(Clinic.Id, h.ClinicId));
+            Assert.All(await scoped.ClinicAuditLog.ToListAsync(), a => Assert.Equal(Clinic.Id, a.ClinicId));
         }
 
         var everything = new ClinicScope();

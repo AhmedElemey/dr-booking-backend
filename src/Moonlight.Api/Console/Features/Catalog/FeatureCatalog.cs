@@ -37,6 +37,7 @@ public static class FeatureCatalog
         new("publicPrices", "إظهار الأسعار للجميع", "Public prices", "إظهار أسعار الكشف للمرضى والزوار.", "Show consultation prices to patients and visitors.", "Booking", true, true),
         new("holidayCalendar", "تقويم الإجازات", "Holiday calendar", "إغلاق العيادة في الإجازات الرسمية تلقائيا.", "Close the clinic automatically on public holidays.", "Organisation", true, false),
         new("workingHoursTemplates", "قوالب ساعات العمل", "Working hours templates", "قوالب جاهزة لجداول عمل الأطباء.", "Reusable working-hours templates for doctors.", "Organisation", true, false),
+        new("teamManagement", "إدارة فريق العيادة", "Team management", "سجلات الموظفين والرواتب وتاريخ التغييرات.", "Staff records, salaries and their history.", "Organisation", true, false),
         new("patientRecords", "ملفات المرضى", "Patient records", "سجل طبي لكل مريض.", "A medical record for every patient.", "Records", true, false),
         new("reviews", "تقييمات المرضى", "Reviews", "تقييمات وآراء المرضى عن الأطباء.", "Patient ratings and reviews for doctors.", "Growth", true, false),
         new("reports", "التقارير", "Reports", "تقارير الحجوزات والإيرادات.", "Booking and revenue reports.", "Insight", true, false),

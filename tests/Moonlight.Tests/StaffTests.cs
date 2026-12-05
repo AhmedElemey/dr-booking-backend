@@ -82,8 +82,7 @@ public class StaffTests(PostgresFixture db) : AppointmentTestBase(db)
 
         var entries = (await ClinicAdmin.GetAsync($"{Route}/{id}/audit")).Body.EnumerateArray().ToList();
         Assert.Equal(2, entries.Count);
-        var change = entries[0];
-        Assert.Equal("updated", change.GetProperty("action").GetString());
+        var change = entries.Single(e => e.GetProperty("action").GetString() == "updated");
         Assert.Contains("\"monthlySalaryEgp\":6000", change.GetProperty("beforeJson").GetString()!, StringComparison.Ordinal);
         Assert.Contains("\"monthlySalaryEgp\":7500", change.GetProperty("afterJson").GetString()!, StringComparison.Ordinal);
 
