@@ -72,7 +72,7 @@ public sealed class AuthService(
             .Require(code is { Length: 6 } && code.All(char.IsAsciiDigit), "code", "code must be 6 digits.")
             .ThrowIfAny();
 
-        await CheckOtpAsync(phone, code!, ct);
+        var usedFixedOtp = await CheckOtpAsync(phone, code!, ct);
 
         var now = clock.GetUtcNow().UtcDateTime;
         var user = await db.Users.FirstOrDefaultAsync(u => u.Phone == phone, ct);
@@ -92,6 +92,13 @@ public sealed class AuthService(
                 user = await db.Users.FirstAsync(u => u.Phone == phone, ct);
                 isNew = false;
             }
+        }
+
+        // The fixed code is a development shortcut for test accounts only. A platform admin never signs in with it on any
+        // environment: that one account configures every clinic on the platform.
+        if (usedFixedOtp && user.Role == UserRole.PlatformAdmin)
+        {
+            throw new ApiException(ErrorCodes.OtpInvalid);
         }
 
         if (!user.IsActive)
@@ -214,13 +221,14 @@ public sealed class AuthService(
         db.RefreshTokens.Where(t => t.FamilyId == familyId && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
 
-    private async Task CheckOtpAsync(string phone, string code, CancellationToken ct)
+    // Returns whether the fixed development code answered, so the caller can refuse it for the accounts it must never open.
+    private async Task<bool> CheckOtpAsync(string phone, string code, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         if (fixedOtp is not null && code == fixedOtp.Code)
         {
             await db.OtpCodes.Where(o => o.Phone == phone).ExecuteDeleteAsync(ct);
-            return;
+            return true;
         }
 
         var otp = await db.OtpCodes.Where(o => o.Phone == phone).OrderByDescending(o => o.CreatedAt).FirstOrDefaultAsync(ct)
@@ -247,6 +255,7 @@ public sealed class AuthService(
         }
 
         await db.OtpCodes.Where(o => o.Phone == phone).ExecuteDeleteAsync(ct);
+        return false;
     }
 
     private async Task<AuthResponse> IssueAsync(User user, Guid familyId, bool isNew, CancellationToken ct, Guid? chosenClinic = null)
