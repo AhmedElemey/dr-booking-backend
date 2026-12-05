@@ -220,6 +220,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("changed_by_user_id");
 
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -249,6 +253,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
                     b.HasIndex("ChangedByUserId")
                         .HasDatabaseName("ix_appointment_status_corrections_changed_by_user_id");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_appointment_status_corrections_clinic_id");
 
                     b.ToTable("appointment_status_corrections", (string)null);
                 });
@@ -1343,6 +1350,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("numeric(12,2)")
                         .HasColumnName("amount_egp");
 
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -1372,6 +1383,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_payment_refunds");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_payment_refunds_clinic_id");
 
                     b.HasIndex("PaymentId")
                         .HasDatabaseName("ix_payment_refunds_payment_id");
@@ -2132,9 +2146,18 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_appointment_status_corrections_users_changed_by_user_id");
 
+                    b.HasOne("Moonlight.Api.Domain.Clinic", "Clinic")
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_appointment_status_corrections_clinics_clinic_id");
+
                     b.Navigation("Appointment");
 
                     b.Navigation("ChangedBy");
+
+                    b.Navigation("Clinic");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicFeatureOverride", b =>
@@ -2399,6 +2422,13 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
             modelBuilder.Entity("Moonlight.Api.Domain.PaymentRefund", b =>
                 {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", "Clinic")
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_payment_refunds_clinics_clinic_id");
+
                     b.HasOne("Moonlight.Api.Domain.Payment", "Payment")
                         .WithMany()
                         .HasForeignKey("PaymentId")
@@ -2411,6 +2441,8 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasForeignKey("RefundedByUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_payment_refunds_users_refunded_by_user_id");
+
+                    b.Navigation("Clinic");
 
                     b.Navigation("Payment");
 

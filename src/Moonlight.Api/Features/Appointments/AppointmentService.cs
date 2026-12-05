@@ -436,6 +436,7 @@ public sealed class AppointmentService(
         appointment.UpdatedAt = Now;
         db.AppointmentStatusCorrections.Add(new AppointmentStatusCorrection
         {
+            ClinicId = appointment.ClinicId,
             AppointmentId = appointment.Id,
             ChangedByUserId = current.Id,
             FromStatus = from,

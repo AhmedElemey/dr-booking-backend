@@ -6,6 +6,11 @@ public class AppointmentStatusCorrection
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    // The clinic whose visit was corrected, so a correction is never visible from another clinic's scope.
+    public Guid ClinicId { get; set; }
+
+    public Clinic? Clinic { get; set; }
+
     public Guid AppointmentId { get; set; }
 
     public Appointment? Appointment { get; set; }
