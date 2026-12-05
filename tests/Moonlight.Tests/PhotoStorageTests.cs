@@ -52,10 +52,23 @@ public sealed class PhotoStorageTests
         using var bucket = new RecordingS3();
         var storage = new S3PhotoStorage(Client(bucket.Endpoint), "drbooking-doctor-photos", "/uploads");
 
-        await storage.DeleteAsync("https://api.example.test/uploads/doctors/old.jpg", CancellationToken.None);
-        await storage.DeleteAsync("https://api.example.test/uploads/private-records/patient.pdf", CancellationToken.None);
+        await storage.DeleteAsync(PhotoRequest.PublicFolder, "https://api.example.test/uploads/doctors/old.jpg", CancellationToken.None);
+        await storage.DeleteAsync(PhotoRequest.PublicFolder, "https://api.example.test/uploads/private-records/patient.pdf", CancellationToken.None);
+        // A clinic image lives in its own folder, and a doctors path is not its key: each folder only ever deletes its own.
+        await storage.DeleteAsync(PhotoRequest.ClinicsFolder, "https://api.example.test/uploads/clinics/logo.png", CancellationToken.None);
+        await storage.DeleteAsync(PhotoRequest.ClinicsFolder, "https://api.example.test/uploads/doctors/old.jpg", CancellationToken.None);
 
-        Assert.Equal(["DELETE /drbooking-doctor-photos/doctors/old.jpg"], bucket.Requests);
+        Assert.Equal(["DELETE /drbooking-doctor-photos/doctors/old.jpg", "DELETE /drbooking-doctor-photos/clinics/logo.png"], bucket.Requests);
+    }
+
+    [Theory]
+    [InlineData("/uploads/clinics/logo.png", "logo.png")]
+    [InlineData("https://api.example.test/uploads/clinics/logo.png", "logo.png")]
+    public void A_clinic_image_resolves_under_the_clinics_folder_only(string publicPath, string name)
+    {
+        Assert.True(PhotoRequest.TryResolvePublicPath("/uploads", publicPath, PhotoRequest.ClinicsFolder, out var fileName));
+        Assert.Equal(name, fileName);
+        Assert.False(PhotoRequest.TryResolvePublicPath("/uploads", publicPath, PhotoRequest.PublicFolder, out _));
     }
 
     [Fact]

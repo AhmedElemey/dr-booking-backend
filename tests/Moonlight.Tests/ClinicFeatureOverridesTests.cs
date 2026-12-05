@@ -39,6 +39,8 @@ public sealed class ClinicFeatureOverridesTests(PostgresFixture db) : IClassFixt
         {
             NameAr = "ar",
             NameEn = "Overrides " + Guid.NewGuid().ToString("N"),
+            Slug = "overrides-" + Guid.NewGuid().ToString("N")[..8],
+            Region = "Cairo",
             AddressAr = "عنوان",
             AddressEn = "Address",
             City = "Cairo",

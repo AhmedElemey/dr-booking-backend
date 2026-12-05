@@ -107,6 +107,8 @@ public sealed class TestWorld(MoonlightApiFactory factory)
             {
                 NameAr = name + " ar",
                 NameEn = name,
+                Slug = Moonlight.Api.Common.Slug.From(name + "-" + Guid.NewGuid().ToString("N")[..6], "clinic"),
+                Region = Moonlight.Api.Infrastructure.ReferenceData.RegionOf(city),
                 AddressAr = "عنوان",
                 AddressEn = "Address",
                 City = city,

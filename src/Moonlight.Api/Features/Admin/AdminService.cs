@@ -18,7 +18,9 @@ public sealed record CreateClinicDto(
     string? Phone,
     double? Latitude,
     double? Longitude,
-    string? Timezone);
+    string? Timezone,
+    string? Slug,
+    string? Region);
 
 public sealed record SetActiveDto(bool? IsActive);
 
@@ -128,7 +130,10 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
         // dashboard shows more than one branch, so it must never block creating the second clinic here.
         var city = ReferenceData.Cities.FirstOrDefault(c => c.Equals(request.City?.Trim(), StringComparison.OrdinalIgnoreCase));
         var timezone = string.IsNullOrWhiteSpace(request.Timezone) ? Clinic.DefaultTimezone : request.Timezone.Trim();
+        // A clinic that names only its city sits in that city's governorate; naming a region overrides it.
+        var region = string.IsNullOrWhiteSpace(request.Region) ? (city is null ? null : ReferenceData.RegionOf(city)) : request.Region.Trim();
         new ValidationErrors()
+            .Require(region is not null && ReferenceData.Regions.Contains(region), "region", "region must be one of: " + string.Join(", ", ReferenceData.Regions))
             .RequireText(request.NameAr, "nameAr", 200)
             .RequireText(request.NameEn, "nameEn", 200)
             .RequireText(request.AddressAr, "addressAr", 500)
@@ -145,6 +150,8 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
         {
             NameAr = request.NameAr!.Trim(),
             NameEn = request.NameEn!.Trim(),
+            Slug = await UniqueClinicSlugAsync(request.Slug ?? request.NameEn!, ct),
+            Region = region!,
             AddressAr = request.AddressAr!.Trim(),
             AddressEn = request.AddressEn!.Trim(),
             City = city!,
@@ -270,6 +277,18 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
         staff.IsAdmin = isAdmin!.Value;
         await db.SaveChangesAsync(ct);
         return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, staff.ClinicId, null, staff.IsAdmin);
+    }
+
+    private async Task<string> UniqueClinicSlugAsync(string name, CancellationToken ct)
+    {
+        var baseSlug = Slug.From(name, "clinic");
+        var slug = baseSlug;
+        for (var n = 2; await db.Clinics.AnyAsync(c => c.Slug == slug, ct); n++)
+        {
+            slug = $"{baseSlug}-{n}";
+        }
+
+        return slug;
     }
 
     private async Task<string> UniqueSlugAsync(string nameEn, CancellationToken ct)

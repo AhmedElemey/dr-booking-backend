@@ -33,6 +33,8 @@ public static class DevSeeder
             {
                 NameAr = "عيادة سمايل كير",
                 NameEn = "Smile Care Clinic",
+                Slug = "smile-care",
+                Region = "Cairo",
                 AddressAr = "١٢ ميدان التحرير، وسط البلد، القاهرة",
                 AddressEn = "12 Tahrir Square, Downtown, Cairo",
                 City = "Cairo",
@@ -100,6 +102,8 @@ public static class DevSeeder
             {
                 NameAr = "عيادة برايت سمايل",
                 NameEn = "Bright Smile Clinic",
+                Slug = "bright-smile",
+                Region = "Alexandria",
                 AddressAr = "٥ شارع الكورنيش، الإسكندرية",
                 AddressEn = "5 Corniche Street, Alexandria",
                 City = "Alexandria",

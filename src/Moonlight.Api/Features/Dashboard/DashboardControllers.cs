@@ -162,4 +162,36 @@ public class DashboardClinicController(ClinicManagementService clinic) : Control
     [ProducesResponseType(typeof(ClinicDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public Task<ClinicDto> Update(UpdateClinicDto request, CancellationToken ct) => clinic.UpdateAsync(request, ct);
+
+    /// <summary>Upload the clinic's logo (multipart field <c>file</c>; jpeg, png or webp, at most 2 MB; admins only).</summary>
+    [HttpPut("logo")]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType(typeof(ClinicDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    public Task<ClinicDto> UploadLogo(IFormFile? file, CancellationToken ct) =>
+        clinic.UploadImageAsync(cover: false, file, BaseUrl, ct);
+
+    /// <summary>Remove the clinic's logo, from the page and from storage (admins only).</summary>
+    [HttpDelete("logo")]
+    [ProducesResponseType(typeof(ClinicDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    public Task<ClinicDto> DeleteLogo(CancellationToken ct) => clinic.ClearImageAsync(cover: false, ct);
+
+    /// <summary>Upload the clinic's cover image (multipart field <c>file</c>; jpeg, png or webp, at most 2 MB; admins only).</summary>
+    [HttpPut("cover")]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType(typeof(ClinicDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    public Task<ClinicDto> UploadCover(IFormFile? file, CancellationToken ct) =>
+        clinic.UploadImageAsync(cover: true, file, BaseUrl, ct);
+
+    /// <summary>Remove the clinic's cover image, from the page and from storage (admins only).</summary>
+    [HttpDelete("cover")]
+    [ProducesResponseType(typeof(ClinicDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    public Task<ClinicDto> DeleteCover(CancellationToken ct) => clinic.ClearImageAsync(cover: true, ct);
+
+    private string BaseUrl => $"{Request.Scheme}://{Request.Host}";
 }
