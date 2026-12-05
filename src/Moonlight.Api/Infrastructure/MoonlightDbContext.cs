@@ -352,7 +352,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(x => new { x.ClinicId, x.GivenOn });
             e.HasIndex(x => new { x.StaffMemberId, x.Status });
-            e.HasOne<StaffMember>().WithMany().HasForeignKey(x => x.StaffMemberId).OnDelete(DeleteBehavior.Cascade);
+            // Money rows are never removed by a delete: removing a staff record must not take an advance with it.
+            e.HasOne<StaffMember>().WithMany().HasForeignKey(x => x.StaffMemberId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_staff_advances_amount", "amount_egp > 0"));
         });
 
@@ -361,7 +362,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(x => x.AmountEgp).HasPrecision(12, 2);
             e.HasIndex(x => new { x.StaffAdvanceId, x.TakenOn });
             e.HasIndex(x => new { x.ClinicId, x.TakenOn });
-            e.HasOne<StaffAdvance>().WithMany().HasForeignKey(x => x.StaffAdvanceId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<StaffAdvance>().WithMany().HasForeignKey(x => x.StaffAdvanceId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_staff_advance_repayments_amount", "amount_egp > 0"));
         });
 

@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Moonlight.Api.Infrastructure.Migrations
 {
     [DbContext(typeof(MoonlightDbContext))]
-    [Migration("20261205231732_AddStaffAdvances")]
+    [Migration("20261205235321_AddStaffAdvances")]
     partial class AddStaffAdvances
     {
         /// <inheritdoc />
@@ -3164,7 +3164,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasOne("Moonlight.Api.Domain.StaffMember", null)
                         .WithMany()
                         .HasForeignKey("StaffMemberId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_staff_advances_staff_members_staff_member_id");
                 });
@@ -3174,7 +3174,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasOne("Moonlight.Api.Domain.StaffAdvance", null)
                         .WithMany()
                         .HasForeignKey("StaffAdvanceId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_staff_advance_repayments_staff_advances_staff_advance_id");
                 });

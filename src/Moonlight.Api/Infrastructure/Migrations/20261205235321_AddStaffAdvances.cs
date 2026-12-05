@@ -39,7 +39,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         column: x => x.staff_member_id,
                         principalTable: "staff_members",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
@@ -65,7 +65,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         column: x => x.staff_advance_id,
                         principalTable: "staff_advances",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateIndex(

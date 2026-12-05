@@ -746,6 +746,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/attendance/check-out",
         "GET /api/v1/dashboard/attendance/schedule/{staffMemberId}",
         "PUT /api/v1/dashboard/attendance/schedule/{staffMemberId}",
+        "GET /api/v1/dashboard/advances",
+        "GET /api/v1/dashboard/advances/balances",
         "GET /api/v1/dashboard/advances/{id}",
         "POST /api/v1/dashboard/advances",
         "POST /api/v1/dashboard/advances/{id}/cancel",
