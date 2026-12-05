@@ -34,26 +34,36 @@ public static class Totp
     }
 
     /// <summary>
-    /// Whether the code belongs to this secret, allowing one step either side so a slightly slow phone still signs in.
+    /// The step this code belongs to, or null when it belongs to none. The caller keeps the step so the same code
+    /// cannot be presented twice inside the thirty seconds it is valid for.
     /// </summary>
-    public static bool Verify(byte[] key, string? code, DateTimeOffset now, int window = 1)
+    public static long? MatchStep(byte[] key, string? code, DateTimeOffset now, int window = 1)
     {
         if (code is null || code.Length != Digits || !code.All(char.IsAsciiDigit))
         {
-            return false;
+            return null;
         }
 
-        for (var step = -window; step <= window; step++)
+        var current = now.ToUnixTimeSeconds() / StepSeconds;
+        var given = Encoding.ASCII.GetBytes(code);
+        for (var offset = -window; offset <= window; offset++)
         {
-            var expected = Encoding.ASCII.GetBytes(Code(key, now.AddSeconds(step * StepSeconds)));
-            if (CryptographicOperations.FixedTimeEquals(expected, Encoding.ASCII.GetBytes(code)))
+            var step = current + offset;
+            var expected = Encoding.ASCII.GetBytes(Code(key, DateTimeOffset.FromUnixTimeSeconds(step * StepSeconds)));
+            if (CryptographicOperations.FixedTimeEquals(expected, given))
             {
-                return true;
+                return step;
             }
         }
 
-        return false;
+        return null;
     }
+
+    /// <summary>
+    /// Whether the code belongs to this secret, allowing one step either side so a slightly slow phone still signs in.
+    /// </summary>
+    public static bool Verify(byte[] key, string? code, DateTimeOffset now, int window = 1) =>
+        MatchStep(key, code, now, window) is not null;
 
     /// <summary>The otpauth:// link an authenticator app reads out of the QR image.</summary>
     public static string OtpAuthUri(string issuer, string account, string secret) =>

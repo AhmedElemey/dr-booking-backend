@@ -48,6 +48,10 @@ public sealed class ConsoleOptions
     // signing sessions with the API's key.
     public string JwtKey { get; set; } = "";
 
+    // Console:SecretKey (Console__SecretKey). Encrypts the authenticator secrets at rest, so rotating the session key
+    // does not lock every enrolled admin out of the console. Both keys have to be set before the console is served.
+    public string SecretKey { get; set; } = "";
+
     public string Issuer { get; set; } = "dr-booking-console";
 
     public string Audience { get; set; } = "dr-booking-console";
@@ -64,7 +68,7 @@ public sealed class ConsoleOptions
 
     public int RecoveryCodeCount { get; set; } = 10;
 
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(JwtKey);
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(JwtKey) && !string.IsNullOrWhiteSpace(SecretKey);
 }
 
 public sealed class RateLimitOptions

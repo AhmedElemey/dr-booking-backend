@@ -15,6 +15,10 @@ public static class ConsoleRegistration
 
     public const string AdminPolicy = "ConsoleAdmin";
 
+    // The clinic API's own bearer scheme plus the console's, for the few clinic routes a console session may also open.
+    // "Bearer" is the clinic scheme's name; the console's is ConsoleOptions.Scheme.
+    public const string ClinicOrConsole = "Bearer,Console";
+
     public static void MapConsoleApi(this WebApplication app)
     {
         // Internal surface: kept out of the clinic API's OpenAPI document, which keeps its documented contract.

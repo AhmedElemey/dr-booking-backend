@@ -87,7 +87,7 @@ public sealed class ConsoleSignInService(
     {
         RequireConfigured();
         var user = await ChallengeUserAsync(challengeToken, ct);
-        if (user.TotpEnabledAt is null || user.TotpSecret is null)
+        if (user.TotpSecret is null)
         {
             throw new ApiException(ErrorCodes.ValidationFailed, "The authenticator has to be set up before signing in.");
         }
@@ -99,6 +99,7 @@ public sealed class ConsoleSignInService(
         }
 
         var passed = false;
+        long? acceptedStep = null;
         if (!string.IsNullOrWhiteSpace(recoveryCode))
         {
             var hash = HashRecoveryCode(recoveryCode);
@@ -110,8 +111,13 @@ public sealed class ConsoleSignInService(
                 passed = true;
             }
         }
-        else if (protector.TryUnprotect(user.TotpSecret, out var secret) && Totp.Verify(Totp.Base32Decode(secret), code, now))
+        else if (protector.TryUnprotect(user.TotpSecret, out var secret) &&
+                 Totp.MatchStep(Totp.Base32Decode(secret), code, now) is { } step &&
+                 !(user.TotpLastStep is { } lastUsed && step <= lastUsed))
         {
+            // A code from a step that has already been used is a replay, not a second sign-in, so it falls through to
+            // the failure path below and counts against the account like any other wrong code.
+            acceptedStep = step;
             passed = true;
         }
 
@@ -130,6 +136,14 @@ public sealed class ConsoleSignInService(
 
         user.TotpFailedAttempts = 0;
         user.TotpLockedUntil = null;
+        // The first correct code after enrolment is what switches the authenticator on. Until it arrives the second
+        // factor is not enabled, and the console is shut to that account.
+        user.TotpEnabledAt ??= now.UtcDateTime;
+        if (acceptedStep is { } used)
+        {
+            user.TotpLastStep = used;
+        }
+
         await db.SaveChangesAsync(ct);
 
         return new ConsoleSessionDto(tokens.CreateSessionToken(user), tokens.SessionExpiresAt);

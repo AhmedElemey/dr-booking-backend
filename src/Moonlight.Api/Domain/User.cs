@@ -29,6 +29,9 @@ public class User
     public int TotpFailedAttempts { get; set; }
 
     public DateTime? TotpLockedUntil { get; set; }
+
+    // The last thirty-second step a code was accepted for, so one code cannot be used twice inside its own step.
+    public long? TotpLastStep { get; set; }
 }
 
 // One console recovery code: stored hashed, shown once when it is created, and usable once.

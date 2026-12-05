@@ -2019,6 +2019,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("totp_failed_attempts");
 
+                    b.Property<long?>("TotpLastStep")
+                        .HasColumnType("bigint")
+                        .HasColumnName("totp_last_step");
+
                     b.Property<DateTime?>("TotpLockedUntil")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("totp_locked_until");

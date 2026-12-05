@@ -8,9 +8,10 @@ using Moonlight.Api.Common;
 namespace Moonlight.Api.Console.Auth;
 
 /// <summary>
-/// Keeps the authenticator secret unreadable in the database. The key comes from the console key, not from the data
-/// protection key ring, because that ring lives on the instance's disk and would make every secret unreadable after a
-/// deploy. Rotating the console key therefore means the enrolled authenticators have to be set up again.
+/// Keeps the authenticator secret unreadable in the database. The key is Console:SecretKey, deliberately not the
+/// console's session key: rotating the key that signs sessions must not make every enrolled authenticator unreadable,
+/// and it is not the data protection key ring either, which lives on the instance's disk and would do exactly that
+/// after a deploy. Rotating Console:SecretKey does mean enrolled authenticators have to be set up again.
 /// </summary>
 public sealed class ConsoleSecretProtector
 {
@@ -18,7 +19,7 @@ public sealed class ConsoleSecretProtector
 
     public ConsoleSecretProtector(IOptions<ConsoleOptions> options)
     {
-        _key = SHA256.HashData(Encoding.UTF8.GetBytes(options.Value.JwtKey));
+        _key = SHA256.HashData(Encoding.UTF8.GetBytes(options.Value.SecretKey));
     }
 
     public string Protect(string secret)

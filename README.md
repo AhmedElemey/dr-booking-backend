@@ -43,6 +43,7 @@ Environment variables use `__` for nesting (`Jwt__Key`).
 | `Jwt__Key` | dev key in `appsettings.Development.json` | HS256 signing key, at least 32 characters, **required** outside Development |
 | `Console__Jwt__Key` | empty | signing key for the platform console, at least 32 characters and different from `Jwt__Key`; empty means the console is not served and no console token is ever accepted |
 | `Console__TokenMinutes` | 30 | console session length; there is no refresh token |
+| `Console__SecretKey` | empty | encrypts the admins' authenticator secrets at rest, at least 32 characters and different from the two keys above; empty means the console is not served. Rotating it means every enrolled authenticator has to be set up again |
 | `Booking__MaxUpcomingPerClinic` | 3 | upcoming Confirmed appointments one account may hold in one clinic, family members included (also max 1 per doctor per clinic-local day) |
 | `Booking__MaxUpcomingPerAccount` | 6 | upcoming Confirmed appointments one account may hold across every clinic, family members included |
 | `Booking__PatientCancelWindowHours` | 2 | patients may cancel / reschedule until this long before the visit |
@@ -113,7 +114,9 @@ Public endpoints (anonymous):
 
 A disabled feature returns `application/problem+json` with `code: "FEATURE_DISABLED"`, `feature: "<key>"` and a title localized by `Accept-Language`.
 
-**Console pull.** When `Console__Url`, `Console__ClinicId` and `Console__ApiKey` are all set, a background service calls `GET {Url}/api/v1/clinics/{clinicId}/runtime-config` (header `X-Clinic-Key`) every `Console__RefreshSeconds` and expects `{ "features": { ... }, "updatedAt": "..." }`. Unknown keys are ignored and missing keys take the `clinic.config.json` default. Each good response is saved in the single-row `feature_state` table, so a restart while the console is down keeps the last switches. A failing console (timeout, error status, bad JSON) is logged and never affects the API: the previous switches stay in force.
+**Who signs in where.** A platform admin has no door through `/api/v1/auth`: the ordinary sign-in refuses that role whatever code it was given, and `/api/v1/admin` answers to a console session only, which needs the phone code and then the authenticator. The phone code reaches the admin the same way it reaches everyone else — SMS, or WhatsApp where that is on — so on a deployment whose SMS provider is the stub, the code exists only in the log line `SMS (stub) to <phone>: <code>` until a real provider is configured.
+
+**Console pull.** When `Console__Url`, `Console__ClinicId` and `Console__ApiKey` are all set, a background service calls `GET {Url}/api/v1/clinics/{clinicId}/runtime-config` (header `X-Clinic-Key`) every `Console__RefreshSeconds` and expects `{ "features": { ... }, "updatedAt": "..." }`. Unknown keys are ignored and missing keys take the `clinic.config.json` default. Each good response is saved in the single-row `feature_state` table, so a restart while the console is down keeps the last switches. A failing console (timeout, error status, bad JSON) is logged and never affects the API: the previous switches stay in force. This build's console does not serve that route yet, so the pull stays off.
 
 ## Phase 2 features
 

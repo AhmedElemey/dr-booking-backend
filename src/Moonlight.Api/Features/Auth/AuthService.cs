@@ -116,6 +116,14 @@ public sealed class AuthService(
     public async Task<AuthResponse> VerifyOtpAsync(string? phoneInput, string? code, CancellationToken ct)
     {
         var (user, isNew) = await VerifySignInCodeAsync(phoneInput, code, ct);
+
+        // A platform admin never takes a clinic token, whatever code it signed in with: the console is its only door and
+        // that door needs the authenticator. Without this, the phone code alone would open /api/v1/admin.
+        if (user.Role == UserRole.PlatformAdmin)
+        {
+            throw new ApiException(ErrorCodes.OtpInvalid);
+        }
+
         return await IssueAsync(user, Guid.NewGuid(), isNew, ct);
     }
 
