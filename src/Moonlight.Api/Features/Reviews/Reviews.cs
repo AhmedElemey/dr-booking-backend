@@ -62,6 +62,7 @@ public sealed class ReviewService(MoonlightDbContext db, CurrentUser current, Da
 
         var review = new Review
         {
+            ClinicId = appointment.Slot!.ClinicId,
             AppointmentId = appointmentId,
             DoctorId = appointment.Slot!.DoctorId,
             PatientUserId = userId,

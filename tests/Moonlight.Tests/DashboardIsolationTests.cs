@@ -115,6 +115,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             var now = _factory.Clock.UtcNow;
             var payment = new Payment
             {
+                ClinicId = _clinicB.Id,
                 AppointmentId = _appointmentB,
                 AmountEgp = 300m,
                 Status = PaymentStatus.Paid,
@@ -174,6 +175,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             };
             var review = new Review
             {
+                ClinicId = _clinicB.Id,
                 AppointmentId = _appointmentB,
                 DoctorId = _doctorB.Id,
                 PatientUserId = patientBUserId,
@@ -193,6 +195,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             };
             var waiting = new WaitingListEntry
             {
+                ClinicId = _clinicB.Id,
                 PatientUserId = patientBUserId,
                 DoctorId = _doctorB.Id,
                 Date = DateOnly.FromDateTime(now).AddDays(3),

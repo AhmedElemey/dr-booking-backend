@@ -179,6 +179,7 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         var appointment = await db.Appointments.AsNoTracking().FirstAsync(a => a.Id == appointmentId);
         var payment = new Payment
         {
+            ClinicId = appointment.ClinicId,
             AppointmentId = appointmentId,
             AmountEgp = appointment.PriceEgp ?? 500m,
             Status = PaymentStatus.Paid,

@@ -4,8 +4,11 @@ using Moonlight.Api.Domain;
 
 namespace Moonlight.Api.Infrastructure;
 
-public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : DbContext(options)
+public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, ClinicScope? clinicScope = null) : DbContext(options)
 {
+    // The clinic every query filter reads (see ClinicScope). A context built without a scope filters nothing.
+    private Guid? ScopeClinicId => clinicScope?.ClinicId;
+
     public DbSet<User> Users => Set<User>();
 
     public DbSet<Clinic> Clinics => Set<Clinic>();
@@ -135,11 +138,13 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
 
         modelBuilder.Entity<Service>(e =>
         {
+            e.HasIndex(s => s.ClinicId);
             e.Property(s => s.NameAr).HasMaxLength(200);
             e.Property(s => s.NameEn).HasMaxLength(200);
             e.Property(s => s.PriceEgp).HasPrecision(10, 2);
             e.HasIndex(s => s.DoctorId);
             e.HasOne<Doctor>().WithMany().HasForeignKey(s => s.DoctorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(s => s.ClinicId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_services_duration", "duration_minutes BETWEEN 15 AND 240"));
         });
 
@@ -167,6 +172,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
                 .HasFilter("status <> 'Cancelled'")
                 .HasDatabaseName("ux_appointments_active_slot");
             e.HasIndex(a => a.PatientUserId);
+            e.HasIndex(a => new { a.ClinicId, a.CreatedAt });
             e.HasIndex(a => a.CreatedAt)
                 .HasFilter("status = 'Confirmed' AND reminder_sent_at IS NULL")
                 .HasDatabaseName("ix_appointments_reminder_due");
@@ -175,6 +181,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
             e.HasOne(a => a.Patient).WithMany().HasForeignKey(a => a.PatientUserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(a => a.Service).WithMany().HasForeignKey(a => a.ServiceId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(a => a.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(a => a.ClinicId).OnDelete(DeleteBehavior.Restrict);
             e.Property(a => a.Mode).HasConversion<string>().HasMaxLength(20).HasDefaultValue(AppointmentMode.InPerson);
             e.Property(a => a.PriceEgp).HasPrecision(10, 2);
             e.Property(a => a.DiscountEgp).HasPrecision(10, 2);
@@ -261,6 +268,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
         {
             e.Property(w => w.Status).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(w => new { w.DoctorId, w.Date, w.Status });
+            e.HasIndex(w => w.ClinicId);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(w => w.ClinicId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(w => w.PatientUserId);
             e.HasIndex(w => new { w.PatientUserId, w.DoctorId, w.Date, w.FamilyMemberId })
                 .IsUnique()
@@ -309,6 +318,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
             e.HasIndex(p => p.AppointmentId, "ux_payments_live_checkout").IsUnique().HasFilter("status = 'Pending'").HasDatabaseName("ux_payments_live_checkout");
             e.HasIndex(p => new { p.Provider, p.ProviderRef });
             e.HasIndex(p => p.CreatedAt);
+            e.HasIndex(p => p.ClinicId);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(p => p.ClinicId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<InsuranceProvider>(e =>
@@ -371,12 +382,14 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
         {
             e.HasIndex(r => r.AppointmentId).IsUnique();
             e.HasIndex(r => new { r.DoctorId, r.Status, r.CreatedAt });
+            e.HasIndex(r => r.ClinicId);
             e.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
             e.Property(r => r.Comment).HasMaxLength(1000);
             e.Property(r => r.Reply).HasMaxLength(1000);
             e.ToTable(t => t.HasCheckConstraint("ck_reviews_rating", "rating BETWEEN 1 AND 5"));
             e.HasOne(r => r.Doctor).WithMany().HasForeignKey(r => r.DoctorId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(r => r.Patient).WithMany().HasForeignKey(r => r.PatientUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(r => r.ClinicId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Coupon>(e =>
@@ -458,5 +471,27 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options) : 
             e.Property(f => f.Id).ValueGeneratedNever();
             e.Property(f => f.Features).HasColumnType("jsonb");
         });
+
+        // Second line of defence (plan point 10): every clinic-owned table is filtered by the clinic of the request, so a
+        // query that forgets its own clinic check still cannot see another clinic's rows. With no clinic in the scope
+        // nothing is filtered: that is a patient request (their own rows are filtered by patient id), a background job or
+        // the platform admin console, and each of those says CrossClinic() where it relies on it.
+        modelBuilder.Entity<ClinicFeatureOverride>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<ClinicStaff>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<ClinicHoliday>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<WorkingHoursTemplate>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<Doctor>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<Service>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<Slot>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<Appointment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<Payment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<Review>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<WaitingListEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<Coupon>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<PatientRecordEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<ToothEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<OutboundMessage>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<MedicalRecordAccess>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<RecallCampaign>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
     }
 }

@@ -109,6 +109,7 @@ public class SlotManagementTests(PostgresFixture db) : IClassFixture<PostgresFix
         {
             d.Appointments.Add(new Appointment
             {
+                ClinicId = slot.ClinicId,
                 SlotId = slot.Id,
                 PatientUserId = patient.User!.Id,
                 CreatedByUserId = patient.User.Id,
