@@ -20,6 +20,12 @@ public sealed class ClinicFeatureScopeFilter(FeatureService features, CurrentUse
         {
             clinic.CrossClinic();
         }
+        // Fail closed: a clinic role whose token carries no clinic is refused. Serving it with the scope unset would
+        // read every clinic's rows, which is the one thing the filters exist to prevent.
+        else if (current.IsAuthenticated && current.Role is UserRole.Doctor or UserRole.ClinicStaff)
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
 
         using var scope = features.UseClinic(current.ClinicId);
         await next();

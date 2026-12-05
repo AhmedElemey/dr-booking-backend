@@ -477,6 +477,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         // nothing is filtered: that is a patient request (their own rows are filtered by patient id), a background job or
         // the platform admin console, and each of those says CrossClinic() where it relies on it.
         modelBuilder.Entity<ClinicFeatureOverride>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<ClinicStaff>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicHoliday>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WorkingHoursTemplate>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Doctor>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
