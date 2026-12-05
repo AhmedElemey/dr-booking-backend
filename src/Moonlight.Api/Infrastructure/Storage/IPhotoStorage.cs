@@ -19,10 +19,11 @@ public interface IPhotoStorage
     Task<Stream?> OpenAsync(string folder, string fileName, CancellationToken ct);
 
     /// <summary>
-    /// Deletes a photo the doctor row used to point at, given the public URL (or path) that was stored for it. A value that
-    /// is not a plain file under this storage's doctors folder, and an object that is already gone, are both ignored.
+    /// Deletes a photo the row used to point at, given the folder it was stored in and the public URL (or path) that was
+    /// stored for it. A value that is not a plain file under that folder, and an object that is already gone, are both
+    /// ignored.
     /// </summary>
-    Task DeleteAsync(string publicPath, CancellationToken ct);
+    Task DeleteAsync(string folder, string publicPath, CancellationToken ct);
 }
 
 // Local disk for development; an S3-compatible implementation replaces it in production (M6).
@@ -47,14 +48,14 @@ public sealed class LocalDiskPhotoStorage(IOptions<StorageOptions> options, IHos
         return Task.FromResult<Stream?>(File.Exists(path) ? File.OpenRead(path) : null);
     }
 
-    public Task DeleteAsync(string publicPath, CancellationToken ct)
+    public Task DeleteAsync(string folder, string publicPath, CancellationToken ct)
     {
-        if (!PhotoRequest.TryResolvePublicPath(options.Value.RequestPath, publicPath, out var fileName))
+        if (!PhotoRequest.TryResolvePublicPath(options.Value.RequestPath, publicPath, folder, out var fileName))
         {
             return Task.CompletedTask;
         }
 
-        var path = Path.Combine(Root(options.Value, environment), PhotoRequest.PublicFolder, fileName);
+        var path = Path.Combine(Root(options.Value, environment), folder, fileName);
         if (File.Exists(path))
         {
             File.Delete(path);
@@ -135,16 +136,16 @@ public sealed class S3PhotoStorage(IAmazonS3 client, string bucket, string reque
         }
     }
 
-    public async Task DeleteAsync(string publicPath, CancellationToken ct)
+    public async Task DeleteAsync(string folder, string publicPath, CancellationToken ct)
     {
-        if (!PhotoRequest.TryResolvePublicPath(requestPath, publicPath, out var fileName))
+        if (!PhotoRequest.TryResolvePublicPath(requestPath, publicPath, folder, out var fileName))
         {
             return;
         }
 
         try
         {
-            await client.DeleteObjectAsync(bucket, $"{PhotoRequest.PublicFolder}/{fileName}", ct);
+            await client.DeleteObjectAsync(bucket, $"{folder}/{fileName}", ct);
         }
         catch (AmazonS3Exception e) when (e.StatusCode == HttpStatusCode.NotFound)
         {

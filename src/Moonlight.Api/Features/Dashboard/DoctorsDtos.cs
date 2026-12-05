@@ -37,6 +37,8 @@ public sealed record ClinicDto(
     Guid Id,
     string NameAr,
     string NameEn,
+    string Slug,
+    string Region,
     string AddressAr,
     string AddressEn,
     string City,
@@ -45,7 +47,9 @@ public sealed record ClinicDto(
     string Phone,
     string Timezone,
     bool IsActive,
-    bool ShowPrices);
+    bool ShowPrices,
+    string? LogoUrl,
+    string? CoverImageUrl);
 
 public sealed record UpdateClinicDto(
     string? NameAr,
@@ -53,10 +57,13 @@ public sealed record UpdateClinicDto(
     string? AddressAr,
     string? AddressEn,
     string? City,
+    string? Region,
     string? Phone,
     double? Latitude,
     double? Longitude,
-    bool? ShowPrices);
+    bool? ShowPrices,
+    string? LogoUrl,
+    string? CoverImageUrl);
 
 public sealed record ManagedSlotDto(
     Guid Id,

@@ -38,4 +38,31 @@ public static class ReferenceData
         "Hurghada",
         "Sharm El Sheikh",
     ];
+
+    // The governorates the platform's cities sit in, so a patient can search by region and not only by town.
+    public static readonly string[] Regions =
+    [
+        "Cairo",
+        "Giza",
+        "Alexandria",
+        "Dakahlia",
+        "Gharbia",
+        "Port Said",
+        "Suez",
+        "Ismailia",
+        "Luxor",
+        "Aswan",
+        "Red Sea",
+        "South Sinai",
+    ];
+
+    // The region a city belongs to: the default a clinic gets when it names only its city.
+    public static string RegionOf(string city) => city switch
+    {
+        "Mansoura" => "Dakahlia",
+        "Tanta" => "Gharbia",
+        "Hurghada" => "Red Sea",
+        "Sharm El Sheikh" => "South Sinai",
+        _ => city,
+    };
 }

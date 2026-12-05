@@ -278,6 +278,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("city");
 
+                    b.Property<string>("CoverImageUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cover_image_url");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -293,6 +298,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Property<double?>("Latitude")
                         .HasColumnType("double precision")
                         .HasColumnName("latitude");
+
+                    b.Property<string>("LogoUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("logo_url");
 
                     b.Property<double?>("Longitude")
                         .HasColumnType("double precision")
@@ -316,9 +326,21 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(30)")
                         .HasColumnName("phone");
 
+                    b.Property<string>("Region")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("region");
+
                     b.Property<bool>("ShowPrices")
                         .HasColumnType("boolean")
                         .HasColumnName("show_prices");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("slug");
 
                     b.Property<string>("Timezone")
                         .IsRequired()
@@ -328,6 +350,13 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_clinics");
+
+                    b.HasIndex("Region")
+                        .HasDatabaseName("ix_clinics_region");
+
+                    b.HasIndex("Slug")
+                        .IsUnique()
+                        .HasDatabaseName("ix_clinics_slug");
 
                     b.ToTable("clinics", (string)null);
                 });

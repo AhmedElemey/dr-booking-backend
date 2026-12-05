@@ -53,6 +53,18 @@ public sealed class DashboardScope(MoonlightDbContext db, CurrentUser current)
     public async Task<Doctor> RequireDoctorAsync(Guid doctorId, CancellationToken ct) =>
         await Doctors().Include(d => d.Clinic).FirstOrDefaultAsync(d => d.Id == doctorId, ct) ?? throw ApiException.NotFound();
 
+    // What the clinic shows the public (its logo and cover) is an admin's call, not every staff member's.
+    public async Task RequireClinicAdminAsync(CancellationToken ct)
+    {
+        var clinicId = ClinicId;
+        var userId = current.Id;
+        var isAdmin = await db.ClinicStaff.AsNoTracking().AnyAsync(s => s.UserId == userId && s.ClinicId == clinicId && s.IsAdmin, ct);
+        if (!isAdmin)
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+    }
+
     public async Task<Clinic> RequireClinicAsync(CancellationToken ct)
     {
         var clinicId = ClinicId;

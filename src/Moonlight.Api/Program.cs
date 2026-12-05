@@ -113,13 +113,14 @@ app.UseAuthorization();
 app.MapHealthEndpoint();
 app.MapGet($"{storage.RequestPath.TrimEnd('/')}/{{folder}}/{{file}}", async (string folder, string file, IPhotoStorage photos, HttpContext http, CancellationToken ct) =>
 {
-    // Only /uploads/doctors/<name> is served; a private folder, a path or an encoded traversal is a 404 before storage.
+    // Only /uploads/doctors/<name> and /uploads/clinics/<name> are served; a private folder, a path or an encoded
+    // traversal is a 404 before storage.
     if (!PhotoRequest.TryResolve(folder, file, out var fileName))
     {
         return Results.NotFound();
     }
 
-    var stream = await photos.OpenAsync(PhotoRequest.PublicFolder, fileName, ct);
+    var stream = await photos.OpenAsync(folder, fileName, ct);
     if (stream is null)
     {
         return Results.NotFound();
