@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Family;
 using Moonlight.Api.Features.Flags;
@@ -356,8 +357,7 @@ public sealed partial class RecordsService(
     // caller's clinic already has in scope.
     public async Task<List<MedicalRecordAccessDto>> ListAccessAsync(Guid userId, CancellationToken ct)
     {
-        var isAdmin = current.Role == UserRole.ClinicStaff
-            && await db.ClinicStaff.AnyAsync(s => s.UserId == current.Id && s.ClinicId == scope.ClinicId && s.IsAdmin, ct);
+        var isAdmin = current.Role == UserRole.ClinicStaff && await db.IsClinicAdminAsync(current.Id, scope.ClinicId, ct);
         if (!isAdmin)
         {
             throw new ApiException(ErrorCodes.Forbidden);

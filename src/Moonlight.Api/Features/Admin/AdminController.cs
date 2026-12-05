@@ -77,6 +77,16 @@ public class AdminController(AdminService admin) : ControllerBase
     public Task<AdminUserDto> SetUserActive(Guid id, SetActiveDto request, CancellationToken ct) =>
         admin.SetUserActiveAsync(id, request.IsActive, ct);
 
+    /// <summary>Remove a person's membership of one clinic. The sessions that answered for that clinic end with it.</summary>
+    [HttpDelete("users/{id:guid}/clinics/{clinicId:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> RemoveMembership(Guid id, Guid clinicId, CancellationToken ct)
+    {
+        await admin.RemoveMembershipAsync(id, clinicId, ct);
+        return NoContent();
+    }
+
     /// <summary>Grant or revoke the clinic-admin flag on a clinic staff account. Only ClinicStaff accounts carry the flag.</summary>
     [HttpPatch("users/{id:guid}/admin")]
     [ProducesResponseType(typeof(AdminUserDto), StatusCodes.Status200OK)]

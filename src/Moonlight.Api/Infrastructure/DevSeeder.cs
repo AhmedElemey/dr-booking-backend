@@ -53,6 +53,8 @@ public static class DevSeeder
             db.ClinicStaff.Add(new ClinicStaff { UserId = staff.Id, ClinicId = clinic.Id });
         }
 
+        await EnsureMembershipAsync(db, staff.Id, clinic.Id, UserRole.ClinicStaff, false, now, ct);
+
         var doctors = new[]
         {
             await EnsureDoctorAsync(db, clinic, DoctorAmrPhone, "dr-amr-hassan", "د. عمرو حسن", "Dr. Amr Hassan", ReferenceData.GeneralDentistryId,
@@ -124,6 +126,8 @@ public static class DevSeeder
             {
                 db.ClinicStaff.Add(new ClinicStaff { UserId = user.Id, ClinicId = clinic.Id, IsAdmin = isAdmin });
             }
+
+            await EnsureMembershipAsync(db, user.Id, clinic.Id, UserRole.ClinicStaff, isAdmin, now, ct);
         }
 
         var doctor = await EnsureDoctorAsync(db, clinic, SecondClinicDoctorPhone, "dr-laila-adel", "د. ليلى عادل", "Dr. Laila Adel", ReferenceData.GeneralDentistryId,
@@ -174,7 +178,17 @@ public static class DevSeeder
             db.Doctors.Add(doctor);
         }
 
+        await EnsureMembershipAsync(db, user.Id, clinic.Id, UserRole.Doctor, false, now, ct);
         return doctor;
+    }
+
+    // One membership per (person, clinic): the seeder is idempotent, so it only adds what is missing.
+    private static async Task EnsureMembershipAsync(MoonlightDbContext db, Guid userId, Guid clinicId, UserRole role, bool isClinicAdmin, DateTime now, CancellationToken ct)
+    {
+        if (!await db.Memberships.AnyAsync(m => m.UserId == userId && m.ClinicId == clinicId, ct))
+        {
+            db.Memberships.Add(new Membership { UserId = userId, ClinicId = clinicId, Role = role, IsClinicAdmin = isClinicAdmin, CreatedAt = now });
+        }
     }
 
     private static async Task EnsureServicesAsync(MoonlightDbContext db, Doctor doctor, CancellationToken ct)

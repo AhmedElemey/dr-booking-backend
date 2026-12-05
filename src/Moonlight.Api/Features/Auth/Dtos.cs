@@ -22,4 +22,16 @@ public sealed record UserDto(
     bool WhatsAppOptIn,
     bool MarketingOptIn);
 
-public sealed record AuthResponse(string AccessToken, string RefreshToken, int ExpiresIn, bool IsNewUser, UserDto User);
+/// <summary>One clinic this person may act for, and the role they hold there. The app shows these after login.</summary>
+public sealed record MembershipDto(Guid ClinicId, string ClinicNameAr, string ClinicNameEn, UserRole Role, bool IsClinicAdmin, Guid? DoctorId);
+
+public sealed record AuthResponse(
+    string AccessToken,
+    string RefreshToken,
+    int ExpiresIn,
+    bool IsNewUser,
+    UserDto User,
+    IReadOnlyList<MembershipDto> Memberships);
+
+/// <summary>The clinic a person with more than one membership signs in to.</summary>
+public sealed record ChooseClinicDto(Guid? ClinicId);

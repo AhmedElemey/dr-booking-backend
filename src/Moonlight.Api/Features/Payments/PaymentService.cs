@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Promotions;
@@ -414,7 +415,8 @@ public sealed class PaymentService(
         }
 
         var userId = current.Id;
-        if (!await db.ClinicStaff.AsNoTracking().AnyAsync(s => s.UserId == userId && s.IsAdmin, ct))
+        var clinicId = current.ClinicId ?? throw new ApiException(ErrorCodes.Forbidden);
+        if (!await db.IsClinicAdminAsync(userId, clinicId, ct))
         {
             throw new ApiException(ErrorCodes.Forbidden, "Only a clinic admin or the visit's doctor can refund a payment.");
         }
