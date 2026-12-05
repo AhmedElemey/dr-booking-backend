@@ -25,6 +25,7 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
     private Guid _memberB;
     private Guid _waitingB;
     private Guid _reviewB;
+    private Guid _deviceTokenB;
 
     public async Task InitializeAsync()
     {
@@ -72,8 +73,11 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
             d.Payments.Add(payment);
             d.PatientRecordEntries.Add(record);
             d.Reviews.Add(review);
+            var device = new DeviceToken { UserId = ownerB, FcmToken = "fake-device-token-" + Guid.NewGuid().ToString("N"), Platform = DevicePlatform.Android, CreatedAt = now };
             d.WaitingListEntries.Add(waiting);
+            d.DeviceTokens.Add(device);
             await d.SaveChangesAsync();
+            _deviceTokenB = device.Id;
             _memberB = member.Id;
             _paymentB = payment.Id;
             _recordB = record.Id;
@@ -105,6 +109,7 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
             ["DELETE /api/v1/me/family/{id}"] = () => _patientA.DeleteAsync($"/api/v1/me/family/{_memberB}"),
             ["POST /api/v1/appointments (family member of B)"] = () => _patientA.PostAsync("/api/v1/appointments", new { slotId = _spareSlot.Id, familyMemberId = _memberB }),
             ["POST /api/v1/waiting-list (family member of B)"] = () => _patientA.PostAsync("/api/v1/waiting-list", new { doctorId = _doctor.Id, date = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(4).ToString("yyyy-MM-dd"), familyMemberId = _memberB }),
+            ["DELETE /api/v1/me/device-tokens/{id}"] = () => _patientA.DeleteAsync($"/api/v1/me/device-tokens/{_deviceTokenB}"),
             ["DELETE /api/v1/waiting-list/{id}"] = () => _patientA.DeleteAsync($"/api/v1/waiting-list/{_waitingB}"),
         };
     }
@@ -125,6 +130,7 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
             (await d.Appointments.CountAsync(x => x.PatientUserId == ownerB)).ToString(),
             (await d.Appointments.CountAsync(x => x.PatientUserId == _patientA.User!.Id)).ToString(),
             (await d.WaitingListEntries.CountAsync()).ToString(),
+            (await d.DeviceTokens.CountAsync(x => x.Id == _deviceTokenB)).ToString(),
             (await d.PatientRecordEntries.CountAsync(x => x.PatientUserId == ownerB)).ToString(),
         };
         return string.Join("|", parts);
@@ -171,5 +177,37 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
                 Assert.DoesNotContain(id, body, StringComparison.OrdinalIgnoreCase);
             }
         }
+    }
+
+    // A new patient route that takes an id fails here until it has a case above.
+    [Fact]
+    public void Every_patient_route_with_an_id_has_a_case()
+    {
+        var source = _factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>();
+        var routes = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var endpoint in source.Endpoints.OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>())
+        {
+            var pattern = endpoint.RoutePattern.RawText ?? "";
+            if (!pattern.StartsWith("api/v1/", StringComparison.Ordinal) || pattern.StartsWith("api/v1/dashboard", StringComparison.Ordinal) || !pattern.Contains('{'))
+            {
+                continue;
+            }
+
+            var roles = endpoint.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>().Select(a => a.Roles).Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
+            if (roles.Count == 0 || !roles.All(r => r!.Split(',').Select(x => x.Trim()).Contains(Roles.Patient)))
+            {
+                continue;
+            }
+
+            var path = "/" + System.Text.RegularExpressions.Regex.Replace(pattern, @"\{([^}:]+)(:[^}]*)?\}", "{$1}");
+            foreach (var method in endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods ?? [])
+            {
+                routes.Add($"{method} {path}");
+            }
+        }
+
+        Assert.NotEmpty(routes);
+        var covered = Cases().Keys.Select(k => k.Split(" (")[0].Split('?')[0]).ToHashSet(StringComparer.Ordinal);
+        Assert.Empty(routes.Where(r => !covered.Contains(r)));
     }
 }

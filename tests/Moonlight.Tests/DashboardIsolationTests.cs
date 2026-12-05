@@ -538,7 +538,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     }
 
     // A query string can name clinic B too. A collection must answer for the caller's clinic only: the filter finds nothing
-    // of B's (200 without any id of B) or the caller is refused by role (doctor), never a row of B.
+    // of B's (200 without any id of B) or the doctor is refused on a route listed in DoctorRejectedByRole, never a row of B.
     [Fact]
     public async Task A_query_string_naming_clinic_B_never_returns_a_row_of_B()
     {
@@ -568,7 +568,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             foreach (var url in urls)
             {
                 var response = await session.GetAsync(url);
-                var refusedByRole = actor == Actor.Doctor && response.StatusCode == 403;
+                var route = "GET " + url.Split('?')[0];
+                var refusedByRole = actor == Actor.Doctor && DoctorRejectedByRole.Contains(route) && response.StatusCode == 403;
                 var emptyForA = response.StatusCode == 200 && !LeaksB(response);
                 var notFound = response.StatusCode == 404;
                 if (!refusedByRole && !emptyForA && !notFound)
