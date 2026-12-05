@@ -3,6 +3,7 @@ using System.Net.Mime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
@@ -22,7 +23,7 @@ public sealed record DeviceTokenIdDto(Guid Id);
 [Authorize]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
-public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvider clock) : ControllerBase
+public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvider clock, IOptions<NotificationsOptions> notifications) : ControllerBase
 {
     /// <summary>The current user, with doctorId / clinicId for doctors and staff.</summary>
     [HttpGet]
@@ -59,7 +60,10 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
         return await db.ToDtoAsync(user, ct);
     }
 
-    /// <summary>Register (or re-assign) an FCM device token for push notifications. Idempotent by token.</summary>
+    /// <summary>
+    /// Register (or re-assign) an FCM device token for push notifications. Idempotent by token. An account keeps at most
+    /// Notifications:MaxDevicesPerAccount devices; registering one more drops the oldest, so an old phone stops receiving.
+    /// </summary>
     [HttpPut("device-tokens")]
     [Authorize(Roles = Roles.Patient)]
     [ProducesResponseType(typeof(DeviceTokenIdDto), StatusCodes.Status200OK)]
@@ -73,15 +77,18 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
             .ThrowIfAny();
 
         var token = request.Token!.Trim();
+        var now = clock.GetUtcNow().UtcDateTime;
         var existing = await db.DeviceTokens.FirstOrDefaultAsync(t => t.FcmToken == token, ct);
         if (existing is null)
         {
-            existing = new DeviceToken { FcmToken = token, CreatedAt = clock.GetUtcNow().UtcDateTime };
+            existing = new DeviceToken { FcmToken = token, CreatedAt = now, LastSeenAt = now };
             db.DeviceTokens.Add(existing);
         }
 
         existing.UserId = current.Id;
         existing.Platform = request.Platform!.Value;
+        // Registering again is this device saying it is still here; the app does it every time it opens.
+        existing.LastSeenAt = now;
         try
         {
             await db.SaveChangesAsync(ct);
@@ -92,6 +99,8 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
             db.Entry(existing).State = EntityState.Detached;
             existing = await db.DeviceTokens.FirstAsync(t => t.FcmToken == token, ct);
         }
+
+        await DropStaleDevicesAsync(ct);
 
         return new DeviceTokenIdDto(existing.Id);
     }
@@ -107,6 +116,25 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
         var userId = current.Id;
         var deleted = await db.DeviceTokens.Where(t => t.Id == id && t.UserId == userId).ExecuteDeleteAsync(ct);
         return deleted == 0 ? throw ApiException.NotFound() : NoContent();
+    }
+
+    // The cap is per account, not per token, and "stale" means silent the longest: a phone that registers again is in
+    // use, however long ago it first appeared, so LastSeenAt decides and CreatedAt only breaks a tie.
+    private async Task DropStaleDevicesAsync(CancellationToken ct)
+    {
+        var cap = Math.Max(1, notifications.Value.MaxDevicesPerAccount);
+        var userId = current.Id;
+        var tokens = await db.DeviceTokens.Where(t => t.UserId == userId)
+            .OrderByDescending(t => t.LastSeenAt).ThenByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id)
+            .Select(t => t.Id)
+            .ToListAsync(ct);
+        if (tokens.Count <= cap)
+        {
+            return;
+        }
+
+        var stale = tokens.Skip(cap).ToList();
+        await db.DeviceTokens.Where(t => stale.Contains(t.Id)).ExecuteDeleteAsync(ct);
     }
 
     private async Task<User> LoadUserAsync(CancellationToken ct)
