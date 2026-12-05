@@ -63,6 +63,18 @@ app.UseRequestErrorCounting();
 app.UseExceptionHandler();
 app.UseStatusCodePages(context => Problems.WriteAsync(context.HttpContext, ErrorCodes.FromStatus(context.HttpContext.Response.StatusCode)));
 
+// The schema is brought up to date here when Database:MigrateOnStartup is on, before anything reads a table. The
+// switch is independent of the environment and of demo seeding: a deployed instance can migrate without synthetic
+// data. Off by default, so a local run and the tests keep the database they were handed. Instances that start together
+// queue on an advisory lock inside the runner, and the ones that lose the race find nothing left to apply.
+if (builder.Configuration.GetValue(StartupMigration.FlagKey, false))
+{
+    using var migrationScope = app.Services.CreateScope();
+    await StartupMigration.RunAsync(
+        migrationScope.ServiceProvider.GetRequiredService<MoonlightDbContext>(),
+        app.Logger);
+}
+
 var clinicName = app.Services.GetRequiredService<ClinicConfig>().Name.En;
 if (app.Environment.IsDevelopment() || builder.Configuration.GetValue("Demo:SeedSyntheticData", false))
 {

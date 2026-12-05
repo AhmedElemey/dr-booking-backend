@@ -37,3 +37,21 @@ ReverseProxy__KnownNetworks__22=2c0f:f248::/32
 Cloudflare ranges come from https://www.cloudflare.com/ips-v4 and https://www.cloudflare.com/ips-v6. Re-check them every few months (https://www.cloudflare.com/ips/) and update `ReverseProxy__KnownNetworks__N`. `ASPNETCORE_FORWARDEDHEADERS_ENABLED` must stay unset.
 
 After deploy, confirm two different clients get separate rate-limit buckets. `TrustedForwardingTests` covers `[client, Cloudflare, 10.x]` and `[1.2.3.4, client, Cloudflare, 10.x]` from `::1`; both resolve to the client.
+
+## Schema migrations at startup
+
+`Database__MigrateOnStartup=true` makes the instance apply the EF migrations before it serves its first request. It is
+off by default and stands on its own: it does not need `Demo__SeedSyntheticData`, and it does not depend on the
+environment. Set it on a service that owns its database, then restart to pick up a new migration.
+
+The migration runs under a Postgres advisory lock (`pg_advisory_lock(0x6D6F6F6E6C696768)`), held on the migrating
+connection for the whole run:
+
+- **One instance:** it takes the lock, applies whatever is pending, releases the lock and starts serving.
+- **Several instances starting together:** the first takes the lock and migrates. The others block on the lock instead
+  of migrating alongside it, then find the schema current and start serving. The lock is session-scoped, so a crashed
+  instance releases it when Postgres ends its session.
+- **Already current:** the runner logs `Database schema is current` and does nothing.
+
+Leave the flag off on a service whose schema is managed elsewhere, so two deployments never race to create the same
+tables.
