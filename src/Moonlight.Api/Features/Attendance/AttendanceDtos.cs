@@ -15,5 +15,8 @@ public sealed record AttendanceDayDto(DateOnly WorkDate, bool Scheduled, bool Ab
 /// <summary>A person's days in the range, with the totals the report shows.</summary>
 public sealed record StaffAttendanceDto(Guid StaffMemberId, string FullName, int LateMinutes, int MinutesWorked, int AbsentDays, List<AttendanceDayDto> Days);
 
-/// <summary>An admin clocking someone in or out on their behalf.</summary>
-public sealed record StaffCheckDto(Guid StaffMemberId, string? Note);
+/// <summary>
+/// An admin clocking someone in or out on their behalf. <c>At</c> and <c>Reason</c> are the correction: with an instant
+/// the admin is fixing a day that was not recorded when it happened, the reason is required, and the change is audited.
+/// </summary>
+public sealed record StaffCheckDto(Guid StaffMemberId, string? Note, DateTime? At, string? Reason);

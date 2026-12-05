@@ -307,6 +307,9 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
         modelBuilder.Entity<AttendanceEntry>(e =>
         {
+            // One open entry per person: two simultaneous check-ins cannot both land, whatever the app does.
+            e.HasIndex(x => x.StaffMemberId).IsUnique().HasFilter("checked_out_at IS NULL");
+
             e.Property(x => x.Note).HasMaxLength(500);
             e.HasIndex(x => new { x.StaffMemberId, x.WorkDate });
             e.HasIndex(x => new { x.ClinicId, x.WorkDate });

@@ -351,6 +351,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_attendance_entries");
 
+                    b.HasIndex("StaffMemberId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_attendance_entries_staff_member_id")
+                        .HasFilter("checked_out_at IS NULL");
+
                     b.HasIndex("ClinicId", "WorkDate")
                         .HasDatabaseName("ix_attendance_entries_clinic_id_work_date");
 

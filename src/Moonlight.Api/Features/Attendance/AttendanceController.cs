@@ -31,22 +31,28 @@ public class AttendanceController(AttendanceService attendance) : ControllerBase
     public Task<List<StaffAttendanceDto>> Report(DateOnly? from, DateOnly? to, Guid? staffMemberId, CancellationToken ct) =>
         attendance.ReportForClinicAsync(from, to, staffMemberId, ct);
 
-    /// <summary>Clock someone in. A second check-in while one is still open answers 409.</summary>
+    /// <summary>
+    /// Clock someone in. A second check-in while one is still open answers 409. With <c>at</c> and <c>reason</c> this is a
+    /// correction for a day that was not recorded when it happened, and it is written to the clinic audit.
+    /// </summary>
     [HttpPost("check-in")]
     [ProducesResponseType(typeof(AttendanceEntryDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CheckIn(StaffCheckDto request, CancellationToken ct)
     {
-        var entry = await attendance.CheckInForAsync(request.StaffMemberId, request.Note, ct);
+        var entry = await attendance.CheckInForAsync(request.StaffMemberId, request.Note, request.At, request.Reason, ct);
         return Created($"/api/v1/dashboard/attendance/{entry.Id}", entry);
     }
 
-    /// <summary>Clock someone out: closes the entry that is open. Nothing open answers 409.</summary>
+    /// <summary>
+    /// Clock someone out: closes the entry that is open. Nothing open answers 409. With <c>at</c> and <c>reason</c> this is
+    /// a correction, and it is written to the clinic audit.
+    /// </summary>
     [HttpPost("check-out")]
     [ProducesResponseType(typeof(AttendanceEntryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
     public Task<AttendanceEntryDto> CheckOut(StaffCheckDto request, CancellationToken ct) =>
-        attendance.CheckOutForAsync(request.StaffMemberId, ct);
+        attendance.CheckOutForAsync(request.StaffMemberId, request.At, request.Reason, ct);
 
     /// <summary>The schedule in force today for this person.</summary>
     [HttpGet("schedule/{staffMemberId:guid}")]

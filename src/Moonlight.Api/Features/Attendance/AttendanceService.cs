@@ -29,7 +29,7 @@ public sealed class AttendanceService(
     public async Task<StaffAttendanceDto> MineAsync(DateOnly? from, DateOnly? to, CancellationToken ct)
     {
         var staff = await OwnStaffAsync(ct);
-        var (start, end) = Range(from, to);
+        var (start, end) = await RangeAsync(from, to, ct);
         return (await ReportAsync(start, end, staff.Id, ct)).Single();
     }
 
@@ -37,14 +37,14 @@ public sealed class AttendanceService(
     public async Task<AttendanceEntryDto> CheckInMineAsync(string? note, CancellationToken ct)
     {
         var staff = await OwnStaffAsync(ct);
-        return await CheckInAsync(staff, note, ct);
+        return await CheckInAsync(staff, note, null, null, ct);
     }
 
     /// <summary>Clock myself out: closes the entry that is open.</summary>
     public async Task<AttendanceEntryDto> CheckOutMineAsync(CancellationToken ct)
     {
         var staff = await OwnStaffAsync(ct);
-        return await CheckOutAsync(staff, ct);
+        return await CheckOutAsync(staff, null, null, ct);
     }
 
     // ---- the clinic admin's side ----
@@ -53,20 +53,20 @@ public sealed class AttendanceService(
     public async Task<List<StaffAttendanceDto>> ReportForClinicAsync(DateOnly? from, DateOnly? to, Guid? staffMemberId, CancellationToken ct)
     {
         await scope.RequireClinicAdminAsync(ct);
-        var (start, end) = Range(from, to);
+        var (start, end) = await RangeAsync(from, to, ct);
         return await ReportAsync(start, end, staffMemberId, ct);
     }
 
-    public async Task<AttendanceEntryDto> CheckInForAsync(Guid staffMemberId, string? note, CancellationToken ct)
+    public async Task<AttendanceEntryDto> CheckInForAsync(Guid staffMemberId, string? note, DateTime? at, string? reason, CancellationToken ct)
     {
         await scope.RequireClinicAdminAsync(ct);
-        return await CheckInAsync(await RequireStaffAsync(staffMemberId, ct), note, ct);
+        return await CheckInAsync(await RequireStaffAsync(staffMemberId, ct), note, at, reason, ct);
     }
 
-    public async Task<AttendanceEntryDto> CheckOutForAsync(Guid staffMemberId, CancellationToken ct)
+    public async Task<AttendanceEntryDto> CheckOutForAsync(Guid staffMemberId, DateTime? at, string? reason, CancellationToken ct)
     {
         await scope.RequireClinicAdminAsync(ct);
-        return await CheckOutAsync(await RequireStaffAsync(staffMemberId, ct), ct);
+        return await CheckOutAsync(await RequireStaffAsync(staffMemberId, ct), at, reason, ct);
     }
 
     /// <summary>The schedule in force today, or the newest one on record when none is in force yet.</summary>
@@ -166,8 +166,42 @@ public sealed class AttendanceService(
 
     // ---- shared ----
 
-    private async Task<AttendanceEntryDto> CheckInAsync(StaffMember staff, string? note, CancellationToken ct)
+    /// <summary>The entity name these rows use for themselves in the clinic audit.</summary>
+    private const string AuditEntity = "attendanceEntry";
+
+    private static void RequireActive(StaffMember staff)
     {
+        if (staff.Status != StaffStatus.Active)
+        {
+            throw new ApiException(ErrorCodes.InvalidTransition, "This person is no longer on the team.");
+        }
+    }
+
+    /// <summary>A correction sets its own instant and has to say why; a plain check-in or check-out is now.</summary>
+    private static DateTime CorrectedTime(DateTime? at, string? reason, DateTime now)
+    {
+        if (at is null)
+        {
+            return now;
+        }
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            throw new ApiException(ErrorCodes.ValidationFailed, "A correction needs a reason.");
+        }
+
+        var when = DateTime.SpecifyKind(at.Value, DateTimeKind.Utc);
+        if (when > now)
+        {
+            throw new ApiException(ErrorCodes.ValidationFailed, "A correction cannot be in the future.");
+        }
+
+        return when;
+    }
+
+    private async Task<AttendanceEntryDto> CheckInAsync(StaffMember staff, string? note, DateTime? at, string? reason, CancellationToken ct)
+    {
+        RequireActive(staff);
         var open = await db.AttendanceEntries.FirstOrDefaultAsync(a => a.StaffMemberId == staff.Id && a.CheckedOutAt == null, ct);
         if (open is not null)
         {
@@ -175,24 +209,40 @@ public sealed class AttendanceService(
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
+        var when = CorrectedTime(at, reason, now);
         var entry = new AttendanceEntry
         {
             ClinicId = staff.ClinicId,
             StaffMemberId = staff.Id,
-            WorkDate = await ClinicDateOfAsync(now, ct),
-            CheckedInAt = now,
+            WorkDate = await ClinicDateOfAsync(when, ct),
+            CheckedInAt = when,
             RecordedByUserId = current.Id,
             Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
             CreatedAt = now,
             UpdatedAt = now,
         };
         db.AttendanceEntries.Add(entry);
+        if (at is not null)
+        {
+            db.ClinicAuditLog.Add(ClinicAudit.Record(
+                staff.ClinicId,
+                current.Id,
+                AuditEntity,
+                entry.Id,
+                "checked_in_by_hand",
+                now,
+                null,
+                $"in at {when:yyyy-MM-dd HH:mm} UTC on {entry.WorkDate:yyyy-MM-dd}",
+                reason!.Trim()));
+        }
+
         await db.SaveChangesAsync(ct);
         return ToDto(entry);
     }
 
-    private async Task<AttendanceEntryDto> CheckOutAsync(StaffMember staff, CancellationToken ct)
+    private async Task<AttendanceEntryDto> CheckOutAsync(StaffMember staff, DateTime? at, string? reason, CancellationToken ct)
     {
+        RequireActive(staff);
         var open = await db.AttendanceEntries
             .Where(a => a.StaffMemberId == staff.Id && a.CheckedOutAt == null)
             .OrderByDescending(a => a.CheckedInAt)
@@ -200,8 +250,23 @@ public sealed class AttendanceService(
             ?? throw new ApiException(ErrorCodes.InvalidTransition, "This person is not clocked in.");
 
         var now = clock.GetUtcNow().UtcDateTime;
-        open.CheckedOutAt = now < open.CheckedInAt ? open.CheckedInAt : now;
+        var when = CorrectedTime(at, reason, now);
+        open.CheckedOutAt = when < open.CheckedInAt ? open.CheckedInAt : when;
         open.UpdatedAt = now;
+        if (at is not null)
+        {
+            db.ClinicAuditLog.Add(ClinicAudit.Record(
+                staff.ClinicId,
+                current.Id,
+                AuditEntity,
+                open.Id,
+                "checked_out_by_hand",
+                now,
+                null,
+                $"out at {open.CheckedOutAt:yyyy-MM-dd HH:mm} UTC on {open.WorkDate:yyyy-MM-dd}",
+                reason!.Trim()));
+        }
+
         await db.SaveChangesAsync(ct);
         return ToDto(open);
     }
@@ -210,6 +275,12 @@ public sealed class AttendanceService(
     {
         var clinicId = scope.ClinicId;
         var today = await ClinicTodayAsync(ct);
+        var zone = await ZoneAsync(ct);
+        var holidays = (await db.ClinicHolidays
+                .Where(h => h.ClinicId == clinicId && h.Date >= start && h.Date <= end)
+                .Select(h => h.Date)
+                .ToListAsync(ct))
+            .ToHashSet();
         var staffQuery = db.StaffMembers.Where(s => s.ClinicId == clinicId);
         if (staffMemberId is { } only)
         {
@@ -249,7 +320,8 @@ public sealed class AttendanceService(
                 var scheduled = schedule is not null
                     && schedule.WorksOn(day.DayOfWeek)
                     && day >= person.HiredOn
-                    && (person.EndedOn is null || day <= person.EndedOn.Value);
+                    && (person.EndedOn is null || day <= person.EndedOn.Value)
+                    && !holidays.Contains(day);
 
                 var dayEntries = entries.Where(a => a.StaffMemberId == person.Id && a.WorkDate == day).ToList();
                 var minutes = dayEntries.Where(a => a.CheckedOutAt is not null).Sum(a => (int)(a.CheckedOutAt!.Value - a.CheckedInAt).TotalMinutes);
@@ -257,7 +329,7 @@ public sealed class AttendanceService(
                 if (scheduled && dayEntries.Count > 0 && schedule is not null)
                 {
                     var expected = day.ToDateTime(schedule.StartsAt).AddMinutes(schedule.GraceMinutes);
-                    var first = TimeZoneInfo.ConvertTimeFromUtc(dayEntries[0].CheckedInAt, await ZoneAsync(ct));
+                    var first = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(dayEntries[0].CheckedInAt, DateTimeKind.Utc), zone);
                     late = first > expected ? (int)Math.Round((first - expected).TotalMinutes) : 0;
                 }
 
@@ -303,9 +375,9 @@ public sealed class AttendanceService(
             .OrderByDescending(s => s.EffectiveFrom)
             .FirstOrDefaultAsync(ct);
 
-    private (DateOnly Start, DateOnly End) Range(DateOnly? from, DateOnly? to)
+    private async Task<(DateOnly Start, DateOnly End)> RangeAsync(DateOnly? from, DateOnly? to, CancellationToken ct)
     {
-        var end = to ?? DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var end = to ?? await ClinicTodayAsync(ct);
         var start = from ?? end.AddDays(-29);
         if (start > end)
         {
