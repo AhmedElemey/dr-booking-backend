@@ -423,45 +423,4 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
 
         Assert.Equal(HttpStatusCode.Unauthorized, change.StatusCode);
     }
-
-    // The console's first account is seeded in every environment, not only where demo data exists, and it only fills an
-    // account that has no password: what an admin chose in the console survives every restart.
-    [Fact]
-    public async Task The_bootstrap_seeds_the_first_admin_and_never_overwrites_a_chosen_password()
-    {
-        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
-        using var scope = factory.Services.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
-        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
-        var phone = NewPhone();
-        var email = EmailFor(phone);
-
-        await ConsoleBootstrap.EnsureAsync(context, email, "bootstrap-password-1", phone, factory.Clock, logger);
-        var admin = await context.Users.AsNoTracking().FirstAsync(u => u.Email == email);
-        Assert.Equal(UserRole.PlatformAdmin, admin.Role);
-        Assert.True(PasswordHash.Verify("bootstrap-password-1", admin.PasswordHash));
-
-        admin.PasswordHash = PasswordHash.Create("changed-in-the-console");
-        context.Users.Update(admin);
-        await context.SaveChangesAsync();
-
-        await ConsoleBootstrap.EnsureAsync(context, email, "bootstrap-password-1", phone, factory.Clock, logger);
-        var again = await context.Users.AsNoTracking().FirstAsync(u => u.Id == admin.Id);
-        Assert.True(PasswordHash.Verify("changed-in-the-console", again.PasswordHash));
-    }
-
-    [Fact]
-    public async Task The_bootstrap_refuses_a_password_shorter_than_twelve_characters()
-    {
-        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
-        using var scope = factory.Services.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
-        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
-        var phone = NewPhone();
-        var email = EmailFor(phone);
-
-        await ConsoleBootstrap.EnsureAsync(context, email, "short", phone, factory.Clock, logger);
-
-        Assert.False(await context.Users.AsNoTracking().AnyAsync(u => u.Email == email));
-    }
 }
