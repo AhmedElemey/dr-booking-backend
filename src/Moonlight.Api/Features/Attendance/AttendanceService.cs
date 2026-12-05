@@ -1,0 +1,349 @@
+using Microsoft.EntityFrameworkCore;
+
+using Moonlight.Api.Common;
+using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Team;
+using Moonlight.Api.Infrastructure;
+
+namespace Moonlight.Api.Features.Attendance;
+
+/// <summary>
+/// Attendance for the clinic's team: one fixed schedule per person, and check-in entries that an employee writes for
+/// themselves or a clinic admin writes for them. Several entries a day are allowed and the day's hours are their sum.
+/// Nothing here looks at where the person was, and nothing here is money: lateness and absence are read off these
+/// entries against the schedule, and any deduction from them is a manual decision recorded on the payslip.
+/// </summary>
+public sealed class AttendanceService(
+    MoonlightDbContext db,
+    DashboardScope scope,
+    CurrentUser current,
+    TimeProvider clock)
+{
+    /// <summary>How far back a report may look in one request.</summary>
+    public const int MaximumDays = 92;
+
+    // ---- the employee's own side ----
+
+    /// <summary>This person's own attendance in the range. Their record is found through the account they sign in with.</summary>
+    public async Task<StaffAttendanceDto> MineAsync(DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        var staff = await OwnStaffAsync(ct);
+        var (start, end) = Range(from, to);
+        return (await ReportAsync(start, end, staff.Id, ct)).Single();
+    }
+
+    /// <summary>Clock myself in. A second check-in while an entry is still open is refused.</summary>
+    public async Task<AttendanceEntryDto> CheckInMineAsync(string? note, CancellationToken ct)
+    {
+        var staff = await OwnStaffAsync(ct);
+        return await CheckInAsync(staff, note, ct);
+    }
+
+    /// <summary>Clock myself out: closes the entry that is open.</summary>
+    public async Task<AttendanceEntryDto> CheckOutMineAsync(CancellationToken ct)
+    {
+        var staff = await OwnStaffAsync(ct);
+        return await CheckOutAsync(staff, ct);
+    }
+
+    // ---- the clinic admin's side ----
+
+    /// <summary>The report for one person, or for everyone still working at the clinic.</summary>
+    public async Task<List<StaffAttendanceDto>> ReportForClinicAsync(DateOnly? from, DateOnly? to, Guid? staffMemberId, CancellationToken ct)
+    {
+        await scope.RequireClinicAdminAsync(ct);
+        var (start, end) = Range(from, to);
+        return await ReportAsync(start, end, staffMemberId, ct);
+    }
+
+    public async Task<AttendanceEntryDto> CheckInForAsync(Guid staffMemberId, string? note, CancellationToken ct)
+    {
+        await scope.RequireClinicAdminAsync(ct);
+        return await CheckInAsync(await RequireStaffAsync(staffMemberId, ct), note, ct);
+    }
+
+    public async Task<AttendanceEntryDto> CheckOutForAsync(Guid staffMemberId, CancellationToken ct)
+    {
+        await scope.RequireClinicAdminAsync(ct);
+        return await CheckOutAsync(await RequireStaffAsync(staffMemberId, ct), ct);
+    }
+
+    /// <summary>The schedule in force today, or the newest one on record when none is in force yet.</summary>
+    public async Task<WorkScheduleDto> GetScheduleAsync(Guid staffMemberId, CancellationToken ct)
+    {
+        await scope.RequireClinicAdminAsync(ct);
+        var staff = await RequireStaffAsync(staffMemberId, ct);
+        var today = await ClinicTodayAsync(ct);
+        var schedule = await ScheduleInForceAsync(staff.Id, today, ct)
+            ?? await db.WorkSchedules.Where(s => s.StaffMemberId == staff.Id).OrderByDescending(s => s.EffectiveFrom).FirstOrDefaultAsync(ct)
+            ?? throw ApiException.NotFound();
+        return ToDto(schedule);
+    }
+
+    /// <summary>Set the schedule from a date. A row already on that date is rewritten, so one date holds one schedule.</summary>
+    public async Task<WorkScheduleDto> SetScheduleAsync(Guid staffMemberId, SetWorkScheduleDto request, CancellationToken ct)
+    {
+        await scope.RequireClinicAdminAsync(ct);
+        var staff = await RequireStaffAsync(staffMemberId, ct);
+        var today = await ClinicTodayAsync(ct);
+        var errors = new ValidationErrors();
+
+        var effectiveFrom = request.EffectiveFrom ?? today;
+        errors.Require(effectiveFrom >= staff.HiredOn, "effectiveFrom", "effectiveFrom cannot be before the hiring date.");
+
+        var previous = await ScheduleInForceAsync(staff.Id, effectiveFrom, ct);
+        var startsAt = previous?.StartsAt ?? new TimeOnly(9, 0);
+        var endsAt = previous?.EndsAt ?? new TimeOnly(17, 0);
+        var grace = previous?.GraceMinutes ?? 10;
+        var mask = previous?.WorkDaysMask ?? WorkSchedule.SundayToThursday;
+
+        if (request.StartsAt is not null)
+        {
+            errors.Require(TimeOnly.TryParseExact(request.StartsAt, "HH:mm", out var parsed), "startsAt", "startsAt must be HH:mm.");
+            if (TimeOnly.TryParseExact(request.StartsAt, "HH:mm", out var value))
+            {
+                startsAt = value;
+            }
+        }
+
+        if (request.EndsAt is not null)
+        {
+            errors.Require(TimeOnly.TryParseExact(request.EndsAt, "HH:mm", out var parsed), "endsAt", "endsAt must be HH:mm.");
+            if (TimeOnly.TryParseExact(request.EndsAt, "HH:mm", out var value))
+            {
+                endsAt = value;
+            }
+        }
+
+        if (request.GraceMinutes is { } requestedGrace)
+        {
+            errors.Require(requestedGrace is >= 0 and <= 120, "graceMinutes", "graceMinutes must be between 0 and 120.");
+            grace = requestedGrace;
+        }
+
+        if (request.WorkDaysMask is { } requestedMask)
+        {
+            errors.Require(requestedMask is > 0 and <= 0b1111111, "workDaysMask", "workDaysMask must name at least one day.");
+            mask = requestedMask;
+        }
+
+        errors.Require(startsAt != endsAt, "endsAt", "The working day cannot end when it starts.");
+        errors.ThrowIfAny();
+
+        var row = await db.WorkSchedules.FirstOrDefaultAsync(s => s.StaffMemberId == staff.Id && s.EffectiveFrom == effectiveFrom, ct);
+        if (row is null)
+        {
+            row = new WorkSchedule
+            {
+                ClinicId = staff.ClinicId,
+                StaffMemberId = staff.Id,
+                EffectiveFrom = effectiveFrom,
+                CreatedAt = clock.GetUtcNow().UtcDateTime,
+            };
+            db.WorkSchedules.Add(row);
+        }
+
+        row.StartsAt = startsAt;
+        row.EndsAt = endsAt;
+        row.GraceMinutes = grace;
+        row.WorkDaysMask = mask;
+        row.ChangedByUserId = current.Id;
+
+        db.ClinicAuditLog.Add(ClinicAudit.Record(
+            staff.ClinicId,
+            current.Id,
+            ClinicAudit.StaffEntity,
+            staff.Id,
+            "schedule_changed",
+            clock.GetUtcNow().UtcDateTime,
+            null,
+            $"starts {startsAt:HH:mm}, ends {endsAt:HH:mm}, grace {grace} min, days {mask}, from {effectiveFrom:yyyy-MM-dd}"));
+
+        await db.SaveChangesAsync(ct);
+        return ToDto(row);
+    }
+
+    // ---- shared ----
+
+    private async Task<AttendanceEntryDto> CheckInAsync(StaffMember staff, string? note, CancellationToken ct)
+    {
+        var open = await db.AttendanceEntries.FirstOrDefaultAsync(a => a.StaffMemberId == staff.Id && a.CheckedOutAt == null, ct);
+        if (open is not null)
+        {
+            throw new ApiException(ErrorCodes.InvalidTransition, "This person is already clocked in. Clock out first.");
+        }
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        var entry = new AttendanceEntry
+        {
+            ClinicId = staff.ClinicId,
+            StaffMemberId = staff.Id,
+            WorkDate = await ClinicDateOfAsync(now, ct),
+            CheckedInAt = now,
+            RecordedByUserId = current.Id,
+            Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.AttendanceEntries.Add(entry);
+        await db.SaveChangesAsync(ct);
+        return ToDto(entry);
+    }
+
+    private async Task<AttendanceEntryDto> CheckOutAsync(StaffMember staff, CancellationToken ct)
+    {
+        var open = await db.AttendanceEntries
+            .Where(a => a.StaffMemberId == staff.Id && a.CheckedOutAt == null)
+            .OrderByDescending(a => a.CheckedInAt)
+            .FirstOrDefaultAsync(ct)
+            ?? throw new ApiException(ErrorCodes.InvalidTransition, "This person is not clocked in.");
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        open.CheckedOutAt = now < open.CheckedInAt ? open.CheckedInAt : now;
+        open.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        return ToDto(open);
+    }
+
+    private async Task<List<StaffAttendanceDto>> ReportAsync(DateOnly start, DateOnly end, Guid? staffMemberId, CancellationToken ct)
+    {
+        var clinicId = scope.ClinicId;
+        var today = await ClinicTodayAsync(ct);
+        var staffQuery = db.StaffMembers.Where(s => s.ClinicId == clinicId);
+        if (staffMemberId is { } only)
+        {
+            staffQuery = staffQuery.Where(s => s.Id == only);
+        }
+
+        var staff = await staffQuery.OrderBy(s => s.FullName).ToListAsync(ct);
+        if (staffMemberId is not null && staff.Count == 0)
+        {
+            throw ApiException.NotFound();
+        }
+
+        var ids = staff.Select(s => s.Id).ToList();
+        var entries = await db.AttendanceEntries
+            .Where(a => a.ClinicId == clinicId && ids.Contains(a.StaffMemberId) && a.WorkDate >= start && a.WorkDate <= end)
+            .OrderBy(a => a.CheckedInAt)
+            .ToListAsync(ct);
+        var schedules = await db.WorkSchedules
+            .Where(s => s.ClinicId == clinicId && ids.Contains(s.StaffMemberId) && s.EffectiveFrom <= end)
+            .OrderBy(s => s.EffectiveFrom)
+            .ToListAsync(ct);
+
+        var result = new List<StaffAttendanceDto>(staff.Count);
+        foreach (var person in staff)
+        {
+            var days = new List<AttendanceDayDto>();
+            var lateTotal = 0;
+            var minutesTotal = 0;
+            var absent = 0;
+
+            for (var day = start; day <= end; day = day.AddDays(1))
+            {
+                var schedule = schedules
+                    .Where(s => s.StaffMemberId == person.Id && s.EffectiveFrom <= day)
+                    .OrderByDescending(s => s.EffectiveFrom)
+                    .FirstOrDefault();
+                var scheduled = schedule is not null
+                    && schedule.WorksOn(day.DayOfWeek)
+                    && day >= person.HiredOn
+                    && (person.EndedOn is null || day <= person.EndedOn.Value);
+
+                var dayEntries = entries.Where(a => a.StaffMemberId == person.Id && a.WorkDate == day).ToList();
+                var minutes = dayEntries.Where(a => a.CheckedOutAt is not null).Sum(a => (int)(a.CheckedOutAt!.Value - a.CheckedInAt).TotalMinutes);
+                var late = 0;
+                if (scheduled && dayEntries.Count > 0 && schedule is not null)
+                {
+                    var expected = day.ToDateTime(schedule.StartsAt).AddMinutes(schedule.GraceMinutes);
+                    var first = TimeZoneInfo.ConvertTimeFromUtc(dayEntries[0].CheckedInAt, await ZoneAsync(ct));
+                    late = first > expected ? (int)Math.Round((first - expected).TotalMinutes) : 0;
+                }
+
+                var isAbsent = scheduled && dayEntries.Count == 0 && day < today;
+                if (isAbsent)
+                {
+                    absent++;
+                }
+
+                lateTotal += late;
+                minutesTotal += minutes;
+                if (scheduled || dayEntries.Count > 0)
+                {
+                    days.Add(new AttendanceDayDto(day, scheduled, isAbsent, late, minutes, dayEntries.Select(ToDto).ToList()));
+                }
+            }
+
+            result.Add(new StaffAttendanceDto(person.Id, person.FullName, lateTotal, minutesTotal, absent, days));
+        }
+
+        return result;
+    }
+
+    private async Task<StaffMember> OwnStaffAsync(CancellationToken ct)
+    {
+        var clinicId = scope.ClinicId;
+        var membershipId = await db.Memberships
+            .Where(m => m.UserId == current.Id && m.ClinicId == clinicId)
+            .Select(m => (Guid?)m.Id)
+            .FirstOrDefaultAsync(ct)
+            ?? throw new ApiException(ErrorCodes.Forbidden);
+
+        return await db.StaffMembers.FirstOrDefaultAsync(s => s.ClinicId == clinicId && s.MembershipId == membershipId, ct)
+            ?? throw ApiException.NotFound();
+    }
+
+    private async Task<StaffMember> RequireStaffAsync(Guid id, CancellationToken ct) =>
+        await db.StaffMembers.FirstOrDefaultAsync(s => s.Id == id && s.ClinicId == scope.ClinicId, ct) ?? throw ApiException.NotFound();
+
+    private Task<WorkSchedule?> ScheduleInForceAsync(Guid staffMemberId, DateOnly day, CancellationToken ct) =>
+        db.WorkSchedules
+            .Where(s => s.StaffMemberId == staffMemberId && s.EffectiveFrom <= day)
+            .OrderByDescending(s => s.EffectiveFrom)
+            .FirstOrDefaultAsync(ct);
+
+    private (DateOnly Start, DateOnly End) Range(DateOnly? from, DateOnly? to)
+    {
+        var end = to ?? DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+        var start = from ?? end.AddDays(-29);
+        if (start > end)
+        {
+            throw new ApiException(ErrorCodes.ValidationFailed, "The range starts after it ends.");
+        }
+
+        if (end.DayNumber - start.DayNumber + 1 > MaximumDays)
+        {
+            throw new ApiException(ErrorCodes.ValidationFailed, $"A report covers at most {MaximumDays} days.");
+        }
+
+        return (start, end);
+    }
+
+    private async Task<DateOnly> ClinicTodayAsync(CancellationToken ct) =>
+        await ClinicDateOfAsync(clock.GetUtcNow().UtcDateTime, ct);
+
+    private async Task<DateOnly> ClinicDateOfAsync(DateTime utc, CancellationToken ct)
+    {
+        var zone = await ZoneAsync(ct);
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone));
+    }
+
+    private async Task<TimeZoneInfo> ZoneAsync(CancellationToken ct)
+    {
+        var clinic = await scope.RequireClinicAsync(ct);
+        return ClinicTime.FindZone(clinic.Timezone);
+    }
+
+    private static WorkScheduleDto ToDto(WorkSchedule s) =>
+        new(s.Id, s.EffectiveFrom, s.StartsAt.ToString("HH:mm"), s.EndsAt.ToString("HH:mm"), s.GraceMinutes, s.WorkDaysMask);
+
+    private static AttendanceEntryDto ToDto(AttendanceEntry a) =>
+        new(
+            a.Id,
+            a.WorkDate,
+            a.CheckedInAt,
+            a.CheckedOutAt,
+            a.CheckedOutAt is null ? null : (int)(a.CheckedOutAt.Value - a.CheckedInAt).TotalMinutes,
+            a.Note);
+}

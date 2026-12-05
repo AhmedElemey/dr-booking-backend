@@ -179,6 +179,7 @@ public static class ServiceRegistration
             ?? ActivatorUtilities.CreateInstance<LocalDiskRecordFileStorage>(sp));
         services.AddScoped<MessageDispatcher>();
         services.AddScoped<Moonlight.Api.Features.Team.StaffService>();
+        services.AddScoped<Moonlight.Api.Features.Attendance.AttendanceService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ReminderProcessor>();
         services.AddScoped<ReviewPromptProcessor>();
