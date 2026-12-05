@@ -4,6 +4,9 @@ public class Appointment
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    // The clinic this row belongs to: the query filter reads it, so no query can see another clinic's rows.
+    public Guid ClinicId { get; set; }
+
     public Guid SlotId { get; set; }
 
     public Slot? Slot { get; set; }

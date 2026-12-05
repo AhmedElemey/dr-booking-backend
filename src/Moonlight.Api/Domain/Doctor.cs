@@ -55,6 +55,9 @@ public class Service
 
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    // The clinic this service belongs to (its doctor's clinic): the query filter reads it.
+    public Guid ClinicId { get; set; }
+
     public Guid DoctorId { get; set; }
 
     public required string NameAr { get; set; }

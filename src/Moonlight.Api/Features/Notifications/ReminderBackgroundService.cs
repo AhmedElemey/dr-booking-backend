@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
+using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Notifications;
 
@@ -19,6 +20,8 @@ public sealed class ReminderBackgroundService(
             try
             {
                 using var scope = scopes.CreateScope();
+                // Reminders are platform-wide: every clinic's appointments come due on their own clock.
+                scope.ServiceProvider.GetRequiredService<ClinicScope>().CrossClinic();
                 await scope.ServiceProvider.GetRequiredService<ReminderProcessor>().RunOnceAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -58,6 +61,8 @@ public sealed class MaintenanceBackgroundService(
             try
             {
                 using var scope = scopes.CreateScope();
+                // Waiting-list expiry, review prompts and recall campaigns run for every clinic.
+                scope.ServiceProvider.GetRequiredService<ClinicScope>().CrossClinic();
                 await scope.ServiceProvider.GetRequiredService<MaintenanceProcessor>().RunOnceAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

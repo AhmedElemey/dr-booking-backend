@@ -201,6 +201,7 @@ public static class DevSeeder
         };
         db.Services.AddRange(services.Select(s => new Service
         {
+            ClinicId = doctor.ClinicId,
             DoctorId = doctor.Id,
             NameAr = s.Ar,
             NameEn = s.En,
@@ -339,6 +340,7 @@ public static class DevSeeder
         var past = await PastSlotAsync(db, amr, clinic, zone, today.AddDays(-14), 11, now, ct);
         var completed = new Appointment
         {
+            ClinicId = clinic.Id,
             SlotId = past.Id,
             PatientUserId = nour.Id,
             CreatedByUserId = nour.Id,
@@ -353,6 +355,7 @@ public static class DevSeeder
         db.Appointments.Add(completed);
         db.Reviews.Add(new Review
         {
+            ClinicId = clinic.Id,
             AppointmentId = completed.Id,
             DoctorId = amr.Id,
             PatientUserId = nour.Id,
@@ -364,6 +367,7 @@ public static class DevSeeder
         });
         db.Payments.Add(new Payment
         {
+            ClinicId = clinic.Id,
             AppointmentId = completed.Id,
             AmountEgp = 300,
             Status = PaymentStatus.Paid,
@@ -382,6 +386,7 @@ public static class DevSeeder
             forOmar.Status = SlotStatus.Reserved;
             db.Appointments.Add(new Appointment
             {
+                ClinicId = clinic.Id,
                 SlotId = forOmar.Id,
                 PatientUserId = nour.Id,
                 FamilyMemberId = omar.Id,
@@ -400,6 +405,7 @@ public static class DevSeeder
             forVideo.Status = SlotStatus.Reserved;
             db.Appointments.Add(new Appointment
             {
+                ClinicId = clinic.Id,
                 SlotId = forVideo.Id,
                 PatientUserId = nour.Id,
                 CreatedByUserId = nour.Id,
@@ -414,6 +420,7 @@ public static class DevSeeder
         var lapsed = await PastSlotAsync(db, amr, clinic, zone, today.AddMonths(-8), 12, now, ct);
         db.Appointments.Add(new Appointment
         {
+            ClinicId = clinic.Id,
             SlotId = lapsed.Id,
             PatientUserId = hala.Id,
             CreatedByUserId = hala.Id,
@@ -437,7 +444,7 @@ public static class DevSeeder
         });
 
         // waiting list: Hala waits for a day with Dr Youssef
-        db.WaitingListEntries.Add(new WaitingListEntry { PatientUserId = hala.Id, DoctorId = youssef.Id, Date = today.AddDays(4), CreatedAt = now });
+        db.WaitingListEntries.Add(new WaitingListEntry { ClinicId = clinic.Id, PatientUserId = hala.Id, DoctorId = youssef.Id, Date = today.AddDays(4), CreatedAt = now });
 
         // patient record: medical info and entries (one shared with the patient)
         db.PatientMedicalInfos.Add(new PatientMedicalInfo { PatientUserId = nour.Id, BloodType = "O+", Allergies = "Penicillin", UpdatedAt = now });

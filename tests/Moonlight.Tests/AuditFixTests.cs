@@ -154,7 +154,7 @@ public class PaymentAuditTests(PostgresFixture db) : Phase2TestBase(db, new Dict
 
         await Assert.ThrowsAsync<DbUpdateException>(() => SetAsync(async d =>
         {
-            d.Payments.Add(new Payment { AppointmentId = id, AmountEgp = 300, Provider = "mock", CreatedAt = Now });
+            d.Payments.Add(new Payment { ClinicId = Clinic.Id, AppointmentId = id, AmountEgp = 300, Provider = "mock", CreatedAt = Now });
             await d.SaveChangesAsync();
         }));
     }

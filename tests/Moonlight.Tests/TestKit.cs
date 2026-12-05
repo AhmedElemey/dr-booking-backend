@@ -184,7 +184,7 @@ public sealed class TestWorld(MoonlightApiFactory factory)
     public Task<Service> NewServiceAsync(Doctor doctor, bool active = true) =>
         WithDbAsync(async db =>
         {
-            var service = new Service { DoctorId = doctor.Id, NameAr = "كشف", NameEn = "Check-up", DurationMinutes = 30, PriceEgp = 300, IsActive = active };
+            var service = new Service { ClinicId = doctor.ClinicId, DoctorId = doctor.Id, NameAr = "كشف", NameEn = "Check-up", DurationMinutes = 30, PriceEgp = 300, IsActive = active };
             db.Services.Add(service);
             await db.SaveChangesAsync();
             return service;

@@ -48,6 +48,7 @@ public class NoShowCorrectionTests(PostgresFixture db) : Phase2TestBase(db)
         {
             var payment = new Payment
             {
+                ClinicId = Clinic.Id,
                 AppointmentId = id,
                 AmountEgp = 150m,
                 Status = PaymentStatus.Paid,

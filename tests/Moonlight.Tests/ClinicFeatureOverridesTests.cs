@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Tests;
 
@@ -27,6 +28,8 @@ public sealed class ClinicFeatureOverridesTests(PostgresFixture db) : IClassFixt
     {
         var services = new ServiceCollection();
         services.AddDbContext<MoonlightDbContext>(o => o.UseNpgsql(db.ConnectionString).UseSnakeCaseNamingConvention());
+        // The same clinic scope the host registers: the refresh reads every clinic on purpose.
+        services.AddScoped<ClinicScope>();
         return services.BuildServiceProvider();
     }
 
