@@ -491,9 +491,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     {
         if (CollectionRoutes.Contains(key))
         {
-            if (actor == Actor.Doctor && response.StatusCode == 403)
+            if (actor == Actor.Doctor && DoctorRejectedByRole.Contains(key))
             {
-                return true;
+                return response.StatusCode == 403;
             }
 
             return response.StatusCode == 200 && !LeaksB(response);
@@ -501,7 +501,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
 
         if (OwnClinicRoutes.Contains(key))
         {
-            return response.StatusCode is 200 or 201 || (actor == Actor.Doctor && response.StatusCode == 403);
+            return actor == Actor.Doctor && DoctorRejectedByRole.Contains(key) ? response.StatusCode == 403 : response.StatusCode is 200 or 201;
         }
 
         if (PlatformAdminOnlyRoutes.Contains(key))
@@ -515,7 +515,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         }
 
         // Every other route takes clinic B's id: it must be invisible. A doctor may be refused by role first.
-        return response.StatusCode == 404 || (actor == Actor.Doctor && response.StatusCode == 403);
+        return actor == Actor.Doctor && DoctorRejectedByRole.Contains(key) ? response.StatusCode == 403 : response.StatusCode == 404;
     }
 
     private bool LeaksB(Resp response)
@@ -586,7 +586,34 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // blanket "403 is fine for a doctor": every other route must reach the clinic check and answer 404.
     private static readonly HashSet<string> DoctorRejectedByRole =
     [
-        // filled from the attribute scan below
+        "DELETE /api/v1/dashboard/coupons/{id}",
+        "DELETE /api/v1/dashboard/holidays/{id}",
+        "DELETE /api/v1/dashboard/insurance-providers/{id}",
+        "DELETE /api/v1/dashboard/recall-campaigns/{id}",
+        "DELETE /api/v1/dashboard/working-hours-templates/{id}",
+        "GET /api/v1/dashboard/coupons",
+        "GET /api/v1/dashboard/coupons/{id}",
+        "GET /api/v1/dashboard/coupons/{id}/redemptions",
+        "GET /api/v1/dashboard/insurance-providers",
+        "GET /api/v1/dashboard/messages",
+        "GET /api/v1/dashboard/recall-campaigns",
+        "GET /api/v1/dashboard/recall-campaigns/{id}",
+        "GET /api/v1/dashboard/recall-campaigns/{id}/sends",
+        "POST /api/v1/dashboard/coupons",
+        "POST /api/v1/dashboard/holidays",
+        "POST /api/v1/dashboard/holidays/import-egypt",
+        "POST /api/v1/dashboard/insurance-providers",
+        "POST /api/v1/dashboard/recall-campaigns",
+        "POST /api/v1/dashboard/recall-campaigns/{id}/preview",
+        "POST /api/v1/dashboard/recall-campaigns/{id}/send-now",
+        "POST /api/v1/dashboard/reviews/{id}/hide",
+        "POST /api/v1/dashboard/reviews/{id}/publish",
+        "POST /api/v1/dashboard/working-hours-templates",
+        "PUT /api/v1/dashboard/clinic",
+        "PUT /api/v1/dashboard/coupons/{id}",
+        "PUT /api/v1/dashboard/insurance-providers/{id}",
+        "PUT /api/v1/dashboard/recall-campaigns/{id}",
+        "PUT /api/v1/dashboard/working-hours-templates/{id}",
     ];
 
     [Fact]
