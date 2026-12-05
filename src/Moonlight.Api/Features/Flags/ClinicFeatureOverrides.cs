@@ -53,6 +53,8 @@ public sealed class ClinicFeatureOverrides(IServiceScopeFactory scopes)
         {
             var before = Volatile.Read(ref _localWrites);
             using var scope = scopes.CreateScope();
+            // The overrides of every clinic, on purpose: this copy is what the platform admin and the jobs read.
+            scope.ServiceProvider.GetRequiredService<ClinicScope>().CrossClinic();
             var db = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
             var rows = await db.ClinicFeatureOverrides.AsNoTracking().ToListAsync(ct);
             var clinicIds = await db.Clinics.AsNoTracking().Select(c => c.Id).Take(2).ToListAsync(ct);

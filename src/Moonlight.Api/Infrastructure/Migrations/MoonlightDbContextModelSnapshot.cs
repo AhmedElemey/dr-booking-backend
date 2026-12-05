@@ -43,6 +43,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("checked_in_at");
 
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
                     b.Property<DateTime?>("ClosedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("closed_at");
@@ -194,6 +198,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ux_appointments_active_slot")
                         .HasFilter("status <> 'Cancelled'");
+
+                    b.HasIndex("ClinicId", "CreatedAt")
+                        .HasDatabaseName("ix_appointments_clinic_id_created_at");
 
                     b.ToTable("appointments", (string)null);
                 });
@@ -1175,6 +1182,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("appointment_id");
 
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -1228,6 +1239,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_payments");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_payments_clinic_id");
 
                     b.HasIndex("CreatedAt")
                         .HasDatabaseName("ix_payments_created_at");
@@ -1480,6 +1494,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("appointment_id");
 
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
                     b.Property<string>("Comment")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
@@ -1523,6 +1541,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_reviews_appointment_id");
 
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_reviews_clinic_id");
+
                     b.HasIndex("PatientUserId")
                         .HasDatabaseName("ix_reviews_patient_user_id");
 
@@ -1541,6 +1562,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
 
                     b.Property<Guid>("DoctorId")
                         .HasColumnType("uuid")
@@ -1573,6 +1598,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_services");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_services_clinic_id");
 
                     b.HasIndex("DoctorId")
                         .HasDatabaseName("ix_services_doctor_id");
@@ -1856,6 +1884,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -1892,6 +1924,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_waiting_list_entries");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_waiting_list_entries_clinic_id");
 
                     b.HasIndex("FamilyMemberId")
                         .HasDatabaseName("ix_waiting_list_entries_family_member_id");
@@ -1949,6 +1984,13 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
             modelBuilder.Entity("Moonlight.Api.Domain.Appointment", b =>
                 {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_appointments_clinics_clinic_id");
+
                     b.HasOne("Moonlight.Api.Domain.User", null)
                         .WithMany()
                         .HasForeignKey("CreatedByUserId")
@@ -2249,6 +2291,13 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_payments_appointments_appointment_id");
 
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_payments_clinics_clinic_id");
+
                     b.Navigation("Appointment");
                 });
 
@@ -2330,6 +2379,13 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_reviews_appointments_appointment_id");
 
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_reviews_clinics_clinic_id");
+
                     b.HasOne("Moonlight.Api.Domain.Doctor", "Doctor")
                         .WithMany()
                         .HasForeignKey("DoctorId")
@@ -2351,6 +2407,13 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
             modelBuilder.Entity("Moonlight.Api.Domain.Service", b =>
                 {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_services_clinics_clinic_id");
+
                     b.HasOne("Moonlight.Api.Domain.Doctor", null)
                         .WithMany()
                         .HasForeignKey("DoctorId")
@@ -2415,6 +2478,13 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
             modelBuilder.Entity("Moonlight.Api.Domain.WaitingListEntry", b =>
                 {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_waiting_list_entries_clinics_clinic_id");
+
                     b.HasOne("Moonlight.Api.Domain.Doctor", "Doctor")
                         .WithMany()
                         .HasForeignKey("DoctorId")

@@ -542,6 +542,7 @@ public sealed class AppointmentService(
 
         var appointment = new Appointment
         {
+            ClinicId = slot.ClinicId,
             SlotId = slot.Id,
             PatientUserId = patientId,
             FamilyMemberId = extras.FamilyMemberId,

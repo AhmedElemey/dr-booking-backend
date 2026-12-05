@@ -112,7 +112,8 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
     {
         await scope.RequireDoctorAsync(doctorId, ct);
         ValidateService(request);
-        var service = new Service { DoctorId = doctorId, NameAr = "", NameEn = "" };
+        var clinicId = await db.Doctors.Where(d => d.Id == doctorId).Select(d => d.ClinicId).FirstAsync(ct);
+        var service = new Service { ClinicId = clinicId, DoctorId = doctorId, NameAr = "", NameEn = "" };
         Apply(service, request);
         db.Services.Add(service);
         await db.SaveChangesAsync(ct);

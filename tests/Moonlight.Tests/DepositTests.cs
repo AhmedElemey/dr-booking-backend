@@ -99,7 +99,7 @@ public class DepositTests(PostgresFixture db) : Phase2TestBase(db, new Dictionar
         Enable(FeatureKeys.OnlinePayments);
         var cheap = await World.WithDbAsync(async d =>
         {
-            var service = new Service { DoctorId = Doctor.Id, NameAr = "استشارة", NameEn = "Consult", DurationMinutes = 30, PriceEgp = 50, IsActive = true };
+            var service = new Service { ClinicId = Doctor.ClinicId, DoctorId = Doctor.Id, NameAr = "استشارة", NameEn = "Consult", DurationMinutes = 30, PriceEgp = 50, IsActive = true };
             d.Services.Add(service);
             await d.SaveChangesAsync();
             return service;
@@ -139,7 +139,7 @@ public class DepositTests(PostgresFixture db) : Phase2TestBase(db, new Dictionar
         Enable(FeatureKeys.OnlinePayments);
         var service = await World.WithDbAsync(async d =>
         {
-            var s = new Service { DoctorId = Doctor.Id, NameAr = "كشف", NameEn = "Visit", DurationMinutes = 30, PriceEgp = 270, IsActive = true };
+            var s = new Service { ClinicId = Doctor.ClinicId, DoctorId = Doctor.Id, NameAr = "كشف", NameEn = "Visit", DurationMinutes = 30, PriceEgp = 270, IsActive = true };
             d.Services.Add(s);
             await d.SaveChangesAsync();
             return s;
