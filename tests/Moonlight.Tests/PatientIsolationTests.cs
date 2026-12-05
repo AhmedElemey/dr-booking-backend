@@ -28,7 +28,7 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
 
     public async Task InitializeAsync()
     {
-        _factory = new MoonlightApiFactory(db.ConnectionString);
+        _factory = new MoonlightApiFactory(db.ConnectionString, settings: new Dictionary<string, string?> { ["Payments:ReturnUrlHosts:0"] = "shop.example.test" });
         _world = new TestWorld(_factory);
         var features = _factory.Services.GetRequiredService<FeatureService>();
         var all = features.Current.Features.ToDictionary(f => f.Key, _ => true);
@@ -97,7 +97,7 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
             ["POST /api/v1/appointments/{id}/reschedule"] = () => _patientA.PostAsync($"{appt}/reschedule", new { slotId = _spareSlot.Id }),
             ["GET /api/v1/appointments/{id}/video"] = () => _patientA.GetAsync($"{appt}/video"),
             ["POST /api/v1/appointments/{id}/review"] = () => _patientA.PostAsync($"{appt}/review", new { rating = 4, comment = "x" }),
-            ["POST /api/v1/appointments/{id}/pay"] = () => _patientA.PostAsync($"{appt}/pay", new { }),
+            ["POST /api/v1/appointments/{id}/pay"] = () => _patientA.PostAsync($"{appt}/pay", new { returnUrl = "https://shop.example.test/ar/appointments/1" }),
             ["GET /api/v1/payments/{id}"] = () => _patientA.GetAsync($"/api/v1/payments/{_paymentB}"),
             ["GET /api/v1/me/records/{id}/attachment"] = () => _patientA.GetAsync($"/api/v1/me/records/{_recordB}/attachment"),
             ["GET /api/v1/me/records?familyMemberId"] = () => _patientA.GetAsync($"/api/v1/me/records?familyMemberId={_memberB}"),
@@ -138,7 +138,9 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
         foreach (var (key, call) in Cases())
         {
             var response = await call();
-            if (response.StatusCode != 404)
+            // A family member that is not the caller's is "does not exist" for them (400 on the familyMemberId field), the same as an unknown id.
+            var accepted = key.Contains("family member of B", StringComparison.Ordinal) ? response.StatusCode == 400 && response.Code == "VALIDATION_FAILED" : response.StatusCode == 404;
+            if (!accepted)
             {
                 failures.Add($"{key} -> {(int)response.StatusCode} {response.Code}");
             }
