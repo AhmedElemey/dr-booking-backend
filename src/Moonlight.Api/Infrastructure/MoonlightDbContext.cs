@@ -89,6 +89,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(u => u.FullName).HasMaxLength(200);
             e.Property(u => u.Role).HasConversion<string>().HasMaxLength(20);
             e.Property(u => u.PreferredLanguage).HasMaxLength(2);
+            e.Property(u => u.Email).HasMaxLength(320);
+            // Unique where it is set: the console signs in by email, and a second account with the same one would be
+            // ambiguous. Patients and staff without an email are unaffected.
+            e.HasIndex(u => u.Email).IsUnique();
             e.ToTable(t => t.HasCheckConstraint("ck_users_preferred_language", "preferred_language IN ('ar', 'en')"));
         });
 

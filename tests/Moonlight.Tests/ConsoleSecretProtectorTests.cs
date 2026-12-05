@@ -9,7 +9,7 @@ namespace Moonlight.Tests;
 public class ConsoleSecretProtectorTests
 {
     private static ConsoleSecretProtector Protector(string key) =>
-        new(Options.Create(new ConsoleOptions { JwtKey = key }));
+        new(Options.Create(new ConsoleOptions { SecretKey = key }));
 
     [Fact]
     public void TheSecretComesBack()

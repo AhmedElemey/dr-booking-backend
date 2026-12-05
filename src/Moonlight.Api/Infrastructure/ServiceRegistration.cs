@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.OpenApi.Models;
 
 using Moonlight.Api.Common;
@@ -255,7 +256,7 @@ public static class ServiceRegistration
         services.AddSingleton<ConsoleTokenService>();
         services.AddScoped<ConsoleSignInService>();
         services.AddAuthentication().AddJwtBearer(ConsoleOptions.Scheme);
-        services.AddOptions<JwtBearerOptions>(ConsoleOptions.Scheme).Configure<IOptions<ConsoleOptions>>((options, consoleOptions) =>
+        services.AddOptions<JwtBearerOptions>(ConsoleOptions.Scheme).Configure<IOptions<ConsoleOptions>, TimeProvider>((options, consoleOptions, clock) =>
         {
             var o = consoleOptions.Value;
             options.MapInboundClaims = false;
@@ -281,7 +282,9 @@ public static class ServiceRegistration
                 ValidAlgorithms = [Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha256],
                 NameClaimType = "sub",
                 RoleClaimType = "role",
-                ClockSkew = TimeSpan.FromSeconds(30),
+                ClockSkew = ConsoleTokenService.Skew,
+                // The window is checked below against the clock that minted the token, not the host's clock.
+                ValidateLifetime = false,
             };
 
             // A sign-in challenge must never act as a session, and a session needs an active administrator who still has
@@ -290,6 +293,12 @@ public static class ServiceRegistration
             {
                 OnTokenValidated = async context =>
                 {
+                    if (context.SecurityToken is not JsonWebToken session || !ConsoleTokenService.IsLive(session, clock.GetUtcNow()))
+                    {
+                        context.Fail("This console session has expired.");
+                        return;
+                    }
+
                     var principal = context.Principal;
                     if (principal?.FindFirst("purpose")?.Value != ConsoleTokenService.SessionPurpose)
                     {

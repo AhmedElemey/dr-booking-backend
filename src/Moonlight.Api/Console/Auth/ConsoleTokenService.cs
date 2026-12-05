@@ -20,6 +20,9 @@ public sealed class ConsoleTokenService(IOptions<ConsoleOptions> options, TimePr
     public const string SessionPurpose = "console";
     private const string PurposeClaim = "purpose";
 
+    /// <summary>The slack allowed either side of a token's window, so a slightly slow hand-off still passes.</summary>
+    public static readonly TimeSpan Skew = TimeSpan.FromSeconds(30);
+
     private readonly ConsoleOptions _options = options.Value;
 
     public string CreateChallengeToken(Guid userId) => Create(userId, ChallengePurpose, _options.ChallengeMinutes);
@@ -35,8 +38,10 @@ public sealed class ConsoleTokenService(IOptions<ConsoleOptions> options, TimePr
             return null;
         }
 
-        var result = await new JsonWebTokenHandler().ValidateTokenAsync(token, Parameters());
-        if (!result.IsValid || result.SecurityToken is not JsonWebToken jwt)
+        var parameters = Parameters();
+        parameters.ValidateLifetime = false;
+        var result = await new JsonWebTokenHandler().ValidateTokenAsync(token, parameters);
+        if (!result.IsValid || result.SecurityToken is not JsonWebToken jwt || !IsLive(jwt, clock.GetUtcNow()))
         {
             return null;
         }
@@ -58,8 +63,16 @@ public sealed class ConsoleTokenService(IOptions<ConsoleOptions> options, TimePr
         ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
         NameClaimType = "sub",
         RoleClaimType = "role",
-        ClockSkew = TimeSpan.FromSeconds(30),
+        ClockSkew = Skew,
     };
+
+    /// <summary>
+    /// Whether the token's own window covers this moment. The window is read against the clock that minted the token
+    /// rather than the host's, so the two can never disagree about whether a session is still good.
+    /// </summary>
+    public static bool IsLive(JsonWebToken jwt, DateTimeOffset now) =>
+        (jwt.ValidFrom == default || jwt.ValidFrom <= now.UtcDateTime.Add(Skew))
+        && (jwt.ValidTo == default || jwt.ValidTo >= now.UtcDateTime.Subtract(Skew));
 
     private string Create(Guid userId, string purpose, int minutes)
     {

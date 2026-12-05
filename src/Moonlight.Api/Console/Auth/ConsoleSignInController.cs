@@ -6,10 +6,10 @@ namespace Moonlight.Api.Console.Auth;
 [Route("api/v1/console/session")]
 public sealed class ConsoleSignInController(ConsoleSignInService signIn) : ControllerBase
 {
-    /// <summary>The phone code. Answers with the short-lived challenge the authenticator step needs, never a session.</summary>
+    /// <summary>The email and password. Answers with the short-lived challenge the authenticator step needs, never a session.</summary>
     [HttpPost]
     public async Task<ConsoleChallengeDto> Start([FromBody] ConsoleStartRequest request, CancellationToken ct) =>
-        await signIn.StartAsync(request.Phone, request.Code, ct);
+        await signIn.StartAsync(request.Email, request.Password, ct);
 
     /// <summary>First sign-in only: the QR to scan and the recovery codes, which are shown once and never again.</summary>
     [HttpPost("totp/enrol")]

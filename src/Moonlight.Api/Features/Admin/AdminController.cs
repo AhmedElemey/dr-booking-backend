@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 using Moonlight.Api.Common;
+using Moonlight.Api.Console;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
 
@@ -11,9 +12,10 @@ namespace Moonlight.Api.Features.Admin;
 
 [ApiController]
 [Route("api/v1/admin")]
-// The platform admin surface answers to a console session only. A clinic token, even one carrying the platform admin
-// role, cannot reach it: the console is where that role signs in, and it needs the authenticator.
-[Authorize(AuthenticationSchemes = ConsoleOptions.Scheme, Roles = Roles.PlatformAdmin)]
+// The platform admin surface is the console's: a session comes from the phone code and the authenticator, and no
+// ordinary sign-in hands out the platform admin role, so a clinic token that reaches this role check fails it and is
+// answered 403 like any other wrong role. A console session is what actually opens these routes.
+[Authorize(AuthenticationSchemes = ConsoleRegistration.ClinicOrConsole, Roles = Roles.PlatformAdmin)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
+using Moonlight.Api.Infrastructure.Auth;
 
 namespace Moonlight.Tests;
 
@@ -204,6 +205,32 @@ public class AuthTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IAs
         var doctorSession = await _world.LoginAsync((await _world.WithDbAsync(d => d.Users.FindAsync(doctor.UserId).AsTask()))!);
         Assert.Equal(403, (await doctorSession.GetAsync("/api/v1/appointments")).StatusCode);
         Assert.Equal(403, (await doctorSession.PutAsync("/api/v1/me/device-tokens", new { token = "t", platform = "android" })).StatusCode);
+    }
+
+    // The platform admin has no ordinary session at all. A refresh token that predates that rule is refused, and the
+    // whole family goes with it so no sibling can be exchanged either.
+    [Fact]
+    public async Task Refresh_refuses_the_platform_admin_and_kills_the_family()
+    {
+        var admin = await _world.NewAdminAsync();
+        var first = Guid.NewGuid().ToString("N");
+        var second = Guid.NewGuid().ToString("N");
+        var family = Guid.NewGuid();
+        await _world.WithDbAsync(async db =>
+        {
+            db.RefreshTokens.Add(new RefreshToken { UserId = admin.Id, TokenHash = TokenService.HashRefreshToken(first), FamilyId = family, ExpiresAt = DateTime.UtcNow.AddDays(30), CreatedAt = DateTime.UtcNow });
+            db.RefreshTokens.Add(new RefreshToken { UserId = admin.Id, TokenHash = TokenService.HashRefreshToken(second), FamilyId = family, ExpiresAt = DateTime.UtcNow.AddDays(30), CreatedAt = DateTime.UtcNow });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        Assert.Equal(401, (await _world.Anonymous().PostAsync("/api/v1/auth/refresh", new { refreshToken = first })).StatusCode);
+
+        var tokens = await _world.WithDbAsync(db => db.RefreshTokens.Where(t => t.FamilyId == family).ToListAsync());
+        Assert.Equal(2, tokens.Count);
+        Assert.All(tokens, t => Assert.NotNull(t.RevokedAt));
+
+        Assert.Equal(401, (await _world.Anonymous().PostAsync("/api/v1/auth/refresh", new { refreshToken = second })).StatusCode);
     }
 
     [Fact]

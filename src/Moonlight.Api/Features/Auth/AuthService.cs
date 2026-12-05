@@ -176,6 +176,15 @@ public sealed class AuthService(
             throw new ApiException(ErrorCodes.Unauthorized);
         }
 
+        // A platform admin has no ordinary session at all: the console is its only door, and that door takes the password
+        // and the authenticator. A refresh token that predates the rule ends here, and its whole family goes with it.
+        if (user.Role == UserRole.PlatformAdmin)
+        {
+            logger.LogWarning("Refusing a refresh token for the platform admin {UserId}; revoking family {FamilyId}.", user.Id, stored.FamilyId);
+            await RevokeFamilyAsync(stored.FamilyId, now, ct);
+            throw new ApiException(ErrorCodes.Unauthorized);
+        }
+
         // The clinic the session answers for is re-checked on every refresh: a membership removed since sign-in, or a
         // clinic switched off, ends the session instead of handing out a token for a clinic the person has left.
         if (stored.ClinicId is { } clinicId

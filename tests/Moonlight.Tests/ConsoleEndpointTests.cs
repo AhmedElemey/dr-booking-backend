@@ -36,21 +36,30 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
 
     private static string NewPhone() => "+2010000" + Random.Shared.Next(10000, 99999);
 
+    private const string Password = "console-test-password";
+
+    private static string EmailFor(string phone) => phone.TrimStart('+') + "@console.test";
+
     private static async Task<string> CreateAdminAsync(MoonlightApiFactory factory, string phone)
     {
         using var scope = factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
-        context.Users.Add(new User { Phone = phone, FullName = "Console admin", Role = UserRole.PlatformAdmin, CreatedAt = DateTime.UtcNow });
+        context.Users.Add(new User
+        {
+            Phone = phone,
+            FullName = "Console admin",
+            Role = UserRole.PlatformAdmin,
+            CreatedAt = DateTime.UtcNow,
+            Email = EmailFor(phone),
+            PasswordHash = PasswordHash.Create(Password),
+        });
         await context.SaveChangesAsync();
         return phone;
     }
 
     private static async Task<(string ChallengeToken, string Secret)> StartSignInAsync(HttpClient client, MoonlightApiFactory factory, string phone)
     {
-        var requested = await client.PostAsJsonAsync("/api/v1/auth/otp/request", new { phone });
-        Assert.Equal(HttpStatusCode.NoContent, requested.StatusCode);
-
-        var challenge = await client.PostAsJsonAsync("/api/v1/console/session", new { phone, code = LastCode(factory, phone) });
+        var challenge = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
         Assert.Equal(HttpStatusCode.OK, challenge.StatusCode);
         var body = await challenge.Content.ReadFromJsonAsync<JsonElement>();
         var challengeToken = body.GetProperty("challengeToken").GetString()!;
@@ -184,9 +193,7 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         var first = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code });
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
 
-        var requested = await client.PostAsJsonAsync("/api/v1/auth/otp/request", new { phone });
-        Assert.Equal(HttpStatusCode.NoContent, requested.StatusCode);
-        var challenge = await client.PostAsJsonAsync("/api/v1/console/session", new { phone, code = LastCode(factory, phone) });
+        var challenge = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
         var again = await challenge.Content.ReadFromJsonAsync<JsonElement>();
         var secondChallenge = again.GetProperty("challengeToken").GetString()!;
 
@@ -238,5 +245,75 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/admin/clinics")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/console/clinics")).StatusCode);
+    }
+    // The first step is answered the same way for an unknown address and a wrong password, and five wrong passwords lock
+    // the account for a while.
+    [Fact]
+    public async Task Wrong_passwords_lock_the_console_account()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var phone = await CreateAdminAsync(factory, NewPhone());
+        using var client = factory.CreateClient();
+
+        var unknown = await client.PostAsJsonAsync("/api/v1/console/session", new { email = "nobody@console.test", password = Password });
+        Assert.Equal(HttpStatusCode.Unauthorized, unknown.StatusCode);
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var wrong = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = "not-the-password" });
+            Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
+        }
+
+        var locked = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
+        Assert.Equal(HttpStatusCode.TooManyRequests, locked.StatusCode);
+    }
+
+    // The authenticator is switched on by a code from the authenticator itself. A recovery code is for getting back in
+    // afterwards, and cannot stand in for the first verify.
+    [Fact]
+    public async Task A_recovery_code_cannot_be_the_first_verify()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var phone = await CreateAdminAsync(factory, NewPhone());
+        using var client = factory.CreateClient();
+
+        var challenge = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
+        Assert.Equal(HttpStatusCode.OK, challenge.StatusCode);
+        var challengeToken = (await challenge.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeToken").GetString()!;
+
+        var enrol = await client.PostAsJsonAsync("/api/v1/console/session/totp/enrol", new { challengeToken });
+        Assert.Equal(HttpStatusCode.OK, enrol.StatusCode);
+        var enrolment = await enrol.Content.ReadFromJsonAsync<JsonElement>();
+        var recoveryCode = enrolment.GetProperty("recoveryCodes")[0].GetString()!;
+
+        var withRecovery = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, recoveryCode });
+        Assert.Equal(HttpStatusCode.BadRequest, withRecovery.StatusCode);
+        Assert.Equal("OTP_INVALID", (await withRecovery.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        var protector = factory.Services.GetRequiredService<ConsoleSecretProtector>();
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
+        var user = await context.Users.AsNoTracking().FirstAsync(u => u.Phone == phone);
+        Assert.Null(user.TotpEnabledAt);
+        Assert.True(protector.TryUnprotect(user.TotpSecret!, out var secret));
+
+        var withCode = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeFor(secret) });
+        Assert.Equal(HttpStatusCode.OK, withCode.StatusCode);
+    }
+
+    // A key shorter than 32 characters is treated as no key: the console is not served under something that can be guessed.
+    [Fact]
+    public async Task A_short_key_leaves_the_console_unserved()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new()
+        {
+            ["Console:Jwt:Key"] = "too-short-to-be-a-key",
+            ["Console:SecretKey"] = "console-test-secret-key-console-test-32",
+        });
+        var options = factory.Services.GetRequiredService<IOptions<ConsoleOptions>>().Value;
+        using var client = factory.CreateClient();
+
+        Assert.False(options.IsConfigured);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/console/audit")).StatusCode);
     }
 }

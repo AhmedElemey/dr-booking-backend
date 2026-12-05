@@ -44,6 +44,12 @@ public sealed class ConsoleOptions
     /// <summary>The authentication scheme a console session is read with. It has its own key: no fallback to Jwt:Key.</summary>
     public const string Scheme = "Console";
 
+    /// <summary>
+    /// The shortest key the console accepts. A key shorter than this is treated as no key at all: the console's routes
+    /// are not served, rather than served under something that can be guessed.
+    /// </summary>
+    public const int MinimumKeyLength = 32;
+
     // Console:Jwt:Key (Console__Jwt__Key). Without this key the console routes are not served at all, rather than
     // signing sessions with the API's key.
     public string JwtKey { get; set; } = "";
@@ -64,11 +70,15 @@ public sealed class ConsoleOptions
 
     public int MaxTotpAttempts { get; set; } = 5;
 
+    // Wrong passwords lock the account the same way wrong authenticator codes do.
+    public int MaxPasswordAttempts { get; set; } = 5;
+
     public int LockoutMinutes { get; set; } = 15;
 
     public int RecoveryCodeCount { get; set; } = 10;
 
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(JwtKey) && !string.IsNullOrWhiteSpace(SecretKey);
+    public bool IsConfigured => (JwtKey ?? "").Trim().Length >= MinimumKeyLength
+        && (SecretKey ?? "").Trim().Length >= MinimumKeyLength;
 }
 
 public sealed class RateLimitOptions

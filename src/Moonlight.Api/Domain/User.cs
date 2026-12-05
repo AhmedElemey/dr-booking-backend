@@ -32,6 +32,16 @@ public class User
 
     // The last thirty-second step a code was accepted for, so one code cannot be used twice inside its own step.
     public long? TotpLastStep { get; set; }
+
+    // The console's first factor. A platform admin signs in with an email and a password, then the authenticator: no
+    // phone code opens the console, so this is the only door that account has.
+    public string? Email { get; set; }
+
+    public string? PasswordHash { get; set; }
+
+    public int PasswordFailedAttempts { get; set; }
+
+    public DateTime? PasswordLockedUntil { get; set; }
 }
 
 // One console recovery code: stored hashed, shown once when it is created, and usable once.

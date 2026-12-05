@@ -111,6 +111,11 @@ public sealed class TestWorld(MoonlightApiFactory factory)
 
     public async Task<Session> LoginAsync(User user) => await LoginAsync(user.Phone);
 
+    /// <summary>The console's first step is an email and a password, then the authenticator. Test accounts get one of each.</summary>
+    public const string ConsolePassword = "console-test-password";
+
+    public static string ConsoleEmail(string phone) => phone.TrimStart('+') + "@console.test";
+
     /// <summary>
     /// The console sign-in, end to end: the account is given an authenticator, the phone code asks for a challenge, the
     /// authenticator code answers it, and the session token it returns is the one the platform routes accept.
@@ -119,9 +124,14 @@ public sealed class TestWorld(MoonlightApiFactory factory)
     {
         var protector = Factory.Services.GetRequiredService<ConsoleSecretProtector>();
         var secret = Totp.NewSecret();
+        var email = ConsoleEmail(phone);
         await WithDbAsync(async db =>
         {
             var user = await db.Users.FirstAsync(u => u.Phone == phone);
+            user.Email = email;
+            user.PasswordHash = PasswordHash.Create(ConsolePassword);
+            user.PasswordFailedAttempts = 0;
+            user.PasswordLockedUntil = null;
             user.TotpSecret = protector.Protect(secret);
             user.TotpEnabledAt ??= Factory.Clock.UtcNow;
             user.TotpFailedAttempts = 0;
@@ -133,11 +143,7 @@ public sealed class TestWorld(MoonlightApiFactory factory)
 
         var client = Factory.CreateClient();
         var anonymous = new Session(client);
-        var requested = await anonymous.PostAsync("/api/v1/auth/otp/request", new { phone });
-        Assert.Equal(204, requested.StatusCode);
-        var code = LastRecordedCode(phone) ?? throw new InvalidOperationException("No code was recorded for " + phone);
-
-        var challenge = await anonymous.PostAsync("/api/v1/console/session", new { phone, code });
+        var challenge = await anonymous.PostAsync("/api/v1/console/session", new { email, password = ConsolePassword });
         Assert.Equal(200, challenge.StatusCode);
         var challengeToken = challenge["challengeToken"].GetString()!;
 

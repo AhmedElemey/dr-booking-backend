@@ -6,7 +6,6 @@ using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
-using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Infrastructure;
 
 using QRCoder;
@@ -19,7 +18,6 @@ namespace Moonlight.Api.Console.Auth;
 /// </summary>
 public sealed class ConsoleSignInService(
     MoonlightDbContext db,
-    AuthService auth,
     ConsoleTokenService tokens,
     ConsoleSecretProtector protector,
     IOptions<ConsoleOptions> options,
@@ -31,18 +29,55 @@ public sealed class ConsoleSignInService(
     private const string RecoveryAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private const int RecoveryCodeLength = 10;
 
+    // A hash of nothing anyone knows, checked when the address is unknown so a wrong email costs the same as a wrong
+    // password.
+    private static readonly string DummyHash = PasswordHash.Create(Guid.NewGuid().ToString("N"));
+
     private readonly ConsoleOptions _options = options.Value;
 
-    public async Task<ConsoleChallengeDto> StartAsync(string? phone, string? code, CancellationToken ct)
+    public async Task<ConsoleChallengeDto> StartAsync(string? email, string? password, CancellationToken ct)
     {
         RequireConfigured();
-        var (user, _) = await auth.VerifySignInCodeAsync(phone, code, ct);
-        if (user.Role != UserRole.PlatformAdmin)
+        var user = await FindAdminAsync(email, ct);
+        var now = clock.GetUtcNow().UtcDateTime;
+        if (user.PasswordLockedUntil is { } lockedUntil && lockedUntil > now)
         {
-            throw new ApiException(ErrorCodes.Forbidden, "The console signs platform administrators in only.");
+            throw new ApiException(ErrorCodes.RateLimited, "Too many wrong passwords. This account is locked for a few minutes.");
         }
 
+        if (!PasswordHash.Verify(password, user.PasswordHash))
+        {
+            user.PasswordFailedAttempts++;
+            if (user.PasswordFailedAttempts >= _options.MaxPasswordAttempts)
+            {
+                user.PasswordFailedAttempts = 0;
+                user.PasswordLockedUntil = now.AddMinutes(_options.LockoutMinutes);
+            }
+
+            await db.SaveChangesAsync(ct);
+            throw new ApiException(ErrorCodes.Unauthorized, "Wrong email or password.");
+        }
+
+        user.PasswordFailedAttempts = 0;
+        user.PasswordLockedUntil = null;
+        await db.SaveChangesAsync(ct);
+
         return new ConsoleChallengeDto(tokens.CreateChallengeToken(user.Id), user.TotpEnabledAt is null ? "enrol" : "verify");
+    }
+
+    // One answer for an unknown address, a clinic account and a wrong password: the console never says which of them it
+    // was, and the hash is checked either way so the answer does not take longer for an address that does not exist.
+    private async Task<User> FindAdminAsync(string? email, CancellationToken ct)
+    {
+        var address = (email ?? "").Trim().ToLowerInvariant();
+        var user = address.Length == 0 ? null : await db.Users.FirstOrDefaultAsync(u => u.Email == address, ct);
+        if (user is null || user.Role != UserRole.PlatformAdmin || !user.IsActive || user.PasswordHash is null)
+        {
+            PasswordHash.Verify("not-the-password", DummyHash);
+            throw new ApiException(ErrorCodes.Unauthorized, "Wrong email or password.");
+        }
+
+        return user;
     }
 
     public async Task<ConsoleEnrolmentDto> EnrolAsync(string? challengeToken, CancellationToken ct)
@@ -96,6 +131,13 @@ public sealed class ConsoleSignInService(
         if (user.TotpLockedUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
         {
             throw new ApiException(ErrorCodes.RateLimited, "Too many wrong codes. This account is locked for a few minutes.");
+        }
+
+        // The authenticator is switched on by a code from the authenticator itself. A recovery code is for getting back
+        // in afterwards, never for the enrolment step.
+        if (!string.IsNullOrWhiteSpace(recoveryCode) && user.TotpEnabledAt is null)
+        {
+            throw new ApiException(ErrorCodes.OtpInvalid);
         }
 
         var passed = false;

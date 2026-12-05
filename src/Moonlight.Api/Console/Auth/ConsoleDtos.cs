@@ -1,6 +1,6 @@
 namespace Moonlight.Api.Console.Auth;
 
-public sealed record ConsoleStartRequest(string? Phone, string? Code);
+public sealed record ConsoleStartRequest(string? Email, string? Password);
 
 public sealed record ConsoleChallengeRequest(string? ChallengeToken);
 
