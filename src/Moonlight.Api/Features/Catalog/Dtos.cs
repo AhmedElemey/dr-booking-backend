@@ -53,3 +53,19 @@ public sealed record PublicSlotDto(Guid Id, DateTime StartsAt, DateTime EndsAt, 
 public sealed record SlotDayDto(DateOnly Date, IReadOnlyList<PublicSlotDto> Slots);
 
 public sealed record DoctorSlotsDto(Guid DoctorId, string Timezone, IReadOnlyList<SlotDayDto> Days, IReadOnlyList<ClosedDateDto> ClosedDates);
+
+// The clinic's public page: what the patient sees at /c/{slug}, and the platform's short link target.
+public sealed record ClinicPageDto(
+    Guid Id,
+    string Slug,
+    string Name,
+    string Address,
+    string City,
+    string Region,
+    string Phone,
+    double? Latitude,
+    double? Longitude,
+    string Timezone,
+    string? LogoUrl,
+    string? CoverImageUrl,
+    int Doctors);

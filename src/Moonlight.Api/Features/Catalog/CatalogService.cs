@@ -36,8 +36,37 @@ public sealed class CatalogService(
     public Task<List<string>> CitiesAsync(CancellationToken ct) =>
         Visible(db).Select(d => d.Clinic!.City).Distinct().OrderBy(c => c).ToListAsync(ct);
 
+    /// <summary>The governorates that have at least one visible doctor: the platform searches by region, not only by town.</summary>
+    public Task<List<string>> RegionsAsync(CancellationToken ct) =>
+        Visible(db).Select(d => d.Clinic!.Region).Distinct().OrderBy(r => r).ToListAsync(ct);
+
+    /// <summary>One active clinic by its slug, for its public page and for the /c short link.</summary>
+    /// <summary>True when the slug is a published doctor at an active clinic (the /d short link).</summary>
+    public Task<bool> DoctorIsVisibleAsync(string slug, CancellationToken ct) => Visible(db).AnyAsync(d => d.Slug == slug, ct);
+
+    public async Task<ClinicPageDto> GetClinicAsync(string slug, CancellationToken ct)
+    {
+        var clinic = await db.Clinics.AsNoTracking().FirstOrDefaultAsync(c => c.Slug == slug && c.IsActive, ct)
+            ?? throw ApiException.NotFound();
+        var doctors = await Visible(db).AsNoTracking().CountAsync(d => d.ClinicId == clinic.Id, ct);
+        return new ClinicPageDto(
+            clinic.Id,
+            clinic.Slug,
+            lang.Pick(clinic.NameAr, clinic.NameEn),
+            lang.Pick(clinic.AddressAr, clinic.AddressEn),
+            clinic.City,
+            clinic.Region,
+            clinic.Phone,
+            clinic.Latitude,
+            clinic.Longitude,
+            clinic.Timezone,
+            clinic.LogoUrl,
+            clinic.CoverImageUrl,
+            doctors);
+    }
+
     public async Task<PagedResult<DoctorSummaryDto>> SearchDoctorsAsync(
-        Guid? specialtyId, string? city, string? q, Guid? insuranceProviderId, PageRequest page, CancellationToken ct)
+        Guid? specialtyId, string? city, string? region, string? q, Guid? insuranceProviderId, PageRequest page, CancellationToken ct)
     {
         var query = Visible(db).AsNoTracking();
         if (insuranceProviderId is { } provider)
@@ -56,6 +85,12 @@ public sealed class CatalogService(
         {
             var cityName = city.Trim();
             query = query.Where(d => EF.Functions.ILike(d.Clinic!.City, cityName));
+        }
+
+        if (!string.IsNullOrWhiteSpace(region))
+        {
+            var regionName = region.Trim();
+            query = query.Where(d => EF.Functions.ILike(d.Clinic!.Region, regionName));
         }
 
         if (!string.IsNullOrWhiteSpace(q))
