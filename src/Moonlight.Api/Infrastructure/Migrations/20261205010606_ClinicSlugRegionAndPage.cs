@@ -43,7 +43,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
             // "Smile Care Clinic" -> "smile-care-clinic"; the second clinic that lands on the same slug gets "-2", "-3".
             migrationBuilder.Sql("""
                 WITH base AS (
-                    SELECT id, COALESCE(NULLIF(trim(both '-' FROM regexp_replace(lower(name_en), '[^a-z0-9]+', '-', 'g')), ''), 'clinic') AS base_slug
+                    SELECT id, created_at, COALESCE(NULLIF(trim(both '-' FROM regexp_replace(lower(name_en), '[^a-z0-9]+', '-', 'g')), ''), 'clinic') AS base_slug
                     FROM clinics
                 ), numbered AS (
                     SELECT id, base_slug, row_number() OVER (PARTITION BY base_slug ORDER BY created_at, id) AS n
