@@ -84,8 +84,6 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/attendance/check-out",
         "GET /api/v1/dashboard/attendance/schedule/{staffMemberId}",
         "PUT /api/v1/dashboard/attendance/schedule/{staffMemberId}",
-        "GET /api/v1/dashboard/advances",
-        "GET /api/v1/dashboard/advances/balances",
         "GET /api/v1/dashboard/advances/{id}",
         "POST /api/v1/dashboard/advances",
         "POST /api/v1/dashboard/advances/{id}/cancel",
@@ -450,6 +448,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             // advances: the money clinic B handed its own staff
             ["GET /api/v1/dashboard/advances"] = s => s.GetAsync("/api/v1/dashboard/advances"),
             ["GET /api/v1/dashboard/advances/balances"] = s => s.GetAsync("/api/v1/dashboard/advances/balances"),
+            ["GET /api/v1/dashboard/advances/{id}"] = s => s.GetAsync($"/api/v1/dashboard/advances/{_advanceB}"),
             ["POST /api/v1/dashboard/advances"] = s => s.PostAsync("/api/v1/dashboard/advances", new { staffMemberId = _staffB, amountEgp = 500m }),
             ["POST /api/v1/dashboard/advances/{id}/cancel"] = s => s.PostAsync($"/api/v1/dashboard/advances/{_advanceB}/cancel", new { reason = "clinic A was here" }),
 
@@ -747,8 +746,6 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/attendance/check-out",
         "GET /api/v1/dashboard/attendance/schedule/{staffMemberId}",
         "PUT /api/v1/dashboard/attendance/schedule/{staffMemberId}",
-        "GET /api/v1/dashboard/advances",
-        "GET /api/v1/dashboard/advances/balances",
         "GET /api/v1/dashboard/advances/{id}",
         "POST /api/v1/dashboard/advances",
         "POST /api/v1/dashboard/advances/{id}/cancel",
