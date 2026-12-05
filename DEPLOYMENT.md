@@ -55,3 +55,14 @@ connection for the whole run:
 
 Leave the flag off on a service whose schema is managed elsewhere, so two deployments never race to create the same
 tables.
+
+## Migration rules
+
+- **Connect directly for a migration.** The advisory lock the startup migration takes is session-level, so the run needs
+  a direct Postgres connection, not the Neon `-pooler` endpoint: a pooler can hand the two statements to different
+  sessions, and the lock would guard nothing. With one instance running this makes no difference today; it matters the
+  moment a second one starts.
+- **Expand first, contract later.** Render keeps the old version serving while the new one starts and migrates, so every
+  migration must leave the previous code working: add a nullable column or a new table in one release, backfill, and only
+  drop or tighten in a later one. A migration that renames or removes something the running version still reads takes the
+  live clinic down for the length of the deploy.

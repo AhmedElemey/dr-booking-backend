@@ -34,6 +34,7 @@ public static class ErrorCodes
     public const string OtpInvalid = "OTP_INVALID";
     public const string OtpExpired = "OTP_EXPIRED";
     public const string Unauthorized = "UNAUTHORIZED";
+    public const string SessionExpired = "SESSION_EXPIRED";
     public const string Forbidden = "FORBIDDEN";
     public const string NotFound = "NOT_FOUND";
     public const string SlotTaken = "SLOT_TAKEN";
@@ -68,6 +69,7 @@ public static class ErrorCodes
         [OtpInvalid] = new(400, "Invalid code", "رمز غير صحيح", "The verification code is incorrect.", "رمز التحقق غير صحيح."),
         [OtpExpired] = new(400, "Code expired", "انتهت صلاحية الرمز", "The verification code has expired. Request a new one.", "انتهت صلاحية رمز التحقق. اطلب رمزا جديدا."),
         [Unauthorized] = new(401, "Unauthorized", "غير مصرح", "Authentication is required or the token has expired.", "المصادقة مطلوبة أو انتهت صلاحية الجلسة."),
+        [SessionExpired] = new(401, "Sign-in step expired", "انتهت خطوة تسجيل الدخول", "This sign-in step expired. Enter your email and password again.", "انتهت صلاحية خطوة تسجيل الدخول. أدخل بريدك وكلمة المرور مرة أخرى."),
         [Forbidden] = new(403, "Forbidden", "ممنوع", "Your account is not allowed to perform this action.", "حسابك غير مسموح له بتنفيذ هذا الإجراء."),
         [NotFound] = new(404, "Not found", "غير موجود", "The requested resource was not found.", "المورد المطلوب غير موجود."),
         [SlotTaken] = new(409, "Slot no longer available", "الموعد لم يعد متاحا", "Someone just booked this time. Please pick another slot.", "تم حجز هذا الموعد للتو. من فضلك اختر موعدا آخر."),

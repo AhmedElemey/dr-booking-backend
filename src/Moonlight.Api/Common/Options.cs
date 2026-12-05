@@ -74,6 +74,11 @@ public sealed class ConsoleOptions
     // How long the sign-in challenge, the QR and the enrolment may take between the code and the authenticator.
     public int ChallengeMinutes { get; set; } = 5;
 
+    // Enrolment is not a code entry: installing the app, scanning the QR and typing the first code is minutes of work,
+    // so a challenge minted for an account that still has to enrol gets its own, longer window. Verification keeps the
+    // short one.
+    public int EnrolmentChallengeMinutes { get; set; } = 30;
+
     public int MaxTotpAttempts { get; set; } = 5;
 
     // Wrong passwords lock the account the same way wrong authenticator codes do.

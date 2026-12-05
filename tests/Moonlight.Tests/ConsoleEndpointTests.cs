@@ -207,6 +207,76 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         Assert.Equal("OTP_INVALID", problem.GetProperty("code").GetString());
     }
 
+    // A second look at the QR (a reload, a back button, another browser) must not mint a new secret behind the one that
+    // was already scanned, or the authenticator is permanently out of step with the account.
+    [Fact]
+    public async Task Enrolling_twice_keeps_the_pending_secret_and_answers_the_same_qr()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var phone = await CreateAdminAsync(factory, NewPhone());
+        using var client = factory.CreateClient();
+
+        var first = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
+        var firstChallenge = (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeToken").GetString()!;
+        var firstEnrol = await client.PostAsJsonAsync("/api/v1/console/session/totp/enrol", new { challengeToken = firstChallenge });
+        Assert.Equal(HttpStatusCode.OK, firstEnrol.StatusCode);
+        var firstBody = await firstEnrol.Content.ReadFromJsonAsync<JsonElement>();
+
+        var second = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
+        var secondChallenge = (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeToken").GetString()!;
+        var secondEnrol = await client.PostAsJsonAsync("/api/v1/console/session/totp/enrol", new { challengeToken = secondChallenge });
+        Assert.Equal(HttpStatusCode.OK, secondEnrol.StatusCode);
+        var secondBody = await secondEnrol.Content.ReadFromJsonAsync<JsonElement>();
+
+        Assert.Equal(firstBody.GetProperty("qrPngBase64").GetString(), secondBody.GetProperty("qrPngBase64").GetString());
+        Assert.Equal(0, secondBody.GetProperty("recoveryCodes").GetArrayLength());
+
+        // The secret behind the QR that was scanned the first time is still the one that verifies.
+        using var scope = factory.Services.CreateScope();
+        var protector = factory.Services.GetRequiredService<ConsoleSecretProtector>();
+        var context = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
+        var user = await context.Users.AsNoTracking().FirstAsync(u => u.Phone == phone);
+        Assert.True(protector.TryUnprotect(user.TotpSecret!, out var secret));
+
+        var verify = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken = secondChallenge, code = CodeAt(factory, secret) });
+        Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
+    }
+
+    // Installing the app, scanning the QR and typing the first code takes minutes, so the enrolment step gets its own
+    // longer window than a plain code entry.
+    [Fact]
+    public async Task The_enrolment_step_outlives_the_short_code_window()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var phone = await CreateAdminAsync(factory, NewPhone());
+        using var client = factory.CreateClient();
+
+        var start = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
+        var challengeToken = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeToken").GetString()!;
+
+        factory.Clock.Advance(TimeSpan.FromMinutes(10));
+
+        var enrol = await client.PostAsJsonAsync("/api/v1/console/session/totp/enrol", new { challengeToken });
+        Assert.Equal(HttpStatusCode.OK, enrol.StatusCode);
+    }
+
+    // A dead challenge says so, instead of borrowing the wrong-password message on the code step.
+    [Fact]
+    public async Task An_expired_challenge_says_the_step_expired_not_the_password()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var phone = await CreateAdminAsync(factory, NewPhone());
+        using var client = factory.CreateClient();
+
+        var (challengeToken, _) = await StartSignInAsync(client, factory, phone);
+        factory.Clock.Advance(TimeSpan.FromMinutes(31));
+
+        var verify = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = "123456" });
+        Assert.Equal(HttpStatusCode.Unauthorized, verify.StatusCode);
+        var problem = await verify.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("SESSION_EXPIRED", problem.GetProperty("code").GetString());
+    }
+
     // The ordinary sign-in hands out no clinic token to a platform admin, whatever code it was given.
     [Fact]
     public async Task The_ordinary_sign_in_refuses_a_platform_admin()

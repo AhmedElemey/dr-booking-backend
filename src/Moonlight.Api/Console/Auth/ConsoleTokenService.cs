@@ -25,7 +25,8 @@ public sealed class ConsoleTokenService(IOptions<ConsoleOptions> options, TimePr
 
     private readonly ConsoleOptions _options = options.Value;
 
-    public string CreateChallengeToken(Guid userId) => Create(userId, ChallengePurpose, _options.ChallengeMinutes);
+    public string CreateChallengeToken(Guid userId, bool enrolling = false) =>
+        Create(userId, ChallengePurpose, enrolling ? _options.EnrolmentChallengeMinutes : _options.ChallengeMinutes);
 
     public string CreateSessionToken(User user) => Create(user.Id, SessionPurpose, _options.TokenMinutes);
 
