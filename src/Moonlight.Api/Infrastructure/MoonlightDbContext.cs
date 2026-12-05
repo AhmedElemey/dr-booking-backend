@@ -87,6 +87,12 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
         modelBuilder.Entity<Clinic>(e =>
         {
+            e.HasIndex(c => c.Slug).IsUnique();
+            e.HasIndex(c => c.Region);
+            e.Property(c => c.Slug).HasMaxLength(60);
+            e.Property(c => c.Region).HasMaxLength(60);
+            e.Property(c => c.LogoUrl).HasMaxLength(500);
+            e.Property(c => c.CoverImageUrl).HasMaxLength(500);
             e.Property(c => c.NameAr).HasMaxLength(200);
             e.Property(c => c.NameEn).HasMaxLength(200);
             e.Property(c => c.AddressAr).HasMaxLength(500);
