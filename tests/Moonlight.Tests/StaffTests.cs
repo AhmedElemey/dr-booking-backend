@@ -122,6 +122,74 @@ public class StaffTests(PostgresFixture db) : AppointmentTestBase(db)
     }
 
     [Fact]
+    public async Task Two_salary_changes_on_the_same_day_rewrite_that_days_row()
+    {
+        Set(FeatureKeys.TeamManagement, true);
+
+        // No hiredOn: the record and its first salary start today, which is also the day of the changes.
+        var created = await ClinicAdmin.PostAsync(Route, new { fullName = "Same Day", jobTitle = "Assistant", monthlySalaryEgp = 5000m });
+        Assert.Equal(201, created.StatusCode);
+        var id = created.Id;
+        var hiredOn = (await World.WithDbAsync(d => d.StaffMembers.FirstAsync(s => s.Id == id))).HiredOn;
+
+        Assert.Equal(200, (await ClinicAdmin.PutAsync($"{Route}/{id}", new { monthlySalaryEgp = 5500m })).StatusCode);
+        var second = await ClinicAdmin.PutAsync($"{Route}/{id}", new { monthlySalaryEgp = 6000m });
+        Assert.Equal(200, second.StatusCode);
+        Assert.Equal(6000m, second["monthlySalaryEgp"].GetDecimal());
+
+        // One row for that date, carrying the salary the day ended at: no unique violation, no 500.
+        var row = Assert.Single(await World.WithDbAsync(d => d.StaffSalaryHistories.Where(h => h.StaffMemberId == id).ToListAsync()));
+        Assert.Equal(6000m, row.MonthlySalaryEgp);
+        Assert.Equal(hiredOn, row.EffectiveFrom);
+
+        // Both changes are still written down.
+        var actions = (await ClinicAdmin.GetAsync($"{Route}/{id}/audit")).Body.EnumerateArray()
+            .Select(a => a.GetProperty("action").GetString()).ToList();
+        Assert.Equal(2, actions.Count(a => a == "updated"));
+    }
+
+    [Fact]
+    public async Task Moving_the_hiring_date_moves_the_first_salary_row_with_it()
+    {
+        Set(FeatureKeys.TeamManagement, true);
+        var id = await CreateStaffAsync(ClinicAdmin);
+
+        var moved = await ClinicAdmin.PutAsync($"{Route}/{id}", new { hiredOn = "2026-02-01" });
+        Assert.Equal(200, moved.StatusCode);
+        Assert.Equal(new DateOnly(2026, 2, 1), (await World.WithDbAsync(d => d.StaffMembers.FirstAsync(s => s.Id == id))).HiredOn);
+
+        // The first salary is the salary on the hiring date, so it follows the date instead of staying behind.
+        var row = Assert.Single(await World.WithDbAsync(d => d.StaffSalaryHistories.Where(h => h.StaffMemberId == id).ToListAsync()));
+        Assert.Equal(new DateOnly(2026, 2, 1), row.EffectiveFrom);
+        Assert.Equal(6000m, row.MonthlySalaryEgp);
+    }
+
+    [Fact]
+    public async Task A_patient_membership_is_not_a_team_account_to_link()
+    {
+        Set(FeatureKeys.TeamManagement, true);
+        var id = await CreateStaffAsync(ClinicAdmin);
+        var patient = await World.NewPatientAsync();
+        var patientMembership = await World.WithDbAsync(async d =>
+        {
+            var membership = new Membership
+            {
+                UserId = patient.User!.Id,
+                ClinicId = Clinic.Id,
+                Role = UserRole.Patient,
+                CreatedAt = Now,
+            };
+            d.Memberships.Add(membership);
+            await d.SaveChangesAsync();
+            return membership.Id;
+        });
+
+        var refused = await ClinicAdmin.PutAsync($"{Route}/{id}/link", new { membershipId = patientMembership });
+        Assert.Equal(400, refused.StatusCode);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, (await ClinicAdmin.GetAsync($"{Route}/{id}")).Body.GetProperty("membershipId").ValueKind);
+    }
+
+    [Fact]
     public async Task Linking_uses_a_membership_of_the_same_clinic_only_and_twice_is_409()
     {
         Set(FeatureKeys.TeamManagement, true);

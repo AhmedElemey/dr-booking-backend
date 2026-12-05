@@ -325,7 +325,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(a => a.BeforeJson).HasColumnType("jsonb");
             e.Property(a => a.AfterJson).HasColumnType("jsonb");
             e.HasIndex(a => new { a.ClinicId, a.Entity, a.EntityId, a.CreatedAt });
-            e.HasOne<Clinic>().WithMany().HasForeignKey(a => a.ClinicId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(a => a.ClinicId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ClinicHoliday>(e =>

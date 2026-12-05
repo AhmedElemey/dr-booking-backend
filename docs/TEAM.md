@@ -8,7 +8,7 @@ Salary is a stored number only: nothing here computes, deducts or pays anything.
 | table | holds |
 |---|---|
 | `staff_members` | one row per person on the team: name, job title, phone, monthly salary, hiring date, end date, status, optional link to a membership, notes |
-| `staff_salary_history` | every salary the record has had, one row on create and one per change, with the admin who changed it and the date it took effect |
+| `staff_salary_history` | every salary the record has had: one row on create and one per change, with the admin who changed it and the date it took effect. One row per date, so a second change on the same day rewrites that day's row |
 | `clinic_audit_log` | what was done to a staff record: actor, action, entity, before and after JSON, optional reason |
 
 All three carry `clinic_id` (FK to `clinics`, cascade delete) and a query filter on the clinic scope, so a query
@@ -18,7 +18,7 @@ written without a `Where` still reads one clinic only.
   check `ended_on is null or ended_on >= hired_on`.
 - `staff_salary_history`: unique `(staff_member_id, effective_from)`.
 - `clinic_audit_log`: index `(clinic_id, entity, entity_id, created_at)`. The code writes it and never updates or
-  deletes it.
+  deletes it, and its clinic foreign key is `Restrict`: deleting a clinic does not take the audit trail with it.
 
 Migration: `AddClinicTeamFoundation`. Additive: no existing table is touched.
 
@@ -32,7 +32,7 @@ All under `/api/v1/dashboard/staff`. JSON is camelCase, money is `monthlySalaryE
 | `GET /staff?status=&q=&page=` | the team, active and left; total in `X-Total-Count` |
 | `POST /staff` | add someone, with or without a login; writes the first salary row and an audit row (201) |
 | `GET /staff/{id}` | one record |
-| `PUT /staff/{id}` | name, job title, phone, notes, hiring date, salary; a salary change adds a history row |
+| `PUT /staff/{id}` | name, job title, phone, notes, hiring date, salary; a salary change adds a history row, and moving the hiring date moves the first row with it |
 | `POST /staff/{id}/end` | `{ endedOn, reason }`: status `Left`; the record and its history stay |
 | `POST /staff/{id}/reactivate` | clears `endedOn`, status `Active` |
 | `PUT /staff/{id}/link` | `{ membershipId }`: point the record at the account this person signs in with |

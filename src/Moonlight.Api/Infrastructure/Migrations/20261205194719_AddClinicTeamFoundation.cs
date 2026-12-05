@@ -35,7 +35,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         column: x => x.clinic_id,
                         principalTable: "clinics",
                         principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
+                        onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(

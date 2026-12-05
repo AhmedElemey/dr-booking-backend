@@ -134,8 +134,19 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
         }
 
         staff.Phone = phone;
-        if (request.HiredOn is { } newHiredOn)
+        if (request.HiredOn is { } newHiredOn && newHiredOn != staff.HiredOn)
         {
+            // The first salary row is the salary on the hiring date, so it moves with the date. A row already on the new
+            // date wins: two rows cannot share an effective date.
+            var first = await db.StaffSalaryHistories
+                .FirstOrDefaultAsync(h => h.StaffMemberId == staff.Id && h.EffectiveFrom == staff.HiredOn, ct);
+            var taken = await db.StaffSalaryHistories
+                .AnyAsync(h => h.StaffMemberId == staff.Id && h.EffectiveFrom == newHiredOn, ct);
+            if (first is not null && !taken)
+            {
+                first.EffectiveFrom = newHiredOn;
+            }
+
             staff.HiredOn = newHiredOn;
         }
 
@@ -147,15 +158,29 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
         if (request.MonthlySalaryEgp is { } newSalary && newSalary != staff.MonthlySalaryEgp)
         {
             staff.MonthlySalaryEgp = newSalary;
-            db.StaffSalaryHistories.Add(new StaffSalaryHistory
+
+            // One row per effective date: a second change on the same day rewrites that day's row instead of inserting a
+            // second one. The audit entry below still records the change.
+            var sameDay = await db.StaffSalaryHistories
+                .FirstOrDefaultAsync(h => h.StaffMemberId == staff.Id && h.EffectiveFrom == today, ct);
+            if (sameDay is null)
             {
-                ClinicId = staff.ClinicId,
-                StaffMemberId = staff.Id,
-                EffectiveFrom = today,
-                MonthlySalaryEgp = newSalary,
-                ChangedByUserId = current.Id,
-                CreatedAt = now,
-            });
+                db.StaffSalaryHistories.Add(new StaffSalaryHistory
+                {
+                    ClinicId = staff.ClinicId,
+                    StaffMemberId = staff.Id,
+                    EffectiveFrom = today,
+                    MonthlySalaryEgp = newSalary,
+                    ChangedByUserId = current.Id,
+                    CreatedAt = now,
+                });
+            }
+            else
+            {
+                sameDay.MonthlySalaryEgp = newSalary;
+                sameDay.ChangedByUserId = current.Id;
+                sameDay.CreatedAt = now;
+            }
         }
 
         staff.UpdatedAt = now;
@@ -228,6 +253,12 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
         // Memberships carry no clinic query filter, so the clinic is checked here, explicitly. Never by id alone.
         var membership = await db.Memberships.FirstOrDefaultAsync(m => m.Id == membershipId && m.ClinicId == clinicId, ct)
             ?? throw ApiException.NotFound();
+
+        // The same two roles the linkable list offers: a patient's membership is not a team account.
+        if (membership.Role != UserRole.Doctor && membership.Role != UserRole.ClinicStaff)
+        {
+            throw ApiException.Validation("membershipId", "Only a doctor or a clinic staff account can be linked to the team.");
+        }
 
         if (staff.MembershipId == membershipId)
         {

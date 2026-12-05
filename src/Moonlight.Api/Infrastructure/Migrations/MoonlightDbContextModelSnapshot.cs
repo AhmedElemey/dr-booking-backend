@@ -2472,7 +2472,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasOne("Moonlight.Api.Domain.Clinic", null)
                         .WithMany()
                         .HasForeignKey("ClinicId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_clinic_audit_log_clinics_clinic_id");
                 });
