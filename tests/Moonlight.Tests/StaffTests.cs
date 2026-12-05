@@ -83,8 +83,8 @@ public class StaffTests(PostgresFixture db) : AppointmentTestBase(db)
         var entries = (await ClinicAdmin.GetAsync($"{Route}/{id}/audit")).Body.EnumerateArray().ToList();
         Assert.Equal(2, entries.Count);
         var change = entries.Single(e => e.GetProperty("action").GetString() == "updated");
-        Assert.Contains("\"monthlySalaryEgp\":6000", change.GetProperty("beforeJson").GetString()!, StringComparison.Ordinal);
-        Assert.Contains("\"monthlySalaryEgp\":7500", change.GetProperty("afterJson").GetString()!, StringComparison.Ordinal);
+        Assert.Equal(6000m, SalaryIn(change, "beforeJson"));
+        Assert.Equal(7500m, SalaryIn(change, "afterJson"));
 
         // A change that leaves the salary alone writes no history row.
         await ClinicAdmin.PutAsync($"{Route}/{id}", new { jobTitle = "Team lead" });
@@ -119,6 +119,10 @@ public class StaffTests(PostgresFixture db) : AppointmentTestBase(db)
         var endEntry = entries.First(e => e.GetProperty("action").GetString() == "ended");
         Assert.Equal("left the city", endEntry.GetProperty("reason").GetString());
     }
+
+    private static decimal SalaryIn(System.Text.Json.JsonElement entry, string field) =>
+        System.Text.Json.JsonDocument.Parse(entry.GetProperty(field).GetString()!).RootElement
+            .GetProperty("monthlySalaryEgp").GetDecimal();
 
     [Fact]
     public async Task Two_salary_changes_on_the_same_day_rewrite_that_days_row()

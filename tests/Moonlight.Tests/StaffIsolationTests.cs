@@ -174,7 +174,8 @@ public class StaffIsolationTests(PostgresFixture db) : AppointmentTestBase(db)
             // Its own rows, not "one row in the whole database": the other clinic has rows too.
             Assert.Single(await all.StaffMembers.Where(s => s.Id == mine.Id).ToListAsync());
             Assert.Single(await all.StaffMembers.Where(s => s.Id == otherStaffId).ToListAsync());
-            Assert.Equal(2, await all.StaffSalaryHistories.CountAsync(h => h.StaffMemberId == mine.Id));
+            // Created today and paid a new salary today: one row for today, carrying the salary the day ended at.
+            Assert.Equal(1, await all.StaffSalaryHistories.CountAsync(h => h.StaffMemberId == mine.Id));
             Assert.Equal(otherClinic.Id, (await all.StaffMembers.FirstAsync(s => s.Id == otherStaffId)).ClinicId);
         }
     }
