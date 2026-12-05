@@ -66,7 +66,7 @@ public sealed class CatalogService(
     }
 
     public async Task<PagedResult<DoctorSummaryDto>> SearchDoctorsAsync(
-        Guid? specialtyId, string? city, string? region, string? q, Guid? insuranceProviderId, PageRequest page, CancellationToken ct)
+        Guid? specialtyId, string? city, string? region, string? clinic, string? q, Guid? insuranceProviderId, PageRequest page, CancellationToken ct)
     {
         var query = Visible(db).AsNoTracking();
         if (insuranceProviderId is { } provider)
@@ -91,6 +91,13 @@ public sealed class CatalogService(
         {
             var regionName = region.Trim();
             query = query.Where(d => EF.Functions.ILike(d.Clinic!.Region, regionName));
+        }
+
+        if (!string.IsNullOrWhiteSpace(clinic))
+        {
+            // A clinic's page lists its own doctors: the slug is what the /c link and the clinic page carry.
+            var clinicSlug = clinic.Trim();
+            query = query.Where(d => d.Clinic!.Slug == clinicSlug);
         }
 
         if (!string.IsNullOrWhiteSpace(q))

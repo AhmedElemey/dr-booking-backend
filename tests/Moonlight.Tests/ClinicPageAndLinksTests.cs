@@ -39,6 +39,20 @@ public class ClinicPageAndLinksTests(PostgresFixture db) : IClassFixture<Postgre
     }
 
     [Fact]
+    public async Task The_clinic_page_lists_only_that_clinics_doctors()
+    {
+        var other = await _world.NewClinicAsync("Bright Smile", city: "Tanta");
+        var otherDoctor = await _world.NewDoctorAsync(other, "Sara Adel");
+
+        var page = await _anonymous.GetAsync($"/api/v1/doctors?clinic={_clinic.Slug}");
+        Assert.Equal(200, page.StatusCode);
+        var slugs = page["items"].EnumerateArray().Select(d => d.GetProperty("slug").GetString()).ToList();
+        Assert.Contains(_doctor.Slug, slugs);
+        Assert.DoesNotContain(otherDoctor.Slug, slugs);
+        Assert.Equal(1, page["total"].GetInt32());
+    }
+
+    [Fact]
     public async Task A_clinic_that_is_switched_off_has_no_page()
     {
         var closed = await _world.NewClinicAsync("Closed Clinic", active: false);
