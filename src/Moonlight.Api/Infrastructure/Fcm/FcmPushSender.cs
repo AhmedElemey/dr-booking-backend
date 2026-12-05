@@ -26,7 +26,7 @@ public sealed class FcmPushSender : IPushSender
         {
             try
             {
-                await _messaging.SendAsync(
+                var name = await _messaging.SendAsync(
                     new Message
                     {
                         Token = token,
@@ -34,6 +34,13 @@ public sealed class FcmPushSender : IPushSender
                         Data = message.Data.ToDictionary(kv => kv.Key, kv => kv.Value),
                     },
                     ct);
+
+                // The name Firebase answers with is the message id: it is what support asks for when a push is said not to
+                // have arrived. The token itself is never logged, only its last characters.
+                _logger.LogInformation(
+                    "FCM message {MessageId} sent to the device ending {TokenSuffix}.",
+                    name,
+                    token.Length > 6 ? token[^6..] : token);
             }
             catch (FirebaseMessagingException ex) when (ex.MessagingErrorCode is MessagingErrorCode.Unregistered or MessagingErrorCode.InvalidArgument)
             {
