@@ -20,7 +20,7 @@ public class RecallTests(PostgresFixture db) : Phase2TestBase(db)
         var slot = await World.NewSlotAtAsync(doctor, start, 30, SlotStatus.Reserved);
         return await World.WithDbAsync(async d =>
         {
-            var a = new Appointment { SlotId = slot.Id, PatientUserId = patient.User!.Id, CreatedByUserId = patient.User.Id, Status = status, CompletedAt = slot.EndsAt, CreatedAt = start.AddDays(-3), UpdatedAt = slot.EndsAt };
+            var a = new Appointment { ClinicId = slot.ClinicId, SlotId = slot.Id, PatientUserId = patient.User!.Id, CreatedByUserId = patient.User.Id, Status = status, CompletedAt = slot.EndsAt, CreatedAt = start.AddDays(-3), UpdatedAt = slot.EndsAt };
             d.Appointments.Add(a);
             await d.SaveChangesAsync();
             return a.Id;

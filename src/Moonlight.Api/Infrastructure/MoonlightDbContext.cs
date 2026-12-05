@@ -144,6 +144,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(s => s.PriceEgp).HasPrecision(10, 2);
             e.HasIndex(s => s.DoctorId);
             e.HasOne<Doctor>().WithMany().HasForeignKey(s => s.DoctorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(s => s.ClinicId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_services_duration", "duration_minutes BETWEEN 15 AND 240"));
         });
 
@@ -180,6 +181,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne(a => a.Patient).WithMany().HasForeignKey(a => a.PatientUserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(a => a.Service).WithMany().HasForeignKey(a => a.ServiceId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(a => a.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(a => a.ClinicId).OnDelete(DeleteBehavior.Restrict);
             e.Property(a => a.Mode).HasConversion<string>().HasMaxLength(20).HasDefaultValue(AppointmentMode.InPerson);
             e.Property(a => a.PriceEgp).HasPrecision(10, 2);
             e.Property(a => a.DiscountEgp).HasPrecision(10, 2);
@@ -267,6 +269,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(w => w.Status).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(w => new { w.DoctorId, w.Date, w.Status });
             e.HasIndex(w => w.ClinicId);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(w => w.ClinicId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(w => w.PatientUserId);
             e.HasIndex(w => new { w.PatientUserId, w.DoctorId, w.Date, w.FamilyMemberId })
                 .IsUnique()
@@ -316,6 +319,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasIndex(p => new { p.Provider, p.ProviderRef });
             e.HasIndex(p => p.CreatedAt);
             e.HasIndex(p => p.ClinicId);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(p => p.ClinicId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<InsuranceProvider>(e =>
@@ -385,6 +389,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.ToTable(t => t.HasCheckConstraint("ck_reviews_rating", "rating BETWEEN 1 AND 5"));
             e.HasOne(r => r.Doctor).WithMany().HasForeignKey(r => r.DoctorId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(r => r.Patient).WithMany().HasForeignKey(r => r.PatientUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(r => r.ClinicId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Coupon>(e =>

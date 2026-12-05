@@ -48,6 +48,7 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
             var member = new FamilyMember { OwnerUserId = ownerB, FullName = "Member B", Relation = FamilyRelation.Child, CreatedAt = now };
             var payment = new Payment
             {
+                ClinicId = _clinic.Id,
                 AppointmentId = _appointmentB,
                 AmountEgp = 300m,
                 Status = PaymentStatus.Paid,
@@ -66,8 +67,8 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
                 CreatedAt = now,
                 UpdatedAt = now,
             };
-            var review = new Review { AppointmentId = _appointmentB, DoctorId = _doctor.Id, PatientUserId = ownerB, Rating = 5, Comment = "great", CreatedAt = now };
-            var waiting = new WaitingListEntry { PatientUserId = ownerB, DoctorId = _doctor.Id, Date = DateOnly.FromDateTime(now).AddDays(3), CreatedAt = now };
+            var review = new Review { ClinicId = _clinic.Id, AppointmentId = _appointmentB, DoctorId = _doctor.Id, PatientUserId = ownerB, Rating = 5, Comment = "great", CreatedAt = now };
+            var waiting = new WaitingListEntry { ClinicId = _clinic.Id, PatientUserId = ownerB, DoctorId = _doctor.Id, Date = DateOnly.FromDateTime(now).AddDays(3), CreatedAt = now };
             d.FamilyMembers.Add(member);
             d.Payments.Add(payment);
             d.PatientRecordEntries.Add(record);
