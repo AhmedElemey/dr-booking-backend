@@ -49,7 +49,9 @@ public static class UserScope
         }
 
         // The doctor profile of this clinic: one doctor row per clinic, so the token's doctorId belongs to the clinic's scope.
-        var doctorId = await db.Doctors.Where(d => d.UserId == user.Id && d.ClinicId == membership.ClinicId)
+        // The clinic filter is off here: the request may still be scoped to the clinic the caller is switching away from.
+        var doctorId = await db.Doctors.IgnoreQueryFilters()
+            .Where(d => d.UserId == user.Id && d.ClinicId == membership.ClinicId)
             .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
         return (membership.ClinicId, doctorId, false);
     }
