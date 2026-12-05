@@ -138,8 +138,9 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
         var hidden = await admin.PatchAsync($"/api/v1/admin/clinics/{_clinicA.Id}/active", new { isActive = false });
         Assert.False(hidden["isActive"].GetBoolean());
 
-        Assert.Equal(403, (await _staffA.GetAsync("/api/v1/admin/clinics")).StatusCode);
-        Assert.Equal(403, (await _staffA.PostAsync("/api/v1/admin/clinics", new { })).StatusCode);
+        // The admin surface answers to the console scheme alone, so a clinic token is not a credential there at all.
+        Assert.Equal(401, (await _staffA.GetAsync("/api/v1/admin/clinics")).StatusCode);
+        Assert.Equal(401, (await _staffA.PostAsync("/api/v1/admin/clinics", new { })).StatusCode);
         Assert.Equal(404, (await admin.PatchAsync($"/api/v1/admin/clinics/{Guid.NewGuid()}/active", new { isActive = true })).StatusCode);
     }
 

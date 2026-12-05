@@ -15,6 +15,11 @@ public sealed class MoonlightApiFactory : WebApplicationFactory<Program>
     public const string TestJwtKey = "integration-test-signing-key-0123456789abcdef";
     public const string FixedOtp = "123456";
 
+    // The console is served in the tests by default, because a platform admin can only sign in through it. A test that
+    // wants it off sets these two to empty strings.
+    public const string TestConsoleJwtKey = "console-test-signing-key-0123456789ab";
+    public const string TestConsoleSecretKey = "console-test-secret-key-0123456789abcd";
+
     private readonly string _connectionString;
     private readonly string _environment;
     private readonly Dictionary<string, string?> _settings;
@@ -49,6 +54,8 @@ public sealed class MoonlightApiFactory : WebApplicationFactory<Program>
         builder.UseEnvironment(_environment);
         builder.UseSetting("ConnectionStrings:Default", _connectionString);
         builder.UseSetting("Jwt:Key", TestJwtKey);
+        builder.UseSetting("Console:Jwt:Key", TestConsoleJwtKey);
+        builder.UseSetting("Console:SecretKey", TestConsoleSecretKey);
         builder.UseSetting("Reminders:Enabled", "false");
         builder.UseSetting("Jobs:Enabled", "false");
         builder.UseSetting("Payments:AllowMock", "true");

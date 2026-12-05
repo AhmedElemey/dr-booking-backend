@@ -184,7 +184,7 @@ public class PublicInsuranceController(InsuranceService insurance) : ControllerB
 
 [ApiController]
 [Route("api/v1/dashboard/insurance-providers")]
-[Authorize(Roles = Roles.ClinicStaff + "," + Roles.PlatformAdmin)]
+[Authorize(AuthenticationSchemes = Moonlight.Api.Console.ConsoleRegistration.ClinicOrConsole, Roles = Roles.ClinicStaff + "," + Roles.PlatformAdmin)]
 [RequireFeature(FeatureKeys.Insurance)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]

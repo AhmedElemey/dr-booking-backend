@@ -4,8 +4,11 @@ using System.Net.Http.Json;
 using System.Text.Json;
 
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using Moonlight.Api.Common;
+using Moonlight.Api.Console.Auth;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Infrastructure;
 
@@ -86,9 +89,19 @@ public sealed class TestWorld(MoonlightApiFactory factory)
 
     public async Task<Session> LoginAsync(string phone)
     {
+        var role = await WithDbAsync(async db => (await db.Users.FirstOrDefaultAsync(u => u.Phone == phone))?.Role);
+        if (role == UserRole.PlatformAdmin)
+        {
+            // A platform admin has no clinic-token door at all: it signs in through the console, phone code then
+            // authenticator, and its token is a console session.
+            return await ConsoleSessionAsync(phone);
+        }
+
         var client = Factory.CreateClient();
         var anonymous = new Session(client);
-        var response = await anonymous.PostAsync("/api/v1/auth/otp/verify", new { phone, code = MoonlightApiFactory.FixedOtp });
+        var code = MoonlightApiFactory.FixedOtp;
+
+        var response = await anonymous.PostAsync("/api/v1/auth/otp/verify", new { phone, code });
         Assert.Equal(200, response.StatusCode);
         var token = response["accessToken"].GetString()!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -97,6 +110,59 @@ public sealed class TestWorld(MoonlightApiFactory factory)
     }
 
     public async Task<Session> LoginAsync(User user) => await LoginAsync(user.Phone);
+
+    /// <summary>The console's first step is an email and a password, then the authenticator. Test accounts get one of each.</summary>
+    public const string ConsolePassword = "console-test-password";
+
+    public static string ConsoleEmail(string phone) => phone.TrimStart('+') + "@console.test";
+
+    /// <summary>
+    /// The console sign-in, end to end: the account is given an authenticator, the phone code asks for a challenge, the
+    /// authenticator code answers it, and the session token it returns is the one the platform routes accept.
+    /// </summary>
+    public async Task<Session> ConsoleSessionAsync(string phone)
+    {
+        var protector = Factory.Services.GetRequiredService<ConsoleSecretProtector>();
+        var secret = Totp.NewSecret();
+        var email = ConsoleEmail(phone);
+        await WithDbAsync(async db =>
+        {
+            var user = await db.Users.FirstAsync(u => u.Phone == phone);
+            user.Email = email;
+            user.PasswordHash = PasswordHash.Create(ConsolePassword);
+            user.PasswordFailedAttempts = 0;
+            user.PasswordLockedUntil = null;
+            user.TotpSecret = protector.Protect(secret);
+            user.TotpEnabledAt ??= Factory.Clock.UtcNow;
+            user.TotpFailedAttempts = 0;
+            user.TotpLockedUntil = null;
+            user.TotpLastStep = null;
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var client = Factory.CreateClient();
+        var anonymous = new Session(client);
+        var challenge = await anonymous.PostAsync("/api/v1/console/session", new { email, password = ConsolePassword });
+        Assert.Equal(200, challenge.StatusCode);
+        var challengeToken = challenge["challengeToken"].GetString()!;
+
+        var totp = Totp.Code(Totp.Base32Decode(secret), Factory.Clock.GetUtcNow());
+        var session = await anonymous.PostAsync("/api/v1/console/session/totp", new { challengeToken, code = totp });
+        Assert.Equal(200, session.StatusCode);
+        var token = session["token"].GetString()!;
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var user = await WithDbAsync(db => db.Users.FirstAsync(u => u.Phone == phone));
+        return new Session(client, user, token);
+    }
+
+    private string? LastRecordedCode(string phone)
+    {
+        var message = Factory.Sms.Sent.LastOrDefault(s => s.Phone == phone).Message;
+        var match = System.Text.RegularExpressions.Regex.Match(message ?? "", @"\d{6}");
+        return match.Success ? match.Value : null;
+    }
 
     public async Task<Session> NewPatientAsync() => await LoginAsync(NewPhone());
 

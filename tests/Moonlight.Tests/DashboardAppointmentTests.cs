@@ -255,7 +255,9 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         Assert.Equal(403, (await patient.GetAsync("/api/v1/dashboard/appointments")).StatusCode);
         Assert.Equal(403, (await Staff.GetAsync("/api/v1/appointments")).StatusCode);
         Assert.Equal(401, (await World.Anonymous().GetAsync("/api/v1/dashboard/appointments")).StatusCode);
+        // The platform admin holds a console session, which is not a clinic credential at all: the dashboard does not
+        // read it, so the answer is 401 rather than 403.
         var admin = await World.LoginAsync(await World.NewAdminAsync());
-        Assert.Equal(403, (await admin.GetAsync("/api/v1/dashboard/appointments")).StatusCode);
+        Assert.Equal(401, (await admin.GetAsync("/api/v1/dashboard/appointments")).StatusCode);
     }
 }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using Moonlight.Api.Console.Domain;
 using Moonlight.Api.Domain;
 
 namespace Moonlight.Api.Infrastructure;
@@ -34,6 +35,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
     public DbSet<MedicalRecordAccess> MedicalRecordAccesses => Set<MedicalRecordAccess>();
 
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
+
+    public DbSet<ConsoleRecoveryCode> ConsoleRecoveryCodes => Set<ConsoleRecoveryCode>();
+
+    public DbSet<ConsoleAuditEntry> ConsoleAuditEntries => Set<ConsoleAuditEntry>();
 
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
@@ -84,6 +89,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(u => u.FullName).HasMaxLength(200);
             e.Property(u => u.Role).HasConversion<string>().HasMaxLength(20);
             e.Property(u => u.PreferredLanguage).HasMaxLength(2);
+            e.Property(u => u.Email).HasMaxLength(320);
+            // Unique where it is set: the console signs in by email, and a second account with the same one would be
+            // ambiguous. Patients and staff without an email are unaffected.
+            e.HasIndex(u => u.Email).IsUnique();
             e.ToTable(t => t.HasCheckConstraint("ck_users_preferred_language", "preferred_language IN ('ar', 'en')"));
         });
 
@@ -253,6 +262,23 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         {
             e.Property(u => u.WhatsAppOptIn).HasDefaultValue(true);
             e.Property(u => u.MarketingOptIn).HasDefaultValue(true);
+            // Protected by the data protection key ring, so it is longer than the secret it carries.
+            e.Property(u => u.TotpSecret).HasMaxLength(400);
+        });
+
+        modelBuilder.Entity<ConsoleAuditEntry>(e =>
+        {
+            e.HasIndex(a => a.At);
+            e.HasIndex(a => a.ClinicId);
+            e.Property(a => a.Actor).HasMaxLength(200);
+            e.Property(a => a.Action).HasMaxLength(100);
+        });
+
+        modelBuilder.Entity<ConsoleRecoveryCode>(e =>
+        {
+            e.HasIndex(c => c.UserId);
+            e.Property(c => c.CodeHash).HasMaxLength(64);
+            e.HasOne(c => c.User).WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Doctor>(e => e.Property(d => d.OffersVideo).HasDefaultValue(false));

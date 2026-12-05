@@ -11,7 +11,10 @@ namespace Moonlight.Api.Features.Admin;
 
 [ApiController]
 [Route("api/v1/admin")]
-[Authorize(Roles = Roles.PlatformAdmin)]
+// The platform admin surface answers to the console's own scheme and nothing else. A clinic token is not a credential
+// here at all: the console signs in with an email and a password, then the authenticator, and no ordinary sign-in hands
+// out the platform admin role. One scheme, one door.
+[Authorize(AuthenticationSchemes = ConsoleOptions.Scheme, Roles = Roles.PlatformAdmin)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]

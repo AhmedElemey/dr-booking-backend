@@ -3,6 +3,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
+using Moonlight.Api.Console;
 using Moonlight.Api.Infrastructure;
 using Moonlight.Api.Infrastructure.Storage;
 
@@ -72,7 +73,18 @@ if (app.Environment.IsDevelopment() || builder.Configuration.GetValue("Demo:Seed
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
     await db.Database.MigrateAsync();
-    await DevSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<ClinicConfig>(), scope.ServiceProvider.GetRequiredService<TimeProvider>(), app.Logger, default, app.Configuration.GetValue<bool>("Seed:SecondClinic"));
+    var superAdminEmail = builder.Configuration["SuperAdmin:Email"];
+    var superAdminPassword = builder.Configuration["SuperAdmin:Password"];
+    await DevSeeder.SeedAsync(
+        db,
+        scope.ServiceProvider.GetRequiredService<ClinicConfig>(),
+        scope.ServiceProvider.GetRequiredService<TimeProvider>(),
+        app.Logger,
+        default,
+        app.Configuration.GetValue<bool>("Seed:SecondClinic"),
+        string.IsNullOrWhiteSpace(superAdminEmail) || string.IsNullOrWhiteSpace(superAdminPassword)
+            ? null
+            : new SuperAdminSeed(superAdminEmail, superAdminPassword));
 }
 
 if (app.Environment.IsDevelopment())
@@ -110,6 +122,20 @@ app.UseOtpPhoneCapture();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+
+// The console is served only where both of its keys are real keys. Half a configuration is no configuration: the routes
+// do not exist, and the reason is said out loud once at startup instead of being left to a 404.
+var consoleOptions = app.Services.GetRequiredService<IOptions<ConsoleOptions>>().Value;
+if (consoleOptions.IsConfigured)
+{
+    app.MapConsoleApi();
+}
+else
+{
+    app.Logger.LogWarning(
+        "The console is not served: Console:Jwt:Key and Console:SecretKey must both be set, each at least {Length} characters (Console__Jwt__Key, Console__SecretKey). The platform admin routes stay closed until they are.",
+        ConsoleOptions.MinimumKeyLength);
+}
 app.MapHealthEndpoint();
 app.MapGet($"{storage.RequestPath.TrimEnd('/')}/{{folder}}/{{file}}", async (string folder, string file, IPhotoStorage photos, HttpContext http, CancellationToken ct) =>
 {

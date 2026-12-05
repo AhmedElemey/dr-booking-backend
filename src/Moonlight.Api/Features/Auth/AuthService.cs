@@ -65,14 +65,14 @@ public sealed class AuthService(
         await sms.SendAsync(phone, $"رمز التحقق الخاص بك في {clinic.Name.Ar}: {code} / Your {clinic.Name.En} code: {code}", ct);
     }
 
-    public async Task<AuthResponse> VerifyOtpAsync(string? phoneInput, string? code, CancellationToken ct)
+    public async Task<(User User, bool IsNew)> VerifySignInCodeAsync(string? phoneInput, string? code, CancellationToken ct)
     {
         var phone = PhoneNumber.Normalize(phoneInput);
         new ValidationErrors()
             .Require(code is { Length: 6 } && code.All(char.IsAsciiDigit), "code", "code must be 6 digits.")
             .ThrowIfAny();
 
-        await CheckOtpAsync(phone, code!, ct);
+        var usedFixedOtp = await CheckOtpAsync(phone, code!, ct);
 
         var now = clock.GetUtcNow().UtcDateTime;
         var user = await db.Users.FirstOrDefaultAsync(u => u.Phone == phone, ct);
@@ -94,9 +94,34 @@ public sealed class AuthService(
             }
         }
 
+        // The fixed code is a development shortcut for test accounts only. A platform admin never signs in with it on any
+        // environment: that one account configures every clinic on the platform.
+        if (usedFixedOtp && user.Role == UserRole.PlatformAdmin)
+        {
+            throw new ApiException(ErrorCodes.OtpInvalid);
+        }
+
         if (!user.IsActive)
         {
             throw new ApiException(ErrorCodes.Forbidden, "This account has been deactivated.");
+        }
+
+        return (user, isNew);
+    }
+
+    /// <summary>
+    /// The first factor on its own: checks the phone code and returns the account it belongs to, without issuing any
+    /// token. The console uses it so that nothing is signed until the authenticator code has passed too.
+    /// </summary>
+    public async Task<AuthResponse> VerifyOtpAsync(string? phoneInput, string? code, CancellationToken ct)
+    {
+        var (user, isNew) = await VerifySignInCodeAsync(phoneInput, code, ct);
+
+        // A platform admin never takes a clinic token, whatever code it signed in with: the console is its only door and
+        // that door needs the authenticator. Without this, the phone code alone would open /api/v1/admin.
+        if (user.Role == UserRole.PlatformAdmin)
+        {
+            throw new ApiException(ErrorCodes.OtpInvalid);
         }
 
         return await IssueAsync(user, Guid.NewGuid(), isNew, ct);
@@ -147,6 +172,15 @@ public sealed class AuthService(
         var user = await db.Users.FirstAsync(u => u.Id == stored.UserId, ct);
         if (!user.IsActive)
         {
+            await RevokeFamilyAsync(stored.FamilyId, now, ct);
+            throw new ApiException(ErrorCodes.Unauthorized);
+        }
+
+        // A platform admin has no ordinary session at all: the console is its only door, and that door takes the password
+        // and the authenticator. A refresh token that predates the rule ends here, and its whole family goes with it.
+        if (user.Role == UserRole.PlatformAdmin)
+        {
+            logger.LogWarning("Refusing a refresh token for the platform admin {UserId}; revoking family {FamilyId}.", user.Id, stored.FamilyId);
             await RevokeFamilyAsync(stored.FamilyId, now, ct);
             throw new ApiException(ErrorCodes.Unauthorized);
         }
@@ -214,13 +248,14 @@ public sealed class AuthService(
         db.RefreshTokens.Where(t => t.FamilyId == familyId && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
 
-    private async Task CheckOtpAsync(string phone, string code, CancellationToken ct)
+    // Returns whether the fixed development code answered, so the caller can refuse it for the accounts it must never open.
+    private async Task<bool> CheckOtpAsync(string phone, string code, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         if (fixedOtp is not null && code == fixedOtp.Code)
         {
             await db.OtpCodes.Where(o => o.Phone == phone).ExecuteDeleteAsync(ct);
-            return;
+            return true;
         }
 
         var otp = await db.OtpCodes.Where(o => o.Phone == phone).OrderByDescending(o => o.CreatedAt).FirstOrDefaultAsync(ct)
@@ -247,6 +282,7 @@ public sealed class AuthService(
         }
 
         await db.OtpCodes.Where(o => o.Phone == phone).ExecuteDeleteAsync(ct);
+        return false;
     }
 
     private async Task<AuthResponse> IssueAsync(User user, Guid familyId, bool isNew, CancellationToken ct, Guid? chosenClinic = null)
