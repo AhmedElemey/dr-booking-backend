@@ -49,7 +49,7 @@ public class ClinicPageAndLinksTests(PostgresFixture db) : IClassFixture<Postgre
         var slugs = page["items"].EnumerateArray().Select(d => d.GetProperty("slug").GetString()).ToList();
         Assert.Contains(_doctor.Slug, slugs);
         Assert.DoesNotContain(otherDoctor.Slug, slugs);
-        Assert.Equal(1, page["total"].GetInt32());
+        Assert.Equal(1, page["totalCount"].GetInt32());
     }
 
     [Fact]
