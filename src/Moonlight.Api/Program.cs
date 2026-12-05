@@ -113,7 +113,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 // The console is served only where it has its own key; without one its routes do not exist at all.
-if (!string.IsNullOrWhiteSpace(app.Configuration["Console:Jwt:Key"]))
+if (app.Services.GetRequiredService<IOptions<ConsoleOptions>>().Value.IsConfigured)
 {
     app.MapConsoleApi();
 }

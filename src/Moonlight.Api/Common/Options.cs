@@ -44,7 +44,8 @@ public sealed class ConsoleOptions
     /// <summary>The authentication scheme a console session is read with. It has its own key: no fallback to Jwt:Key.</summary>
     public const string Scheme = "Console";
 
-    // Without this key the console routes are not served at all, rather than signing sessions with the API's key.
+    // Console:Jwt:Key (Console__Jwt__Key). Without this key the console routes are not served at all, rather than
+    // signing sessions with the API's key.
     public string JwtKey { get; set; } = "";
 
     public string Issuer { get; set; } = "dr-booking-console";

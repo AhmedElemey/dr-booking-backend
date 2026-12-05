@@ -95,6 +95,18 @@ public static class ServiceRegistration
         services.Configure<WhatsAppOptions>(configuration.GetSection(WhatsAppOptions.Section));
         services.Configure<VideoOptions>(configuration.GetSection(VideoOptions.Section));
         services.Configure<BackgroundJobsOptions>(configuration.GetSection(BackgroundJobsOptions.Section));
+        services.Configure<ConsoleOptions>(configuration.GetSection(ConsoleOptions.Section));
+
+        // The console's key is read from Console:Jwt:Key (Console__Jwt__Key), the name the README documents, so the route
+        // gate, the token validation and the signing key are one setting. The flat Console:JwtKey is still accepted.
+        services.PostConfigure<ConsoleOptions>(options =>
+        {
+            var key = configuration["Console:Jwt:Key"] ?? configuration["Console:JwtKey"];
+            if (!string.IsNullOrWhiteSpace(key))
+            {
+                options.JwtKey = key;
+            }
+        });
 
         var jwt = configuration.GetSection(JwtOptions.Section).Get<JwtOptions>() ?? new JwtOptions();
         if (jwt.Key.Length < 32)
