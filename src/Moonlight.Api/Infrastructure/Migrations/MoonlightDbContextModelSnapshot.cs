@@ -2014,6 +2014,136 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.StaffAdvance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountEgp")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("amount_egp");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<Guid?>("CancelledByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cancelled_by_user_id");
+
+                    b.Property<string>("CancelledReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("cancelled_reason");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateOnly>("GivenOn")
+                        .HasColumnType("date")
+                        .HasColumnName("given_on");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("StaffMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_member_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_staff_advances");
+
+                    b.HasIndex("ClinicId", "GivenOn")
+                        .HasDatabaseName("ix_staff_advances_clinic_id_given_on");
+
+                    b.HasIndex("StaffMemberId", "Status")
+                        .HasDatabaseName("ix_staff_advances_staff_member_id_status");
+
+                    b.ToTable("staff_advances", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_staff_advances_amount", "amount_egp > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.StaffAdvanceRepayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountEgp")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("amount_egp");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<Guid?>("PayslipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payslip_id");
+
+                    b.Property<Guid>("StaffAdvanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_advance_id");
+
+                    b.Property<Guid>("StaffMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_member_id");
+
+                    b.Property<DateOnly>("TakenOn")
+                        .HasColumnType("date")
+                        .HasColumnName("taken_on");
+
+                    b.HasKey("Id")
+                        .HasName("pk_staff_advance_repayments");
+
+                    b.HasIndex("ClinicId", "TakenOn")
+                        .HasDatabaseName("ix_staff_advance_repayments_clinic_id_taken_on");
+
+                    b.HasIndex("StaffAdvanceId", "TakenOn")
+                        .HasDatabaseName("ix_staff_advance_repayments_staff_advance_id_taken_on");
+
+                    b.ToTable("staff_advance_repayments", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_staff_advance_repayments_amount", "amount_egp > 0");
+                        });
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.StaffMember", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3024,6 +3154,26 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_slots_doctors_doctor_id");
 
                     b.Navigation("Doctor");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.StaffAdvance", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.StaffMember", null)
+                        .WithMany()
+                        .HasForeignKey("StaffMemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_advances_staff_members_staff_member_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.StaffAdvanceRepayment", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.StaffAdvance", null)
+                        .WithMany()
+                        .HasForeignKey("StaffAdvanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_staff_advance_repayments_staff_advances_staff_advance_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.StaffMember", b =>

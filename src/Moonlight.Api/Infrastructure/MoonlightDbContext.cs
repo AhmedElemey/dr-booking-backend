@@ -58,6 +58,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<StaffSalaryHistory> StaffSalaryHistories => Set<StaffSalaryHistory>();
 
+    public DbSet<StaffAdvance> StaffAdvances => Set<StaffAdvance>();
+
+    public DbSet<StaffAdvanceRepayment> StaffAdvanceRepayments => Set<StaffAdvanceRepayment>();
+
     public DbSet<ClinicAuditEntry> ClinicAuditLog => Set<ClinicAuditEntry>();
 
     public DbSet<WorkingHoursTemplate> WorkingHoursTemplates => Set<WorkingHoursTemplate>();
@@ -340,6 +344,27 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<StaffMember>().WithMany().HasForeignKey(h => h.StaffMemberId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<StaffAdvance>(e =>
+        {
+            e.Property(x => x.AmountEgp).HasPrecision(12, 2);
+            e.Property(x => x.Reason).HasMaxLength(500);
+            e.Property(x => x.CancelledReason).HasMaxLength(500);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => new { x.ClinicId, x.GivenOn });
+            e.HasIndex(x => new { x.StaffMemberId, x.Status });
+            e.HasOne<StaffMember>().WithMany().HasForeignKey(x => x.StaffMemberId).OnDelete(DeleteBehavior.Cascade);
+            e.ToTable(t => t.HasCheckConstraint("ck_staff_advances_amount", "amount_egp > 0"));
+        });
+
+        modelBuilder.Entity<StaffAdvanceRepayment>(e =>
+        {
+            e.Property(x => x.AmountEgp).HasPrecision(12, 2);
+            e.HasIndex(x => new { x.StaffAdvanceId, x.TakenOn });
+            e.HasIndex(x => new { x.ClinicId, x.TakenOn });
+            e.HasOne<StaffAdvance>().WithMany().HasForeignKey(x => x.StaffAdvanceId).OnDelete(DeleteBehavior.Cascade);
+            e.ToTable(t => t.HasCheckConstraint("ck_staff_advance_repayments_amount", "amount_egp > 0"));
+        });
+
         modelBuilder.Entity<ClinicAuditEntry>(e =>
         {
             e.Property(a => a.Entity).HasMaxLength(50);
@@ -593,6 +618,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<AppointmentStatusCorrection>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicStaff>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WorkSchedule>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<StaffAdvance>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<StaffAdvanceRepayment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<AttendanceEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicHoliday>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WorkingHoursTemplate>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
