@@ -2245,6 +2245,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("totp_locked_until");
 
+                    b.Property<Guid?>("TotpPendingChallengeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("totp_pending_challenge_id");
+
                     b.Property<string>("TotpSecret")
                         .HasMaxLength(400)
                         .HasColumnType("character varying(400)")

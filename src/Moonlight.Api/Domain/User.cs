@@ -33,6 +33,11 @@ public class User
     // The last thirty-second step a code was accepted for, so one code cannot be used twice inside its own step.
     public long? TotpLastStep { get; set; }
 
+    // Which sign-in attempt the pending secret belongs to. A reload inside one attempt keeps the same QR; a new attempt
+    // mints a new secret and fresh recovery codes, so two people who both know the password can never each scan a QR
+    // and both end up holding a working secret.
+    public Guid? TotpPendingChallengeId { get; set; }
+
     // The console's first factor. A platform admin signs in with an email and a password, then the authenticator: no
     // phone code opens the console, so this is the only door that account has.
     public string? Email { get; set; }

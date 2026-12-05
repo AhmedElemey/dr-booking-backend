@@ -19,6 +19,7 @@ public sealed class ConsoleTokenService(IOptions<ConsoleOptions> options, TimePr
     public const string ChallengePurpose = "console-challenge";
     public const string SessionPurpose = "console";
     private const string PurposeClaim = "purpose";
+    private const string ChallengeIdClaim = "cid";
 
     /// <summary>The slack allowed either side of a token's window, so a slightly slow hand-off still passes.</summary>
     public static readonly TimeSpan Skew = TimeSpan.FromSeconds(30);
@@ -32,7 +33,13 @@ public sealed class ConsoleTokenService(IOptions<ConsoleOptions> options, TimePr
 
     public DateTime SessionExpiresAt => clock.GetUtcNow().UtcDateTime.AddMinutes(_options.TokenMinutes);
 
-    public async Task<Guid?> ReadChallengeAsync(string? token)
+    /// <summary>
+    /// The challenge a console sign-in step was issued under: who it is for, and which attempt it belongs to. The attempt
+    /// id is what lets a second look inside one attempt keep its QR while a new attempt starts clean.
+    /// </summary>
+    public sealed record ConsoleChallenge(Guid UserId, Guid ChallengeId);
+
+    public async Task<ConsoleChallenge?> ReadChallengeAsync(string? token)
     {
         if (string.IsNullOrWhiteSpace(token) || !_options.IsConfigured)
         {
@@ -52,7 +59,14 @@ public sealed class ConsoleTokenService(IOptions<ConsoleOptions> options, TimePr
             return null;
         }
 
-        return Guid.TryParse(jwt.GetClaim("sub")?.Value, out var userId) && userId != Guid.Empty ? userId : null;
+        if (!Guid.TryParse(jwt.GetClaim("sub")?.Value, out var userId) || userId == Guid.Empty)
+        {
+            return null;
+        }
+
+        return Guid.TryParse(jwt.GetClaim(ChallengeIdClaim)?.Value, out var challengeId) && challengeId != Guid.Empty
+            ? new ConsoleChallenge(userId, challengeId)
+            : null;
     }
 
     public TokenValidationParameters Parameters() => new()
@@ -90,6 +104,7 @@ public sealed class ConsoleTokenService(IOptions<ConsoleOptions> options, TimePr
                 new Claim("sub", userId.ToString()),
                 new Claim("role", UserRole.PlatformAdmin.ToString()),
                 new Claim(PurposeClaim, purpose),
+                new Claim(ChallengeIdClaim, Guid.NewGuid().ToString()),
             ]),
             SigningCredentials = new SigningCredentials(TokenService.SigningKey(_options.JwtKey), SecurityAlgorithms.HmacSha256),
         });

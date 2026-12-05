@@ -207,24 +207,23 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         Assert.Equal("OTP_INVALID", problem.GetProperty("code").GetString());
     }
 
-    // A second look at the QR (a reload, a back button, another browser) must not mint a new secret behind the one that
-    // was already scanned, or the authenticator is permanently out of step with the account.
+    // A second look at the QR inside one sign-in attempt (a reload, a back button) must not mint a new secret behind the
+    // one that was already scanned, or the authenticator is permanently out of step with the account.
     [Fact]
-    public async Task Enrolling_twice_keeps_the_pending_secret_and_answers_the_same_qr()
+    public async Task Enrolling_twice_within_one_challenge_keeps_the_pending_secret()
     {
         await using var factory = new MoonlightApiFactory(db.ConnectionString);
         var phone = await CreateAdminAsync(factory, NewPhone());
         using var client = factory.CreateClient();
 
-        var first = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
-        var firstChallenge = (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeToken").GetString()!;
-        var firstEnrol = await client.PostAsJsonAsync("/api/v1/console/session/totp/enrol", new { challengeToken = firstChallenge });
+        var start = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
+        var challengeToken = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeToken").GetString()!;
+
+        var firstEnrol = await client.PostAsJsonAsync("/api/v1/console/session/totp/enrol", new { challengeToken });
         Assert.Equal(HttpStatusCode.OK, firstEnrol.StatusCode);
         var firstBody = await firstEnrol.Content.ReadFromJsonAsync<JsonElement>();
 
-        var second = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
-        var secondChallenge = (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeToken").GetString()!;
-        var secondEnrol = await client.PostAsJsonAsync("/api/v1/console/session/totp/enrol", new { challengeToken = secondChallenge });
+        var secondEnrol = await client.PostAsJsonAsync("/api/v1/console/session/totp/enrol", new { challengeToken });
         Assert.Equal(HttpStatusCode.OK, secondEnrol.StatusCode);
         var secondBody = await secondEnrol.Content.ReadFromJsonAsync<JsonElement>();
 
@@ -238,7 +237,43 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         var user = await context.Users.AsNoTracking().FirstAsync(u => u.Phone == phone);
         Assert.True(protector.TryUnprotect(user.TotpSecret!, out var secret));
 
-        var verify = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken = secondChallenge, code = CodeAt(factory, secret) });
+        var verify = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeAt(factory, secret) });
+        Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
+    }
+
+    // A new sign-in attempt starts clean: a fresh secret and ten fresh recovery codes, and the secret handed out by the
+    // previous attempt stops working. Two people who both know the password can never each scan a QR and both keep a
+    // working secret without anyone noticing.
+    [Fact]
+    public async Task A_new_challenge_mints_a_new_secret_and_fresh_recovery_codes()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var phone = await CreateAdminAsync(factory, NewPhone());
+        using var client = factory.CreateClient();
+
+        var (firstChallenge, firstSecret) = await StartSignInAsync(client, factory, phone);
+
+        var again = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
+        var secondChallenge = (await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("challengeToken").GetString()!;
+        var secondEnrol = await client.PostAsJsonAsync("/api/v1/console/session/totp/enrol", new { challengeToken = secondChallenge });
+        Assert.Equal(HttpStatusCode.OK, secondEnrol.StatusCode);
+        var secondBody = await secondEnrol.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(10, secondBody.GetProperty("recoveryCodes").GetArrayLength());
+
+        using var scope = factory.Services.CreateScope();
+        var protector = factory.Services.GetRequiredService<ConsoleSecretProtector>();
+        var context = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
+        var user = await context.Users.AsNoTracking().FirstAsync(u => u.Phone == phone);
+        Assert.True(protector.TryUnprotect(user.TotpSecret!, out var secondSecret));
+        Assert.NotEqual(firstSecret, secondSecret);
+
+        // The code from the first attempt's QR is refused now.
+        var stale = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken = secondChallenge, code = CodeAt(factory, firstSecret) });
+        Assert.Equal(HttpStatusCode.BadRequest, stale.StatusCode);
+        Assert.Equal("OTP_INVALID", (await stale.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        // And the current one signs in.
+        var verify = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken = secondChallenge, code = CodeAt(factory, secondSecret) });
         Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
     }
 
