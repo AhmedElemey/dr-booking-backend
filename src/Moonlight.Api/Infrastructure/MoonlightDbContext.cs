@@ -52,6 +52,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
 
+    public DbSet<WorkSchedule> WorkSchedules => Set<WorkSchedule>();
+
+    public DbSet<AttendanceEntry> AttendanceEntries => Set<AttendanceEntry>();
+
     public DbSet<StaffSalaryHistory> StaffSalaryHistories => Set<StaffSalaryHistory>();
 
     public DbSet<ClinicAuditEntry> ClinicAuditLog => Set<ClinicAuditEntry>();
@@ -292,6 +296,22 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         });
 
         modelBuilder.Entity<Doctor>(e => e.Property(d => d.OffersVideo).HasDefaultValue(false));
+
+        modelBuilder.Entity<WorkSchedule>(e =>
+        {
+            e.Property(x => x.StartsAt).HasColumnType("time without time zone");
+            e.Property(x => x.EndsAt).HasColumnType("time without time zone");
+            e.HasIndex(x => new { x.StaffMemberId, x.EffectiveFrom }).IsUnique();
+            e.HasOne<StaffMember>().WithMany().HasForeignKey(x => x.StaffMemberId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<AttendanceEntry>(e =>
+        {
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.HasIndex(x => new { x.StaffMemberId, x.WorkDate });
+            e.HasIndex(x => new { x.ClinicId, x.WorkDate });
+            e.HasOne<StaffMember>().WithMany().HasForeignKey(x => x.StaffMemberId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         modelBuilder.Entity<StaffMember>(e =>
         {
@@ -569,6 +589,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<PaymentRefund>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<AppointmentStatusCorrection>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicStaff>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<WorkSchedule>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<AttendanceEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicHoliday>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WorkingHoursTemplate>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Doctor>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);

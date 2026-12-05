@@ -304,6 +304,62 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("appointment_status_corrections", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.AttendanceEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CheckedInAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_in_at");
+
+                    b.Property<DateTime?>("CheckedOutAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("checked_out_at");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by_user_id");
+
+                    b.Property<Guid>("StaffMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_member_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<DateOnly>("WorkDate")
+                        .HasColumnType("date")
+                        .HasColumnName("work_date");
+
+                    b.HasKey("Id")
+                        .HasName("pk_attendance_entries");
+
+                    b.HasIndex("ClinicId", "WorkDate")
+                        .HasDatabaseName("ix_attendance_entries_clinic_id_work_date");
+
+                    b.HasIndex("StaffMemberId", "WorkDate")
+                        .HasDatabaseName("ix_attendance_entries_staff_member_id_work_date");
+
+                    b.ToTable("attendance_entries", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.Clinic", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2343,6 +2399,59 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("waiting_list_entries", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.WorkSchedule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ChangedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("changed_by_user_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("effective_from");
+
+                    b.Property<TimeOnly>("EndsAt")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("ends_at");
+
+                    b.Property<int>("GraceMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("grace_minutes");
+
+                    b.Property<Guid>("StaffMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("staff_member_id");
+
+                    b.Property<TimeOnly>("StartsAt")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("starts_at");
+
+                    b.Property<int>("WorkDaysMask")
+                        .HasColumnType("integer")
+                        .HasColumnName("work_days_mask");
+
+                    b.HasKey("Id")
+                        .HasName("pk_work_schedules");
+
+                    b.HasIndex("StaffMemberId", "EffectiveFrom")
+                        .IsUnique()
+                        .HasDatabaseName("ix_work_schedules_staff_member_id_effective_from");
+
+                    b.ToTable("work_schedules", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.WorkingHoursTemplate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2465,6 +2574,16 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Navigation("ChangedBy");
 
                     b.Navigation("Clinic");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.AttendanceEntry", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.StaffMember", null)
+                        .WithMany()
+                        .HasForeignKey("StaffMemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_attendance_entries_staff_members_staff_member_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicAuditEntry", b =>
@@ -2992,6 +3111,16 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Navigation("Doctor");
 
                     b.Navigation("Patient");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.WorkSchedule", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.StaffMember", null)
+                        .WithMany()
+                        .HasForeignKey("StaffMemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_work_schedules_staff_members_staff_member_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.WorkingHoursTemplate", b =>
