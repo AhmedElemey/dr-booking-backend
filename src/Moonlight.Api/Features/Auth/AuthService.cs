@@ -65,7 +65,7 @@ public sealed class AuthService(
         await sms.SendAsync(phone, $"رمز التحقق الخاص بك في {clinic.Name.Ar}: {code} / Your {clinic.Name.En} code: {code}", ct);
     }
 
-    public async Task<AuthResponse> VerifyOtpAsync(string? phoneInput, string? code, CancellationToken ct)
+    public async Task<(User User, bool IsNew)> VerifySignInCodeAsync(string? phoneInput, string? code, CancellationToken ct)
     {
         var phone = PhoneNumber.Normalize(phoneInput);
         new ValidationErrors()
@@ -106,6 +106,16 @@ public sealed class AuthService(
             throw new ApiException(ErrorCodes.Forbidden, "This account has been deactivated.");
         }
 
+        return (user, isNew);
+    }
+
+    /// <summary>
+    /// The first factor on its own: checks the phone code and returns the account it belongs to, without issuing any
+    /// token. The console uses it so that nothing is signed until the authenticator code has passed too.
+    /// </summary>
+    public async Task<AuthResponse> VerifyOtpAsync(string? phoneInput, string? code, CancellationToken ct)
+    {
+        var (user, isNew) = await VerifySignInCodeAsync(phoneInput, code, ct);
         return await IssueAsync(user, Guid.NewGuid(), isNew, ct);
     }
 

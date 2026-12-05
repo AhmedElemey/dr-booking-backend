@@ -1,0 +1,183 @@
+using System.Security.Cryptography;
+using System.Text;
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+using Moonlight.Api.Common;
+using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Auth;
+using Moonlight.Api.Infrastructure;
+
+using QRCoder;
+
+namespace Moonlight.Api.Console.Auth;
+
+/// <summary>
+/// The console sign-in: the phone code first, then a code from the authenticator. The authenticator is not optional and
+/// no console token exists until it has passed. A wrong code counts against the account and locks it for a while.
+/// </summary>
+public sealed class ConsoleSignInService(
+    MoonlightDbContext db,
+    AuthService auth,
+    ConsoleTokenService tokens,
+    ConsoleSecretProtector protector,
+    IOptions<ConsoleOptions> options,
+    TimeProvider clock)
+{
+    public const string Issuer = "Dr booking console";
+
+    // No I, O, 0 or 1: the codes are read off a screen and typed by hand.
+    private const string RecoveryAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    private const int RecoveryCodeLength = 10;
+
+    private readonly ConsoleOptions _options = options.Value;
+
+    public async Task<ConsoleChallengeDto> StartAsync(string? phone, string? code, CancellationToken ct)
+    {
+        RequireConfigured();
+        var (user, _) = await auth.VerifySignInCodeAsync(phone, code, ct);
+        if (user.Role != UserRole.PlatformAdmin)
+        {
+            throw new ApiException(ErrorCodes.Forbidden, "The console signs platform administrators in only.");
+        }
+
+        return new ConsoleChallengeDto(tokens.CreateChallengeToken(user.Id), user.TotpEnabledAt is null ? "enrol" : "verify");
+    }
+
+    public async Task<ConsoleEnrolmentDto> EnrolAsync(string? challengeToken, CancellationToken ct)
+    {
+        RequireConfigured();
+        var user = await ChallengeUserAsync(challengeToken, ct);
+        if (user.TotpEnabledAt is not null)
+        {
+            throw new ApiException(ErrorCodes.Forbidden, "This account already has an authenticator. Reset it before setting up a new one.");
+        }
+
+        var secret = Totp.NewSecret();
+        user.TotpSecret = protector.Protect(secret);
+        user.TotpFailedAttempts = 0;
+        user.TotpLockedUntil = null;
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        foreach (var old in await db.ConsoleRecoveryCodes.Where(c => c.UserId == user.Id).ToListAsync(ct))
+        {
+            db.ConsoleRecoveryCodes.Remove(old);
+        }
+
+        var codes = new List<string>(_options.RecoveryCodeCount);
+        for (var i = 0; i < _options.RecoveryCodeCount; i++)
+        {
+            var plain = NewRecoveryCode();
+            codes.Add(plain);
+            db.ConsoleRecoveryCodes.Add(new ConsoleRecoveryCode
+            {
+                UserId = user.Id,
+                CodeHash = HashRecoveryCode(plain),
+                CreatedAt = now,
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        return new ConsoleEnrolmentDto(QrPngBase64(Totp.OtpAuthUri(Issuer, user.Phone, secret)), codes, Issuer, user.Phone);
+    }
+
+    public async Task<ConsoleSessionDto> VerifyAsync(string? challengeToken, string? code, string? recoveryCode, CancellationToken ct)
+    {
+        RequireConfigured();
+        var user = await ChallengeUserAsync(challengeToken, ct);
+        if (user.TotpEnabledAt is null || user.TotpSecret is null)
+        {
+            throw new ApiException(ErrorCodes.ValidationFailed, "The authenticator has to be set up before signing in.");
+        }
+
+        var now = clock.GetUtcNow();
+        if (user.TotpLockedUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
+        {
+            throw new ApiException(ErrorCodes.RateLimited, "Too many wrong codes. This account is locked for a few minutes.");
+        }
+
+        var passed = false;
+        if (!string.IsNullOrWhiteSpace(recoveryCode))
+        {
+            var hash = HashRecoveryCode(recoveryCode);
+            var match = await db.ConsoleRecoveryCodes
+                .FirstOrDefaultAsync(c => c.UserId == user.Id && c.CodeHash == hash && c.UsedAt == null, ct);
+            if (match is not null)
+            {
+                match.UsedAt = now.UtcDateTime;
+                passed = true;
+            }
+        }
+        else if (protector.TryUnprotect(user.TotpSecret, out var secret) && Totp.Verify(Totp.Base32Decode(secret), code, now))
+        {
+            passed = true;
+        }
+
+        if (!passed)
+        {
+            user.TotpFailedAttempts++;
+            if (user.TotpFailedAttempts >= _options.MaxTotpAttempts)
+            {
+                user.TotpFailedAttempts = 0;
+                user.TotpLockedUntil = now.UtcDateTime.AddMinutes(_options.LockoutMinutes);
+            }
+
+            await db.SaveChangesAsync(ct);
+            throw new ApiException(ErrorCodes.OtpInvalid);
+        }
+
+        user.TotpFailedAttempts = 0;
+        user.TotpLockedUntil = null;
+        await db.SaveChangesAsync(ct);
+
+        return new ConsoleSessionDto(tokens.CreateSessionToken(user), tokens.SessionExpiresAt);
+    }
+
+    private async Task<User> ChallengeUserAsync(string? challengeToken, CancellationToken ct)
+    {
+        var userId = await tokens.ReadChallengeAsync(challengeToken);
+        if (userId is null)
+        {
+            throw new ApiException(ErrorCodes.Unauthorized);
+        }
+
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId.Value, ct);
+        if (user is null || user.Role != UserRole.PlatformAdmin || !user.IsActive)
+        {
+            throw new ApiException(ErrorCodes.Unauthorized);
+        }
+
+        return user;
+    }
+
+    private void RequireConfigured()
+    {
+        if (!_options.IsConfigured)
+        {
+            throw new ApiException(ErrorCodes.FeatureDisabled, "The console is not configured on this environment.");
+        }
+    }
+
+    private static string NewRecoveryCode()
+    {
+        var chars = new char[RecoveryCodeLength];
+        for (var i = 0; i < chars.Length; i++)
+        {
+            chars[i] = RecoveryAlphabet[RandomNumberGenerator.GetInt32(RecoveryAlphabet.Length)];
+        }
+
+        return $"{new string(chars, 0, 5)}-{new string(chars, 5, 5)}";
+    }
+
+    private static string HashRecoveryCode(string code) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(code.Replace("-", "").Trim().ToUpperInvariant()))).ToLowerInvariant();
+
+    private static string QrPngBase64(string payload)
+    {
+        using var generator = new QRCodeGenerator();
+        using var data = generator.CreateQrCode(payload, QRCodeGenerator.ECCLevel.Q);
+        return Convert.ToBase64String(new PngByteQRCode(data).GetGraphic(10));
+    }
+}

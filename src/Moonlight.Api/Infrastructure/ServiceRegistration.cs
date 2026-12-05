@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
 
 using Moonlight.Api.Common;
+using Moonlight.Api.Console.Auth;
 using Moonlight.Api.Features.Admin;
 using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Auth;
@@ -230,6 +231,56 @@ public static class ServiceRegistration
             };
         });
         services.AddAuthorization();
+
+        // Console: its own scheme and its own key. Without a key nothing is served and no token is ever accepted, rather
+        // than the console quietly signing sessions with the mobile key.
+        services.AddSingleton<ConsoleSecretProtector>();
+        services.AddSingleton<ConsoleTokenService>();
+        services.AddScoped<ConsoleSignInService>();
+        services.AddAuthentication().AddJwtBearer(ConsoleOptions.Scheme);
+        services.AddOptions<JwtBearerOptions>(ConsoleOptions.Scheme).Configure<IOptions<ConsoleOptions>>((options, consoleOptions) =>
+        {
+            var o = consoleOptions.Value;
+            options.MapInboundClaims = false;
+            if (!o.IsConfigured)
+            {
+                options.Events = new JwtBearerEvents
+                {
+                    OnMessageReceived = context =>
+                    {
+                        context.Fail("The console is not configured on this environment.");
+                        return Task.CompletedTask;
+                    },
+                };
+                return;
+            }
+
+            options.TokenValidationParameters = new Microsoft.IdentityModel.Tokens.TokenValidationParameters
+            {
+                ValidIssuer = o.Issuer,
+                ValidAudience = o.Audience,
+                IssuerSigningKey = TokenService.SigningKey(o.JwtKey),
+                ValidateIssuerSigningKey = true,
+                ValidAlgorithms = [Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha256],
+                NameClaimType = "sub",
+                RoleClaimType = "role",
+                ClockSkew = TimeSpan.FromSeconds(30),
+            };
+
+            // A sign-in challenge must never act as a session.
+            options.Events = new JwtBearerEvents
+            {
+                OnTokenValidated = context =>
+                {
+                    if (context.Principal?.FindFirst("purpose")?.Value != ConsoleTokenService.SessionPurpose)
+                    {
+                        context.Fail("This token is not a console session.");
+                    }
+
+                    return Task.CompletedTask;
+                },
+            };
+        });
 
         // MVC
         services.AddScoped<ClinicFeatureScopeFilter>();

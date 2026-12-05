@@ -1,0 +1,83 @@
+using System.Security.Claims;
+
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+
+using Moonlight.Api.Common;
+using Moonlight.Api.Domain;
+using Moonlight.Api.Infrastructure.Auth;
+
+namespace Moonlight.Api.Console.Auth;
+
+/// <summary>
+/// Mints the two tokens the console needs. The challenge is only good for finishing a sign-in and can never act as a
+/// session; the session is short and has no refresh.
+/// </summary>
+public sealed class ConsoleTokenService(IOptions<ConsoleOptions> options, TimeProvider clock)
+{
+    public const string ChallengePurpose = "console-challenge";
+    public const string SessionPurpose = "console";
+    private const string PurposeClaim = "purpose";
+
+    private readonly ConsoleOptions _options = options.Value;
+
+    public string CreateChallengeToken(Guid userId) => Create(userId, ChallengePurpose, _options.ChallengeMinutes);
+
+    public string CreateSessionToken(User user) => Create(user.Id, SessionPurpose, _options.TokenMinutes);
+
+    public DateTime SessionExpiresAt => clock.GetUtcNow().UtcDateTime.AddMinutes(_options.TokenMinutes);
+
+    public async Task<Guid?> ReadChallengeAsync(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token) || !_options.IsConfigured)
+        {
+            return null;
+        }
+
+        var result = await new JsonWebTokenHandler().ValidateTokenAsync(token, Parameters());
+        if (!result.IsValid || result.SecurityToken is not JsonWebToken jwt)
+        {
+            return null;
+        }
+
+        if (jwt.GetClaim(PurposeClaim)?.Value != ChallengePurpose)
+        {
+            return null;
+        }
+
+        return Guid.TryParse(jwt.GetClaim("sub")?.Value, out var userId) && userId != Guid.Empty ? userId : null;
+    }
+
+    public TokenValidationParameters Parameters() => new()
+    {
+        ValidIssuer = _options.Issuer,
+        ValidAudience = _options.Audience,
+        IssuerSigningKey = TokenService.SigningKey(_options.JwtKey),
+        ValidateIssuerSigningKey = true,
+        ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+        NameClaimType = "sub",
+        RoleClaimType = "role",
+        ClockSkew = TimeSpan.FromSeconds(30),
+    };
+
+    private string Create(Guid userId, string purpose, int minutes)
+    {
+        var now = clock.GetUtcNow().UtcDateTime;
+        return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = _options.Issuer,
+            Audience = _options.Audience,
+            IssuedAt = now,
+            NotBefore = now,
+            Expires = now.AddMinutes(minutes),
+            Subject = new ClaimsIdentity(
+            [
+                new Claim("sub", userId.ToString()),
+                new Claim("role", UserRole.PlatformAdmin.ToString()),
+                new Claim(PurposeClaim, purpose),
+            ]),
+            SigningCredentials = new SigningCredentials(TokenService.SigningKey(_options.JwtKey), SecurityAlgorithms.HmacSha256),
+        });
+    }
+}
