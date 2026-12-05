@@ -92,14 +92,10 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
             }
         }
 
-        if (request.ClearDepositAmountEgp == true)
-        {
-            clinic.DepositAmountEgp = null;
-        }
-        else if (request.DepositAmountEgp is not null)
-        {
-            clinic.DepositAmountEgp = request.DepositAmountEgp;
-        }
+        // A deposit is only ever charged through an online checkout, and online payment is off for the whole platform: the
+        // column stays for when a clinic gets its own Paymob account, but nothing sets it and the console no longer shows
+        // the field. A value sent anyway is ignored rather than stored, and the response reports null.
+        clinic.DepositAmountEgp = null;
 
         await db.SaveChangesAsync(ct);
 

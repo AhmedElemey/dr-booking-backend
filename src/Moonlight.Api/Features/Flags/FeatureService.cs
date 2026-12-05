@@ -32,6 +32,8 @@ public static class FeatureKeys
 
     // Platform keys answer for the whole deployment: a clinic override cannot change them. The family list belongs to
     // the patient's account, so it is a platform key; booking for a family member still uses the booking clinic's value.
+    // onlinePayments is a platform key because a single Paymob account cannot sit behind several clinics: it is one
+    // switch for the whole deployment, never a clinic's own.
     public static readonly IReadOnlyList<string> Platform =
     [
         MobileApp,
@@ -40,6 +42,15 @@ public static class FeatureKeys
         EnglishLanguage,
         WhatsappOtp,
         FamilyAccounts,
+        OnlinePayments,
+    ];
+
+    // Kept off whatever any source says: no default, no console value and no clinic override can turn these on. Online
+    // payment needs a Paymob account per clinic, so it stays off until that exists. Cash recording, the payments list and
+    // a cash refund do not depend on the key and keep working.
+    public static readonly IReadOnlyList<string> ForcedOff =
+    [
+        OnlinePayments,
     ];
 
     public static readonly IReadOnlyList<string> All =
@@ -128,7 +139,9 @@ public sealed class FeatureService
         return id is { } clinic && _overrides?.HasAny(clinic) == true ? FeatureSources.Override : _current.Source;
     }
 
-    private bool IsGlobalEnabled(string key) => _current.Features.TryGetValue(key, out var on) && on;
+    // A forced-off key answers false whatever the defaults, the console pull or the cache say.
+    private bool IsGlobalEnabled(string key) =>
+        !FeatureKeys.ForcedOff.Contains(key) && _current.Features.TryGetValue(key, out var on) && on;
 
     /// <summary>The platform admin's per-clinic override wins over the deployment-wide value.</summary>
     public bool IsEnabled(string key, Guid clinicId) => _overrides?.Get(clinicId, key) ?? IsGlobalEnabled(key);
@@ -182,7 +195,8 @@ public sealed class FeatureService
         var result = new Dictionary<string, bool>();
         foreach (var key in FeatureKeys.All)
         {
-            result[key] = incoming is not null && incoming.TryGetValue(key, out var on) ? on : fallback.GetValueOrDefault(key);
+            result[key] = !FeatureKeys.ForcedOff.Contains(key)
+                && (incoming is not null && incoming.TryGetValue(key, out var on) ? on : fallback.GetValueOrDefault(key));
         }
 
         return result;

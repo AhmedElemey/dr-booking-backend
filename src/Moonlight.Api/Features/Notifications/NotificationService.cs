@@ -122,7 +122,8 @@ public sealed class NotificationService(
             NotificationKind.Confirmed => (
                 "appointment.confirmed",
                 english ? "Appointment confirmed" : "تم تأكيد حجزك",
-                (english ? $"{doctorName} at {clinicName}, {when}" : $"{doctorName} - {clinicName}، {when}") + video),
+                // Online payment is off for the whole platform, so the confirmation says where the money goes: the clinic.
+                (english ? $"{doctorName} at {clinicName}, {when}. Payment at the clinic." : $"{doctorName} - {clinicName}، {when}. الدفع في العيادة.") + video),
             NotificationKind.CancelledByClinic => (
                 "appointment.cancelled",
                 english ? "Appointment cancelled by the clinic" : "ألغت العيادة حجزك",
