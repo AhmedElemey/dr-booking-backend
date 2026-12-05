@@ -62,7 +62,8 @@ public sealed class ConsoleSignInService(
         user.PasswordLockedUntil = null;
         await db.SaveChangesAsync(ct);
 
-        return new ConsoleChallengeDto(tokens.CreateChallengeToken(user.Id), user.TotpEnabledAt is null ? "enrol" : "verify");
+        var enrolling = user.TotpEnabledAt is null;
+        return new ConsoleChallengeDto(tokens.CreateChallengeToken(user.Id, enrolling), enrolling ? "enrol" : "verify");
     }
 
     // One answer for an unknown address, a clinic account and a wrong password: the console never says which of them it
@@ -83,35 +84,58 @@ public sealed class ConsoleSignInService(
     public async Task<ConsoleEnrolmentDto> EnrolAsync(string? challengeToken, CancellationToken ct)
     {
         RequireConfigured();
-        var user = await ChallengeUserAsync(challengeToken, ct);
+        var (user, challengeId) = await ChallengeUserAsync(challengeToken, ct);
         if (user.TotpEnabledAt is not null)
         {
             throw new ApiException(ErrorCodes.Forbidden, "This account already has an authenticator. Reset it before setting up a new one.");
         }
 
-        var secret = Totp.NewSecret();
-        user.TotpSecret = protector.Protect(secret);
+        // The QR may be shown more than once inside one sign-in attempt (a reload, a back button), and keeping the secret
+        // means the QR that was scanned is still the one that works. It is kept only for the attempt that minted it: a new
+        // attempt (a fresh password step) starts clean, so two people who both know the password cannot each scan a QR
+        // and both end up holding a working secret.
+        var keptPending = false;
+        string secret;
+        if (user.TotpSecret is not null
+            && user.TotpPendingChallengeId == challengeId
+            && protector.TryUnprotect(user.TotpSecret, out var pending))
+        {
+            secret = pending;
+            keptPending = true;
+        }
+        else
+        {
+            secret = Totp.NewSecret();
+            user.TotpSecret = protector.Protect(secret);
+        }
+
         user.TotpFailedAttempts = 0;
         user.TotpLockedUntil = null;
+        user.TotpPendingChallengeId = challengeId;
 
         var now = clock.GetUtcNow().UtcDateTime;
-        foreach (var old in await db.ConsoleRecoveryCodes.Where(c => c.UserId == user.Id).ToListAsync(ct))
-        {
-            db.ConsoleRecoveryCodes.Remove(old);
-        }
-
         var codes = new List<string>(_options.RecoveryCodeCount);
-        for (var i = 0; i < _options.RecoveryCodeCount; i++)
+        if (!keptPending)
         {
-            var plain = NewRecoveryCode();
-            codes.Add(plain);
-            db.ConsoleRecoveryCodes.Add(new ConsoleRecoveryCode
+            foreach (var old in await db.ConsoleRecoveryCodes.Where(c => c.UserId == user.Id).ToListAsync(ct))
             {
-                UserId = user.Id,
-                CodeHash = HashRecoveryCode(plain),
-                CreatedAt = now,
-            });
+                db.ConsoleRecoveryCodes.Remove(old);
+            }
+
+            for (var i = 0; i < _options.RecoveryCodeCount; i++)
+            {
+                var plain = NewRecoveryCode();
+                codes.Add(plain);
+                db.ConsoleRecoveryCodes.Add(new ConsoleRecoveryCode
+                {
+                    UserId = user.Id,
+                    CodeHash = HashRecoveryCode(plain),
+                    CreatedAt = now,
+                });
+            }
         }
+        // The recovery codes are stored hashed, so a second look at the same enrolment cannot show them again: the list
+        // comes back empty and the console says they were shown once, instead of inventing a set that is not stored.
 
         await db.SaveChangesAsync(ct);
 
@@ -121,7 +145,7 @@ public sealed class ConsoleSignInService(
     public async Task<ConsoleSessionDto> VerifyAsync(string? challengeToken, string? code, string? recoveryCode, CancellationToken ct)
     {
         RequireConfigured();
-        var user = await ChallengeUserAsync(challengeToken, ct);
+        var (user, _) = await ChallengeUserAsync(challengeToken, ct);
         if (user.TotpSecret is null)
         {
             throw new ApiException(ErrorCodes.ValidationFailed, "The authenticator has to be set up before signing in.");
@@ -181,6 +205,7 @@ public sealed class ConsoleSignInService(
         // The first correct code after enrolment is what switches the authenticator on. Until it arrives the second
         // factor is not enabled, and the console is shut to that account.
         user.TotpEnabledAt ??= now.UtcDateTime;
+        user.TotpPendingChallengeId = null;
         if (acceptedStep is { } used)
         {
             user.TotpLastStep = used;
@@ -281,21 +306,23 @@ public sealed class ConsoleSignInService(
         await db.SaveChangesAsync(ct);
     }
 
-    private async Task<User> ChallengeUserAsync(string? challengeToken, CancellationToken ct)
+    private async Task<(User User, Guid ChallengeId)> ChallengeUserAsync(string? challengeToken, CancellationToken ct)
     {
-        var userId = await tokens.ReadChallengeAsync(challengeToken);
-        if (userId is null)
+        var challenge = await tokens.ReadChallengeAsync(challengeToken);
+        if (challenge is null)
         {
-            throw new ApiException(ErrorCodes.Unauthorized);
+            // The challenge only exists after a correct password, so saying that the step expired gives nothing away
+            // about which address exists, and it stops the code step from answering "wrong password".
+            throw new ApiException(ErrorCodes.SessionExpired);
         }
 
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId.Value, ct);
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == challenge.UserId, ct);
         if (user is null || user.Role != UserRole.PlatformAdmin || !user.IsActive)
         {
             throw new ApiException(ErrorCodes.Unauthorized);
         }
 
-        return user;
+        return (user, challenge.ChallengeId);
     }
 
     private void RequireConfigured()
