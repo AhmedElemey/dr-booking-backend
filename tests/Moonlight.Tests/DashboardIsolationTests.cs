@@ -457,6 +457,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             (await d.Appointments.AsNoTracking().FirstAsync(x => x.Id == _appointmentB)).Status.ToString(),
             (await d.Appointments.AsNoTracking().FirstAsync(x => x.Id == _appointmentB)).PatientNote ?? "-",
             (await d.Payments.AsNoTracking().FirstAsync(x => x.Id == _paymentB)).Status.ToString(),
+            (await d.PatientRecordEntries.AsNoTracking().FirstAsync(x => x.Id == _recordB)).Title,
+            (await d.PatientRecordEntries.AsNoTracking().FirstAsync(x => x.Id == _recordB)).Body ?? "-",
+            (await d.PatientRecordEntries.AsNoTracking().FirstAsync(x => x.Id == _recordB)).AttachmentFile ?? "-",
             (await d.Reviews.AsNoTracking().FirstAsync(x => x.Id == _reviewB)).Status.ToString(),
             (await d.Reviews.AsNoTracking().FirstAsync(x => x.Id == _reviewB)).Reply ?? "-",
             (await d.ToothEntries.AsNoTracking().FirstAsync(x => x.Id == _toothB)).Tooth.ToString(),
@@ -488,9 +491,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     {
         if (CollectionRoutes.Contains(key))
         {
-            if (actor == Actor.Doctor && response.StatusCode == 403)
+            if (actor == Actor.Doctor && DoctorRejectedByRole.Contains(key))
             {
-                return true;
+                return response.StatusCode == 403;
             }
 
             return response.StatusCode == 200 && !LeaksB(response);
@@ -498,7 +501,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
 
         if (OwnClinicRoutes.Contains(key))
         {
-            return response.StatusCode is 200 or 201 || (actor == Actor.Doctor && response.StatusCode == 403);
+            return actor == Actor.Doctor && DoctorRejectedByRole.Contains(key) ? response.StatusCode == 403 : response.StatusCode is 200 or 201;
         }
 
         if (PlatformAdminOnlyRoutes.Contains(key))
@@ -512,7 +515,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         }
 
         // Every other route takes clinic B's id: it must be invisible. A doctor may be refused by role first.
-        return response.StatusCode == 404 || (actor == Actor.Doctor && response.StatusCode == 403);
+        return actor == Actor.Doctor && DoctorRejectedByRole.Contains(key) ? response.StatusCode == 403 : response.StatusCode == 404;
     }
 
     private bool LeaksB(Resp response)
@@ -532,6 +535,118 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         var text = await response.Content.ReadAsStringAsync();
         var json = string.IsNullOrWhiteSpace(text) ? default : JsonDocument.Parse(text).RootElement.Clone();
         return new Resp(response.StatusCode, json);
+    }
+
+    // A query string can name clinic B too. A collection must answer for the caller's clinic only: the filter finds nothing
+    // of B's (200 without any id of B) or the caller is refused by role (doctor), never a row of B.
+    [Fact]
+    public async Task A_query_string_naming_clinic_B_never_returns_a_row_of_B()
+    {
+        var day = DateOnly.FromDateTime(_factory.Clock.UtcNow).ToString("yyyy-MM-dd");
+        var urls = new[]
+        {
+            $"/api/v1/dashboard/appointments?doctorId={_doctorB.Id}",
+            $"/api/v1/dashboard/appointments?doctorId={_doctorB.Id}&from={day}&to={day}",
+            $"/api/v1/dashboard/appointments/queue?doctorId={_doctorB.Id}",
+            $"/api/v1/dashboard/payments?doctorId={_doctorB.Id}",
+            $"/api/v1/dashboard/waiting-list?doctorId={_doctorB.Id}",
+            $"/api/v1/dashboard/reviews?doctorId={_doctorB.Id}",
+            $"/api/v1/dashboard/holidays?clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/working-hours-templates?clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/coupons?clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/recall-campaigns?clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/patients?clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/insurance-providers?clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/reports/revenue?from={day}&to={day}&doctorId={_doctorB.Id}&clinicId={_clinicB.Id}",
+            $"/api/v1/dashboard/reports/bookings?from={day}&to={day}&doctorId={_doctorB.Id}&clinicId={_clinicB.Id}",
+        };
+
+        var before = await SnapshotAsync();
+        var failures = new List<string>();
+        foreach (var (actor, session) in new[] { (Actor.Reception, _staffA), (Actor.ClinicAdmin, _adminA), (Actor.Doctor, _doctorA) })
+        {
+            foreach (var url in urls)
+            {
+                var response = await session.GetAsync(url);
+                var refusedByRole = actor == Actor.Doctor && response.StatusCode == 403;
+                var emptyForA = response.StatusCode == 200 && !LeaksB(response);
+                var notFound = response.StatusCode == 404;
+                if (!refusedByRole && !emptyForA && !notFound)
+                {
+                    failures.Add($"{actor}: GET {url} -> {(int)response.StatusCode} {response.Code}");
+                }
+            }
+        }
+
+        Assert.True(failures.Count == 0, string.Join("\n", failures));
+        Assert.Equal(before, await SnapshotAsync());
+    }
+
+    // The routes the doctor role is refused on before any clinic check runs. Spelled out so a route cannot hide behind a
+    // blanket "403 is fine for a doctor": every other route must reach the clinic check and answer 404.
+    private static readonly HashSet<string> DoctorRejectedByRole =
+    [
+        "DELETE /api/v1/dashboard/coupons/{id}",
+        "DELETE /api/v1/dashboard/holidays/{id}",
+        "DELETE /api/v1/dashboard/insurance-providers/{id}",
+        "DELETE /api/v1/dashboard/recall-campaigns/{id}",
+        "DELETE /api/v1/dashboard/working-hours-templates/{id}",
+        "GET /api/v1/dashboard/coupons",
+        "GET /api/v1/dashboard/coupons/{id}",
+        "GET /api/v1/dashboard/coupons/{id}/redemptions",
+        "GET /api/v1/dashboard/insurance-providers",
+        "GET /api/v1/dashboard/messages",
+        "GET /api/v1/dashboard/recall-campaigns",
+        "GET /api/v1/dashboard/recall-campaigns/{id}",
+        "GET /api/v1/dashboard/recall-campaigns/{id}/sends",
+        "POST /api/v1/dashboard/coupons",
+        "POST /api/v1/dashboard/holidays",
+        "POST /api/v1/dashboard/holidays/import-egypt",
+        "POST /api/v1/dashboard/insurance-providers",
+        "POST /api/v1/dashboard/recall-campaigns",
+        "POST /api/v1/dashboard/recall-campaigns/{id}/preview",
+        "POST /api/v1/dashboard/recall-campaigns/{id}/send-now",
+        "POST /api/v1/dashboard/reviews/{id}/hide",
+        "POST /api/v1/dashboard/reviews/{id}/publish",
+        "POST /api/v1/dashboard/working-hours-templates",
+        "PUT /api/v1/dashboard/clinic",
+        "PUT /api/v1/dashboard/coupons/{id}",
+        "PUT /api/v1/dashboard/insurance-providers/{id}",
+        "PUT /api/v1/dashboard/recall-campaigns/{id}",
+        "PUT /api/v1/dashboard/working-hours-templates/{id}",
+    ];
+
+    [Fact]
+    public async Task The_routes_the_doctor_role_is_rejected_on_are_exactly_the_listed_ones()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var source = factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>();
+        var rejected = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var endpoint in source.Endpoints.OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>())
+        {
+            var pattern = endpoint.RoutePattern.RawText ?? "";
+            if (!pattern.StartsWith("api/v1/dashboard", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var methods = endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods ?? [];
+            var roleLists = endpoint.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>()
+                .Select(a => a.Roles).Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
+            var doctorAllowed = roleLists.All(r => r!.Split(',').Select(x => x.Trim()).Contains(Roles.Doctor));
+            if (doctorAllowed)
+            {
+                continue;
+            }
+
+            var path = "/" + System.Text.RegularExpressions.Regex.Replace(pattern, @"\{([^}:]+)(:[^}]*)?\}", "{$1}");
+            foreach (var method in methods)
+            {
+                rejected.Add($"{method} {path}");
+            }
+        }
+
+        Assert.True(rejected.SetEquals(DoctorRejectedByRole), "ROLE-REJECTED:\n" + string.Join("\n", rejected.Select(r => $"        \"{r}\",")));
     }
 
     [Fact]

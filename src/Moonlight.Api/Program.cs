@@ -72,7 +72,7 @@ if (app.Environment.IsDevelopment() || builder.Configuration.GetValue("Demo:Seed
     using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
     await db.Database.MigrateAsync();
-    await DevSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<ClinicConfig>(), scope.ServiceProvider.GetRequiredService<TimeProvider>(), app.Logger);
+    await DevSeeder.SeedAsync(db, scope.ServiceProvider.GetRequiredService<ClinicConfig>(), scope.ServiceProvider.GetRequiredService<TimeProvider>(), app.Logger, default, app.Configuration.GetValue<bool>("Seed:SecondClinic"));
 }
 
 if (app.Environment.IsDevelopment())

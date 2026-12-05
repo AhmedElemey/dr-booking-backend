@@ -24,6 +24,8 @@ public sealed class ClinicFeatureOverrides(IServiceScopeFactory scopes)
 
     /// <summary>The override for (clinic, key), or null when the super admin never set one.</summary>
     public bool? Get(Guid clinicId, string key) =>
+        // An old override of a platform key (saved before the key became platform-wide) is ignored, never applied.
+        FeatureKeys.Platform.Contains(key) ? null :
         _state.Overrides.TryGetValue(clinicId, out var map) && map.TryGetValue(key, out var on) ? on : null;
 
     /// <summary>True when the super admin set at least one switch for this clinic.</summary>
