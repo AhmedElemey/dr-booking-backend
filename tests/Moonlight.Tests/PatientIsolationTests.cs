@@ -138,6 +138,14 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
         foreach (var (key, call) in Cases())
         {
             var response = await call();
+            if (key.Contains("/pay", StringComparison.Ordinal) || key.Contains("/payments/", StringComparison.Ordinal))
+            {
+                // These two are closed for everyone while online payment is off platform-wide, so they are not an isolation
+                // case: the route must answer FEATURE_DISABLED and never reach B's row.
+                Assert.Equal(403, response.StatusCode);
+                Assert.Equal("FEATURE_DISABLED", response.Code);
+                continue;
+            }
             // A family member that is not the caller's is "does not exist" for them (400 on the familyMemberId field), the same as an unknown id.
             var accepted = key.Contains("family member of B", StringComparison.Ordinal) ? response.StatusCode == 400 && response.Code == "VALIDATION_FAILED" : response.StatusCode == 404;
             if (!accepted)
