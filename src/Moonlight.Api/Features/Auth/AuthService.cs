@@ -102,6 +102,22 @@ public sealed class AuthService(
         return await IssueAsync(user, Guid.NewGuid(), isNew, ct);
     }
 
+    /// <summary>
+    /// Signs in to one of the person's clinics: the token answers for the clinic they chose. A clinic they hold no
+    /// membership in is a 404, so a guessed id tells them nothing.
+    /// </summary>
+    public async Task<AuthResponse> ChooseClinicAsync(Guid userId, Guid? clinicId, CancellationToken ct)
+    {
+        new ValidationErrors().Require(clinicId is not null, "clinicId", "clinicId is required.").ThrowIfAny();
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct) ?? throw ApiException.NotFound();
+        if (!await db.Memberships.AnyAsync(m => m.UserId == user.Id && m.ClinicId == clinicId, ct))
+        {
+            throw ApiException.NotFound();
+        }
+
+        return await IssueAsync(user, Guid.NewGuid(), false, ct, clinicId);
+    }
+
     public async Task<AuthResponse> RefreshAsync(string? refreshToken, CancellationToken ct)
     {
         new ValidationErrors().Require(!string.IsNullOrWhiteSpace(refreshToken), "refreshToken", "refreshToken is required.").ThrowIfAny();
@@ -134,7 +150,7 @@ public sealed class AuthService(
             throw new ApiException(ErrorCodes.Unauthorized);
         }
 
-        return await IssueAsync(user, stored.FamilyId, false, ct);
+        return await IssueAsync(user, stored.FamilyId, false, ct, stored.ClinicId);
     }
 
     public async Task LogoutAsync(Guid userId, string? refreshToken, CancellationToken ct)
@@ -157,6 +173,31 @@ public sealed class AuthService(
 
         await db.RefreshTokens.Where(t => t.UserId == userId && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
+    }
+
+    // Every clinic this person may act for, so the app can offer the choice without another round trip.
+    private async Task<IReadOnlyList<MembershipDto>> MembershipsAsync(User user, CancellationToken ct)
+    {
+        if (user.Role is not (UserRole.Doctor or UserRole.ClinicStaff))
+        {
+            return [];
+        }
+
+        var rows = await db.Memberships.AsNoTracking()
+            .Where(m => m.UserId == user.Id)
+            .OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)
+            .Select(m => new { m.ClinicId, m.Clinic!.NameAr, m.Clinic.NameEn, m.Role, m.IsClinicAdmin })
+            .ToListAsync(ct);
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        var doctorIds = await db.Doctors.Where(d => d.UserId == user.Id)
+            .ToDictionaryAsync(d => d.ClinicId, d => d.Id, ct);
+        return rows
+            .Select(m => new MembershipDto(m.ClinicId, m.NameAr, m.NameEn, m.Role, m.IsClinicAdmin, doctorIds.GetValueOrDefault(m.ClinicId)))
+            .ToList();
     }
 
     private Task<int> RevokeFamilyAsync(Guid familyId, DateTime now, CancellationToken ct) =>
@@ -198,16 +239,17 @@ public sealed class AuthService(
         await db.OtpCodes.Where(o => o.Phone == phone).ExecuteDeleteAsync(ct);
     }
 
-    private async Task<AuthResponse> IssueAsync(User user, Guid familyId, bool isNew, CancellationToken ct)
+    private async Task<AuthResponse> IssueAsync(User user, Guid familyId, bool isNew, CancellationToken ct, Guid? chosenClinic = null)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        var (clinicId, doctorId, isClinicAdmin) = await db.LoadScopeAsync(user, ct);
+        var (clinicId, doctorId, isClinicAdmin) = await db.LoadScopeAsync(user, chosenClinic, ct);
 
         var refresh = TokenService.NewRefreshToken();
         db.RefreshTokens.Add(new RefreshToken
         {
             UserId = user.Id,
             FamilyId = familyId,
+            ClinicId = clinicId,
             TokenHash = TokenService.HashRefreshToken(refresh),
             CreatedAt = now,
             ExpiresAt = now + tokens.RefreshLifetime,
@@ -215,6 +257,6 @@ public sealed class AuthService(
         await db.SaveChangesAsync(ct);
 
         var dto = new UserDto(user.Id, user.Phone, user.FullName, user.Role, user.PreferredLanguage, clinicId, doctorId, isClinicAdmin, user.WhatsAppOptIn, user.MarketingOptIn);
-        return new AuthResponse(tokens.CreateAccessToken(user, clinicId, doctorId), refresh, tokens.AccessTokenSeconds, isNew, dto);
+        return new AuthResponse(tokens.CreateAccessToken(user, clinicId, doctorId), refresh, tokens.AccessTokenSeconds, isNew, dto, await MembershipsAsync(user, ct));
     }
 }

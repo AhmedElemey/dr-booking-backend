@@ -13,6 +13,7 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/auth/otp/verify",
         "POST /api/v1/auth/refresh",
         "POST /api/v1/auth/logout",
+        "POST /api/v1/auth/clinic",
         "GET /api/v1/me",
         "PUT /api/v1/me",
         "PUT /api/v1/me/device-tokens",
