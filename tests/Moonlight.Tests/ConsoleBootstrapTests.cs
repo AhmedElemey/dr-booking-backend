@@ -82,8 +82,14 @@ public class ConsoleBootstrapTests(ConsoleBootstrapFixture fixture) : IClassFixt
         using var scope = fixture.Factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
 
-        await ConsoleBootstrap.EnsureAsync(context, "  ", "bootstrap-password-1", NewPhone(), fixture.Factory.Clock, Logger);
+        var phone = NewPhone();
+        var email = phone.TrimStart('+') + "@console.test";
 
-        Assert.False(await context.Users.AsNoTracking().AnyAsync(u => u.Role == UserRole.PlatformAdmin));
+        await ConsoleBootstrap.EnsureAsync(context, "  ", "bootstrap-password-1", phone, fixture.Factory.Clock, Logger);
+
+        // Its own account, not "no platform admin anywhere": other tests in this class create admins, so a database-wide
+        // assertion would only hold if this test happened to run first.
+        Assert.False(await context.Users.AsNoTracking().AnyAsync(u => u.Email == email));
+        Assert.False(await context.Users.AsNoTracking().AnyAsync(u => u.Phone == phone));
     }
 }
