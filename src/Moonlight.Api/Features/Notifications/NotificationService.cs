@@ -122,8 +122,11 @@ public sealed class NotificationService(
             NotificationKind.Confirmed => (
                 "appointment.confirmed",
                 english ? "Appointment confirmed" : "تم تأكيد حجزك",
-                // Online payment is off for the whole platform, so the confirmation says where the money goes: the clinic.
-                (english ? $"{doctorName} at {clinicName}, {when}. Payment at the clinic." : $"{doctorName} - {clinicName}، {when}. الدفع في العيادة.") + video),
+                // Online payment is off for the whole platform, so an in-clinic visit says where the money goes. A video
+                // consultation has no desk to pay at, so it carries no payment sentence.
+                appointment.Mode == AppointmentMode.Video
+                    ? (english ? $"{doctorName} at {clinicName}, {when}." : $"{doctorName} - {clinicName}، {when}.") + video
+                    : (english ? $"{doctorName} at {clinicName}, {when}. Payment at the clinic." : $"{doctorName} - {clinicName}، {when}. الدفع في العيادة.")),
             NotificationKind.CancelledByClinic => (
                 "appointment.cancelled",
                 english ? "Appointment cancelled by the clinic" : "ألغت العيادة حجزك",

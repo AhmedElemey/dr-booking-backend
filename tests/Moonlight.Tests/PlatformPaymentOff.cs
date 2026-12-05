@@ -5,5 +5,5 @@ namespace Moonlight.Tests;
 // reason instead of being deleted or weakened.
 internal static class PlatformPaymentOff
 {
-    public const string Reason = "online payments and deposits are off platform-wide until Paymob returns per clinic";
+    public const string Reason = "online payments and deposits are off platform-wide until each clinic has its own Paymob account";
 }
