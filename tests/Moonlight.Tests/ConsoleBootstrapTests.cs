@@ -46,13 +46,14 @@ public class ConsoleBootstrapTests(ConsoleBootstrapFixture fixture) : IClassFixt
         var email = phone.TrimStart('+') + "@console.test";
 
         await ConsoleBootstrap.EnsureAsync(context, email, "bootstrap-password-1", phone, fixture.Factory.Clock, Logger);
-        var admin = await context.Users.AsNoTracking().FirstAsync(u => u.Email == email);
+        // Tracked on purpose: the seeding above already put this account in the context, and a second instance of the
+        // same row cannot be attached to it.
+        var admin = await context.Users.FirstAsync(u => u.Email == email);
         Assert.Equal(UserRole.PlatformAdmin, admin.Role);
         Assert.True(PasswordHash.Verify("bootstrap-password-1", admin.PasswordHash));
 
         // The admin changes the password in the console; a restart must not put the configured one back.
         admin.PasswordHash = PasswordHash.Create("changed-in-the-console");
-        context.Users.Update(admin);
         await context.SaveChangesAsync();
 
         await ConsoleBootstrap.EnsureAsync(context, email, "bootstrap-password-1", phone, fixture.Factory.Clock, Logger);
