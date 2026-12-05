@@ -155,6 +155,10 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "GET /api/v1/clinics/{slug}",
         "GET /c/{slug}",
         "GET /d/{slug}",
+        "PUT /api/v1/dashboard/clinic/logo",
+        "DELETE /api/v1/dashboard/clinic/logo",
+        "PUT /api/v1/dashboard/clinic/cover",
+        "DELETE /api/v1/dashboard/clinic/cover",
 ];
 
     private static readonly string[] Anonymous =

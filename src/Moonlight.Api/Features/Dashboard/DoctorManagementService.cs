@@ -72,7 +72,7 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
         await using var stream = file.OpenReadStream();
         var header = new byte[12];
         var read = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, ct);
-        var extension = DetectImage(header.AsSpan(0, read))
+        var extension = ImageSignature.Detect(header.AsSpan(0, read))
             ?? throw ApiException.Validation("file", "Only jpeg, png and webp images are accepted.");
         stream.Position = 0;
 
@@ -87,7 +87,7 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
         {
             try
             {
-                await storage.DeleteAsync(previousUrl, ct);
+                await storage.DeleteAsync(PhotoRequest.PublicFolder, previousUrl, ct);
             }
             catch (Exception e)
             {
@@ -160,27 +160,6 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    // Sniffs the file signature rather than trusting the client's content type.
-    private static string? DetectImage(ReadOnlySpan<byte> h)
-    {
-        if (h.Length >= 3 && h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF)
-        {
-            return "jpg";
-        }
-
-        if (h.Length >= 8 && h[0] == 0x89 && h[1] == 0x50 && h[2] == 0x4E && h[3] == 0x47)
-        {
-            return "png";
-        }
-
-        if (h.Length >= 12 && h[0] == 'R' && h[1] == 'I' && h[2] == 'F' && h[3] == 'F' && h[8] == 'W' && h[9] == 'E' && h[10] == 'B' && h[11] == 'P')
-        {
-            return "webp";
-        }
-
-        return null;
-    }
 
     private async Task<ManagedDoctorDto> ToDtoAsync(Doctor d, CancellationToken ct)
     {

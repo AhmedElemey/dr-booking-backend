@@ -54,6 +54,15 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/reports/revenue",
     ];
 
+    // The clinic's logo and cover are an admin's call: the admin may change them, reception and the doctor are refused.
+    private static readonly HashSet<string> ClinicAdminOnlyRoutes =
+    [
+        "PUT /api/v1/dashboard/clinic/logo",
+        "DELETE /api/v1/dashboard/clinic/logo",
+        "PUT /api/v1/dashboard/clinic/cover",
+        "DELETE /api/v1/dashboard/clinic/cover",
+    ];
+
     // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.
     private static readonly HashSet<string> OwnClinicRoutes =
     [
@@ -306,6 +315,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             // clinic, holidays, templates, waiting list, messages, payments
             ["GET /api/v1/dashboard/clinic"] = s => s.GetAsync("/api/v1/dashboard/clinic"),
             ["PUT /api/v1/dashboard/clinic"] = s => s.PutAsync("/api/v1/dashboard/clinic", new { nameAr = "x", nameEn = "x", addressAr = "a", addressEn = "a", city = "Cairo", phone = "+20221111111" }),
+            // Each upload is followed by its delete, so the run leaves no file behind in the caller's own clinic.
+            ["PUT /api/v1/dashboard/clinic/logo"] = s => MultipartAsync(s, HttpMethod.Put, "/api/v1/dashboard/clinic/logo", Png, "logo.png", "image/png"),
+            ["DELETE /api/v1/dashboard/clinic/logo"] = s => s.DeleteAsync("/api/v1/dashboard/clinic/logo"),
+            ["PUT /api/v1/dashboard/clinic/cover"] = s => MultipartAsync(s, HttpMethod.Put, "/api/v1/dashboard/clinic/cover", Png, "cover.png", "image/png"),
+            ["DELETE /api/v1/dashboard/clinic/cover"] = s => s.DeleteAsync("/api/v1/dashboard/clinic/cover"),
             ["GET /api/v1/dashboard/holidays"] = s => s.GetAsync("/api/v1/dashboard/holidays"),
             ["POST /api/v1/dashboard/holidays"] = s => s.PostAsync("/api/v1/dashboard/holidays", new { date = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(40 + run).ToString("yyyy-MM-dd"), nameAr = "ع", nameEn = "h" }),
             ["DELETE /api/v1/dashboard/holidays/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/holidays/{_holidayB}"),
@@ -500,6 +514,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             }
 
             return response.StatusCode == 200 && !LeaksB(response);
+        }
+
+        if (ClinicAdminOnlyRoutes.Contains(key))
+        {
+            return actor == Actor.ClinicAdmin ? response.StatusCode is 200 or 201 : response.StatusCode == 403;
         }
 
         if (OwnClinicRoutes.Contains(key))
