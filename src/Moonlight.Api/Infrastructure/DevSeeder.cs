@@ -56,7 +56,7 @@ public static class DevSeeder
         }
 
         var platformAdmin = await EnsureUserAsync(db, AdminPhone, $"{config.Name.En} Admin", UserRole.PlatformAdmin, now, ct);
-        await EnsureSuperAdminPasswordAsync(db, platformAdmin, superAdmin, logger, ct);
+        await EnsureSuperAdminPasswordAsync(db, clock, superAdmin, logger, ct);
         var staff = await EnsureUserAsync(db, StaffPhone, "Mona Reception", UserRole.ClinicStaff, now, ct);
         if (!await db.ClinicStaff.AnyAsync(s => s.UserId == staff.Id, ct))
         {
@@ -150,35 +150,11 @@ public static class DevSeeder
         logger.LogInformation("Dev seed ready: second clinic {Clinic}, 1 doctor, {Slots} new slots.", clinic.NameEn, created);
     }
 
-    // The console's first factor is an email and a password. It comes from SuperAdmin__Email and SuperAdmin__Password, and
-    // only while no platform admin has a password yet: one changed in the console is never overwritten by the seed.
-    private static async Task EnsureSuperAdminPasswordAsync(
-        MoonlightDbContext db, User admin, SuperAdminSeed? seed, ILogger logger, CancellationToken ct)
-    {
-        if (seed is null)
-        {
-            logger.LogWarning(
-                "No SuperAdmin:Email and SuperAdmin:Password are configured: the console has no account that can sign in until they are set.");
-            return;
-        }
-
-        if (await db.Users.AnyAsync(u => u.Role == UserRole.PlatformAdmin && u.PasswordHash != null, ct))
-        {
-            return;
-        }
-
-        var email = seed.Email.Trim().ToLowerInvariant();
-        if (await db.Users.AnyAsync(u => u.Email == email && u.Id != admin.Id, ct))
-        {
-            logger.LogWarning("SuperAdmin:Email is already used by another account; the console password was not seeded.");
-            return;
-        }
-
-        admin.Email = email;
-        admin.PasswordHash = PasswordHash.Create(seed.Password);
-        await db.SaveChangesAsync(ct);
-        logger.LogInformation("The console's super admin is {Email}.", email);
-    }
+    // The console's first factor is an email and a password, and the rule is the same here as in production: one shared
+    // bootstrap, so a seeded development console and a real one cannot drift apart.
+    private static Task EnsureSuperAdminPasswordAsync(
+        MoonlightDbContext db, TimeProvider clock, SuperAdminSeed? seed, ILogger logger, CancellationToken ct) =>
+        Moonlight.Api.Console.Auth.ConsoleBootstrap.EnsureAsync(db, seed?.Email, seed?.Password, null, clock, logger, ct);
 
     private static async Task<User> EnsureUserAsync(MoonlightDbContext db, string phone, string name, UserRole role, DateTime now, CancellationToken ct)
     {

@@ -1,4 +1,8 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+
+using Moonlight.Api.Common;
+using Moonlight.Api.Domain;
 
 namespace Moonlight.Api.Console.Auth;
 
@@ -20,4 +24,22 @@ public sealed class ConsoleSignInController(ConsoleSignInService signIn) : Contr
     [HttpPost("totp")]
     public async Task<ConsoleSessionDto> Verify([FromBody] ConsoleVerifyRequest request, CancellationToken ct) =>
         await signIn.VerifyAsync(request.ChallengeToken, request.Code, request.RecoveryCode, ct);
+
+    /// <summary>
+    /// Change the password of the signed-in console account: the current password, a code from the authenticator, and a
+    /// new password of at least twelve characters.
+    /// </summary>
+    [HttpPost("password")]
+    [Authorize(AuthenticationSchemes = ConsoleOptions.Scheme, Roles = Roles.PlatformAdmin)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> ChangePassword(
+        [FromBody] ConsoleChangePasswordRequest request,
+        CurrentUser current,
+        CancellationToken ct)
+    {
+        await signIn.ChangePasswordAsync(current.Id, request.CurrentPassword, request.TotpCode, request.NewPassword, ct);
+        return NoContent();
+    }
 }

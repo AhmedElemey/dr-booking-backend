@@ -51,6 +51,7 @@ Environment variables use `__` for nesting (`Jwt__Key`).
 | `Booking__PatientCancelWindowHours` | 2 | patients may cancel / reschedule until this long before the visit |
 | `Booking__MinLeadMinutes` | 60 | patients cannot book slots starting sooner than this |
 | `RateLimits__OtpPerPhonePerMinute` / `PerHour`, `OtpPerIpPerHour` | 1 / 5 / 20 | OTP request limits |
+| `RateLimits__ConsoleSignInPerIpPerHour` | 30 | console sign-in attempts from one IP per hour, across `/api/v1/console/session*` |
 | `Sms__NotificationsEnabled` | false | SMS confirmations/reminders for patients without a device token (OTP SMS is always sent) |
 | `Sms__Provider` | `Log` | only the logging stub exists until M6 |
 | `Fcm__ServiceAccountJson` | empty | Firebase service account; empty means pushes are only logged |
@@ -79,6 +80,46 @@ Environment variables use `__` for nesting (`Jwt__Key`).
 | `Jobs__Enabled` | `true` | runs the maintenance jobs (waiting-list expiry, review prompts, recall) in their own service, independent of `Reminders__Enabled` |
 | `Jobs__ReviewPromptDelayMinutes` | 30 | delay after Completed before the "rate your visit" message |
 | `Jobs__RecallHour` | 10 | clinic-local hour the daily recall runner starts |
+
+### The console's first account, and its password
+
+The console is the platform admin's only door: an email and a password, then a code from an authenticator. There is no
+phone-code sign-in and no refresh token; a console session lasts `Console__TokenMinutes` (thirty minutes by default).
+
+**The first account.** At startup, in every environment and not only where demo data is seeded, the API checks whether
+any platform admin has a password. If none does, it takes `SuperAdmin__Email`, `SuperAdmin__Password` and
+`SuperAdmin__Phone` and fills the account: an existing platform admin without a password gets the email and the
+password, and when there is no platform admin at all the phone creates one. It never touches an account that already
+has a password, so a password changed in the console survives every restart. A password shorter than twelve characters
+is refused with a logged error rather than seeded.
+
+**Changing the password.** `POST /api/v1/console/session/password`, with the console session token, answers `204`:
+
+```json
+{ "currentPassword": "what the account has now", "totpCode": "123456", "newPassword": "at least twelve characters" }
+```
+
+The current password must be right and the code must come from the authenticator (a recovery code is not accepted
+here); a wrong current password counts against the account exactly as a wrong sign-in does, and a wrong code exactly as
+a wrong code at sign-in. Sessions already open end by themselves within `Console__TokenMinutes`, because there is
+nothing to refresh.
+
+**When the password is lost.** There is no reset endpoint on purpose: an emailed reset link would be a second, weaker
+door into every clinic's data. Recovery is done by whoever runs the database:
+
+```sql
+UPDATE users
+SET password_hash = NULL, password_failed_attempts = 0, password_locked_until = NULL
+WHERE email = 'admin@example.com';
+```
+
+The next start finds a platform admin with no password and seeds `SuperAdmin__Password` into it, and that password is
+then changed from the console. The same idea applies to a lost authenticator: clearing `totp_secret`,
+`totp_enabled_at`, `totp_last_step`, `totp_failed_attempts` and `totp_locked_until` on that row makes the next sign-in
+enrol a new one, and the recovery codes are reissued with it.
+
+**Limits.** `/api/v1/console/session*` is limited per IP (`RateLimits__ConsoleSignInPerIpPerHour`, 30 by default), on
+top of the account locking itself after five wrong passwords or five wrong codes.
 
 ## Clinic config and features
 

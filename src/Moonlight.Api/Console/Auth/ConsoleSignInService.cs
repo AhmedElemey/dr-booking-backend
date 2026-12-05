@@ -191,6 +191,96 @@ public sealed class ConsoleSignInService(
         return new ConsoleSessionDto(tokens.CreateSessionToken(user), tokens.SessionExpiresAt);
     }
 
+    /// <summary>
+    /// Changes the console password. It takes the current password, a fresh code from the authenticator, and a new
+    /// password of at least <see cref="ConsoleOptions.MinimumPasswordLength"/> characters. A console session is short
+    /// and has no refresh token, so the change takes effect for every new sign-in at once and the sessions already open
+    /// end by themselves within Console:TokenMinutes.
+    /// </summary>
+    public async Task ChangePasswordAsync(
+        Guid userId,
+        string? currentPassword,
+        string? totpCode,
+        string? newPassword,
+        CancellationToken ct)
+    {
+        RequireConfigured();
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null || user.Role != UserRole.PlatformAdmin || !user.IsActive || user.PasswordHash is null)
+        {
+            throw new ApiException(ErrorCodes.Unauthorized);
+        }
+
+        var now = clock.GetUtcNow();
+        if (user.PasswordLockedUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
+        {
+            throw new ApiException(ErrorCodes.RateLimited, "Too many wrong passwords. This account is locked for a few minutes.");
+        }
+
+        // A wrong current password counts against the account exactly as a wrong sign-in does, so this route cannot be
+        // used to guess a password that the sign-in page would refuse to guess.
+        if (!PasswordHash.Verify(currentPassword, user.PasswordHash))
+        {
+            user.PasswordFailedAttempts++;
+            if (user.PasswordFailedAttempts >= _options.MaxPasswordAttempts)
+            {
+                user.PasswordFailedAttempts = 0;
+                user.PasswordLockedUntil = now.UtcDateTime.AddMinutes(_options.LockoutMinutes);
+            }
+
+            await db.SaveChangesAsync(ct);
+            throw new ApiException(ErrorCodes.Unauthorized, "Wrong current password.");
+        }
+
+        if (user.TotpSecret is null || user.TotpEnabledAt is null)
+        {
+            throw new ApiException(ErrorCodes.ValidationFailed, "The authenticator has to be set up before the password can be changed.");
+        }
+
+        if (user.TotpLockedUntil is { } totpLocked && totpLocked > now.UtcDateTime)
+        {
+            throw new ApiException(ErrorCodes.RateLimited, "Too many wrong codes. This account is locked for a few minutes.");
+        }
+
+        long? acceptedStep = null;
+        if (protector.TryUnprotect(user.TotpSecret, out var secret) &&
+            Totp.MatchStep(Totp.Base32Decode(secret), totpCode, now) is { } step &&
+            !(user.TotpLastStep is { } lastUsed && step <= lastUsed))
+        {
+            acceptedStep = step;
+        }
+
+        if (acceptedStep is null)
+        {
+            user.TotpFailedAttempts++;
+            if (user.TotpFailedAttempts >= _options.MaxTotpAttempts)
+            {
+                user.TotpFailedAttempts = 0;
+                user.TotpLockedUntil = now.UtcDateTime.AddMinutes(_options.LockoutMinutes);
+            }
+
+            await db.SaveChangesAsync(ct);
+            throw new ApiException(ErrorCodes.OtpInvalid);
+        }
+
+        // The new password is judged after the two factors pass, so a refusal here never burns an authenticator code.
+        new ValidationErrors()
+            .Require(
+                newPassword is not null && newPassword.Length >= ConsoleOptions.MinimumPasswordLength,
+                "newPassword",
+                $"newPassword must be at least {ConsoleOptions.MinimumPasswordLength} characters.")
+            .Require(newPassword != currentPassword, "newPassword", "newPassword must be different from the current one.")
+            .ThrowIfAny();
+
+        user.PasswordHash = PasswordHash.Create(newPassword!);
+        user.PasswordFailedAttempts = 0;
+        user.PasswordLockedUntil = null;
+        user.TotpFailedAttempts = 0;
+        user.TotpLockedUntil = null;
+        user.TotpLastStep = acceptedStep;
+        await db.SaveChangesAsync(ct);
+    }
+
     private async Task<User> ChallengeUserAsync(string? challengeToken, CancellationToken ct)
     {
         var userId = await tokens.ReadChallengeAsync(challengeToken);

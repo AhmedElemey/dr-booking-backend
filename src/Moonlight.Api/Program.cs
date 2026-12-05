@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Console;
+using Moonlight.Api.Console.Auth;
 using Moonlight.Api.Infrastructure;
 using Moonlight.Api.Infrastructure.Storage;
 
@@ -85,6 +86,22 @@ if (app.Environment.IsDevelopment() || builder.Configuration.GetValue("Demo:Seed
         string.IsNullOrWhiteSpace(superAdminEmail) || string.IsNullOrWhiteSpace(superAdminPassword)
             ? null
             : new SuperAdminSeed(superAdminEmail, superAdminPassword));
+}
+
+// The console's first account is checked in every environment, not only where demo data is seeded: a production
+// console with no account has no door at all. It only fills an account that has no password yet.
+try
+{
+    using var consoleScope = app.Services.CreateScope();
+    await ConsoleBootstrap.EnsureAsync(
+        consoleScope.ServiceProvider.GetRequiredService<MoonlightDbContext>(),
+        app.Configuration,
+        consoleScope.ServiceProvider.GetRequiredService<TimeProvider>(),
+        app.Logger);
+}
+catch (Exception ex)
+{
+    app.Logger.LogError(ex, "The console's first account could not be checked; the console may have no account that can sign in.");
 }
 
 if (app.Environment.IsDevelopment())
