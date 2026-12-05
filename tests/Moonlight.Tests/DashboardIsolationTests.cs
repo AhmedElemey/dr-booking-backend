@@ -78,6 +78,10 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "DELETE /api/v1/dashboard/staff/{id}/link",
         "GET /api/v1/dashboard/staff/{id}/salary-history",
         "GET /api/v1/dashboard/staff/{id}/audit",
+        "POST /api/v1/dashboard/attendance/check-in",
+        "POST /api/v1/dashboard/attendance/check-out",
+        "GET /api/v1/dashboard/attendance/schedule/{staffMemberId}",
+        "PUT /api/v1/dashboard/attendance/schedule/{staffMemberId}",
     ];
 
     // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.

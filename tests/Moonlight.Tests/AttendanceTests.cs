@@ -145,10 +145,9 @@ public class AttendanceTests(PostgresFixture db) : AppointmentTestBase(db)
         var membershipId = await MembershipOfAsync(Staff.User.Id);
         Assert.Equal(200, (await ClinicAdmin.PutAsync($"{StaffRoute}/{staffId}/link", new { membershipId })).StatusCode);
 
-        Factory.Clock.Set(CairoAt("2026-03-02", 9, 0));
         Assert.Equal(201, (await Staff.PostAsync("/api/v1/me/attendance/check-in", new { })).StatusCode);
 
-        var mine = await Staff.GetAsync("/api/v1/me/attendance?from=2026-03-02&to=2026-03-02");
+        var mine = await Staff.GetAsync("/api/v1/me/attendance");
         Assert.Equal(200, mine.StatusCode);
         Assert.Equal(1, mine.Body.GetProperty("days")[0].GetProperty("entries").GetArrayLength());
 
