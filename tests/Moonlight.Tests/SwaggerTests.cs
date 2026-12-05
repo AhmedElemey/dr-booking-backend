@@ -151,6 +151,10 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/dashboard/appointments/{id}/check-in",
         "POST /api/v1/dashboard/appointments/{id}/start",
             "GET /api/v1/dashboard/patients/{userId}/access-log",
+        "GET /api/v1/regions",
+        "GET /api/v1/clinics/{slug}",
+        "GET /c/{slug}",
+        "GET /d/{slug}",
 ];
 
     private static readonly string[] Anonymous =
@@ -167,6 +171,10 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/auth/refresh",
         "GET /api/v1/specialties",
         "GET /api/v1/cities",
+        "GET /api/v1/regions",
+        "GET /api/v1/clinics/{slug}",
+        "GET /c/{slug}",
+        "GET /d/{slug}",
         "GET /api/v1/doctors",
         "GET /api/v1/doctors/{idOrSlug}",
         "GET /api/v1/doctors/{idOrSlug}/slots",
