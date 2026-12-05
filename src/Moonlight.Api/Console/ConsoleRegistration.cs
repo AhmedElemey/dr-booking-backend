@@ -1,5 +1,6 @@
 using Moonlight.Api.Console.Features.Audit;
 using Moonlight.Api.Console.Features.Catalog;
+using Moonlight.Api.Console.Features.Clinics;
 using Moonlight.Api.Console.Features.Platform;
 
 namespace Moonlight.Api.Console;
@@ -22,6 +23,7 @@ public static class ConsoleRegistration
             .ExcludeFromDescription();
         api.MapPlatform();
         api.MapCatalog();
+        api.MapClinics();
         api.MapAudit();
     }
 }
