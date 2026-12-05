@@ -46,7 +46,7 @@ public class DeviceLimitTests(DeviceLimitFixture fixture) : IClassFixture<Device
         }
 
         var tokens = await fixture.World.WithDbAsync(db => Task.FromResult(
-            db.DeviceTokens.Where(t => t.UserId == userId).OrderBy(t => t.CreatedAt).Select(t => t.FcmToken).ToList()));
+            db.DeviceTokens.Where(t => t.UserId == userId).OrderBy(t => t.LastSeenAt).Select(t => t.FcmToken).ToList()));
 
         Assert.Equal(Cap, tokens.Count);
         Assert.DoesNotContain("device-0", tokens);
@@ -67,5 +67,39 @@ public class DeviceLimitTests(DeviceLimitFixture fixture) : IClassFixture<Device
             db.DeviceTokens.Count(t => t.UserId == userId)));
 
         Assert.Equal(1, count);
+    }
+
+    [Fact]
+    public async Task A_device_that_registers_again_is_not_dropped_by_the_next_new_device()
+    {
+        // The app registers its token every time it opens, so a phone in daily use is often the oldest row. Dropping by
+        // first-seen time would delete the phone the person is holding and keep ones that never came back.
+        var patient = await fixture.World.NewPatientAsync();
+        var userId = patient.User!.Id;
+
+        await patient.PutAsync("/api/v1/me/device-tokens", new { token = "oldest-phone", platform = "android" });
+        fixture.Factory.Clock.Advance(TimeSpan.FromMinutes(1));
+        for (var i = 0; i < Cap - 1; i++)
+        {
+            await patient.PutAsync("/api/v1/me/device-tokens", new { token = $"device-{i}", platform = "android" });
+            fixture.Factory.Clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        // The oldest registration comes back: the app opened on that phone.
+        await patient.PutAsync("/api/v1/me/device-tokens", new { token = "oldest-phone", platform = "android" });
+        fixture.Factory.Clock.Advance(TimeSpan.FromMinutes(1));
+
+        // One more device pushes the account over the cap.
+        var response = await patient.PutAsync("/api/v1/me/device-tokens", new { token = "brand-new", platform = "android" });
+        Assert.Equal(200, response.StatusCode);
+
+        var tokens = await fixture.World.WithDbAsync(db => Task.FromResult(
+            db.DeviceTokens.Where(t => t.UserId == userId).OrderBy(t => t.LastSeenAt).Select(t => t.FcmToken).ToList()));
+
+        Assert.Equal(Cap, tokens.Count);
+        Assert.Contains("oldest-phone", tokens);
+        Assert.Contains("brand-new", tokens);
+        // The one that had been silent longest is the one that went.
+        Assert.DoesNotContain("device-0", tokens);
     }
 }

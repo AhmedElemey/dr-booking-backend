@@ -627,6 +627,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(512)")
                         .HasColumnName("fcm_token");
 
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at");
+
                     b.Property<string>("Platform")
                         .IsRequired()
                         .HasMaxLength(20)

@@ -77,15 +77,18 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
             .ThrowIfAny();
 
         var token = request.Token!.Trim();
+        var now = clock.GetUtcNow().UtcDateTime;
         var existing = await db.DeviceTokens.FirstOrDefaultAsync(t => t.FcmToken == token, ct);
         if (existing is null)
         {
-            existing = new DeviceToken { FcmToken = token, CreatedAt = clock.GetUtcNow().UtcDateTime };
+            existing = new DeviceToken { FcmToken = token, CreatedAt = now, LastSeenAt = now };
             db.DeviceTokens.Add(existing);
         }
 
         existing.UserId = current.Id;
         existing.Platform = request.Platform!.Value;
+        // Registering again is this device saying it is still here; the app does it every time it opens.
+        existing.LastSeenAt = now;
         try
         {
             await db.SaveChangesAsync(ct);
@@ -115,13 +118,14 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
         return deleted == 0 ? throw ApiException.NotFound() : NoContent();
     }
 
-    // The cap is per account, not per token: the newest registrations are the devices in use, so the oldest go first.
+    // The cap is per account, not per token, and "stale" means silent the longest: a phone that registers again is in
+    // use, however long ago it first appeared, so LastSeenAt decides and CreatedAt only breaks a tie.
     private async Task DropStaleDevicesAsync(CancellationToken ct)
     {
         var cap = Math.Max(1, notifications.Value.MaxDevicesPerAccount);
         var userId = current.Id;
         var tokens = await db.DeviceTokens.Where(t => t.UserId == userId)
-            .OrderByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id)
+            .OrderByDescending(t => t.LastSeenAt).ThenByDescending(t => t.CreatedAt).ThenByDescending(t => t.Id)
             .Select(t => t.Id)
             .ToListAsync(ct);
         if (tokens.Count <= cap)
