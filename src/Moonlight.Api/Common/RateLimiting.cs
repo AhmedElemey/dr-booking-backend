@@ -10,6 +10,7 @@ namespace Moonlight.Api.Common;
 public static class RateLimiting
 {
     private const string OtpRequestPath = "/api/v1/auth/otp/request";
+    private const string ConsoleSessionPath = "/api/v1/console/session";
     private const string PhoneItemKey = "moonlight.otp.phone";
 
     public static IServiceCollection AddMoonlightRateLimiting(this IServiceCollection services)
@@ -34,6 +35,10 @@ public static class RateLimiting
                 PartitionedRateLimiter.Create<HttpContext, string>(context =>
                     IsOtpRequest(context.Request)
                         ? RateLimitPartition.GetFixedWindowLimiter($"ip:{context.Connection.RemoteIpAddress}", _ => Window(l.OtpPerIpPerHour, TimeSpan.FromHours(1)))
+                        : RateLimitPartition.GetNoLimiter("none")),
+                PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                    IsConsoleSignIn(context.Request)
+                        ? RateLimitPartition.GetFixedWindowLimiter($"console-ip:{context.Connection.RemoteIpAddress}", _ => Window(l.ConsoleSignInPerIpPerHour, TimeSpan.FromHours(1)))
                         : RateLimitPartition.GetNoLimiter("none")));
         });
         return services;
@@ -80,6 +85,12 @@ public static class RateLimiting
 
     private static FixedWindowRateLimiterOptions Window(int permits, TimeSpan window) =>
         new() { PermitLimit = permits, Window = window, QueueLimit = 0, AutoReplenishment = true };
+
+    // Every console session route: the password step, the enrolment and the code. One address gets one budget for all of
+    // them, so spreading the attempts across the three routes does not multiply it.
+    private static bool IsConsoleSignIn(HttpRequest request) =>
+        HttpMethods.IsPost(request.Method)
+        && request.Path.StartsWithSegments(ConsoleSessionPath, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsOtpRequest(HttpRequest request) =>
         HttpMethods.IsPost(request.Method) && request.Path.Equals(OtpRequestPath, StringComparison.OrdinalIgnoreCase);

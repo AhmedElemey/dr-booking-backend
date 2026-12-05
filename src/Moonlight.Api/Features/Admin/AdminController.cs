@@ -11,7 +11,10 @@ namespace Moonlight.Api.Features.Admin;
 
 [ApiController]
 [Route("api/v1/admin")]
-[Authorize(Roles = Roles.PlatformAdmin)]
+// The platform admin surface answers to the console's own scheme and nothing else. A clinic token is not a credential
+// here at all: the console signs in with an email and a password, then the authenticator, and no ordinary sign-in hands
+// out the platform admin role. One scheme, one door.
+[Authorize(AuthenticationSchemes = ConsoleOptions.Scheme, Roles = Roles.PlatformAdmin)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
@@ -57,7 +60,7 @@ public class AdminController(AdminService admin) : ControllerBase
     public Task<ClinicDto> SetClinicActive(Guid id, SetActiveDto request, CancellationToken ct) =>
         admin.SetClinicActiveAsync(id, request.IsActive, ct);
 
-    /// <summary>Create a Doctor (also creates the unpublished doctor profile) or ClinicStaff account for a clinic. PHONE_IN_USE when the phone already belongs to a user.</summary>
+    /// <summary>Add a Doctor (also creates the unpublished doctor profile) or ClinicStaff account to a clinic. A phone that already belongs to a doctor or a staff member joins this clinic as a new membership; PHONE_IN_USE when it belongs to a patient or to the other kind of account, MEMBERSHIP_EXISTS when they are already on this clinic's team.</summary>
     [HttpPost("clinics/{id:guid}/users")]
     [ProducesResponseType(typeof(AdminUserDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]

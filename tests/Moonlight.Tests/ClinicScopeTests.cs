@@ -151,8 +151,9 @@ public class ClinicScopeTests(PostgresFixture db) : Phase2TestBase(db)
         everything.CrossClinic();
         await using (var all = ScopedDb(everything))
         {
-            Assert.Single(await all.PaymentRefunds.ToListAsync());
-            Assert.Single(await all.AppointmentStatusCorrections.ToListAsync());
+            // Its own rows, not "one refund in the whole database": other tests leave refunds behind.
+            Assert.Single(await all.PaymentRefunds.Where(r => r.Id == refundId).ToListAsync());
+            Assert.Single(await all.AppointmentStatusCorrections.Where(c => c.Id == correctionId).ToListAsync());
         }
     }
 

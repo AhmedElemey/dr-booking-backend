@@ -163,6 +163,16 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "DELETE /api/v1/dashboard/clinic/cover",
 ];
 
+    // The console sign-in is anonymous by design: the phone code opens only a challenge, and the session needs the
+    // authenticator code as well.
+    public static readonly string[] ConsoleEndpoints =
+    [
+        "POST /api/v1/console/session",
+        "POST /api/v1/console/session/totp/enrol",
+        "POST /api/v1/console/session/totp",
+        "POST /api/v1/console/session/password",
+    ];
+
     private static readonly string[] Anonymous =
     [
         "GET /api/v1/clinics/{clinicId}/holidays",
@@ -187,6 +197,9 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "GET /api/v1/features",
         "GET /api/v1/branding",
         "GET /api/v1/branding/logo",
+        "POST /api/v1/console/session",
+        "POST /api/v1/console/session/totp/enrol",
+        "POST /api/v1/console/session/totp",
         "GET /health",
     ];
 
@@ -200,7 +213,7 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
             .SelectMany(p => p.Value.Operations.Select(o => (Key: $"{o.Key.ToString().ToUpperInvariant()} {p.Key}", Operation: o.Value)))
             .ToDictionary(x => x.Key, x => x.Operation);
 
-        var expected = SpecEndpoints.Concat(Phase2Endpoints).ToArray();
+        var expected = SpecEndpoints.Concat(Phase2Endpoints).Concat(ConsoleEndpoints).ToArray();
         Assert.Empty(expected.Except(documented.Keys));
         Assert.Empty(documented.Keys.Except(expected));
         foreach (var (key, operation) in documented)

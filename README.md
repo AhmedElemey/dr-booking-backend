@@ -41,11 +41,17 @@ Environment variables use `__` for nesting (`Jwt__Key`).
 |---|---|---|
 | `ConnectionStrings__Default` | dev: local `moonlight` db | Npgsql connection string |
 | `Jwt__Key` | dev key in `appsettings.Development.json` | HS256 signing key, at least 32 characters, **required** outside Development |
+| `Console__Jwt__Key` | empty | signing key for the platform console, at least 32 characters and different from `Jwt__Key`; empty means the console is not served and no console token is ever accepted |
+| `SuperAdmin__Email` | empty | the console's first admin address, used only while no platform admin has a password yet |
+| `SuperAdmin__Password` | empty | the console's first admin password, hashed with PBKDF2-SHA256 when it is seeded; used only while no platform admin has a password yet |
+| `Console__TokenMinutes` | 30 | console session length; there is no refresh token |
+| `Console__SecretKey` | empty | encrypts the admins' authenticator secrets at rest, at least 32 characters and different from the two keys above; empty means the console is not served. Rotating it means every enrolled authenticator has to be set up again |
 | `Booking__MaxUpcomingPerClinic` | 3 | upcoming Confirmed appointments one account may hold in one clinic, family members included (also max 1 per doctor per clinic-local day) |
 | `Booking__MaxUpcomingPerAccount` | 6 | upcoming Confirmed appointments one account may hold across every clinic, family members included |
 | `Booking__PatientCancelWindowHours` | 2 | patients may cancel / reschedule until this long before the visit |
 | `Booking__MinLeadMinutes` | 60 | patients cannot book slots starting sooner than this |
 | `RateLimits__OtpPerPhonePerMinute` / `PerHour`, `OtpPerIpPerHour` | 1 / 5 / 20 | OTP request limits |
+| `RateLimits__ConsoleSignInPerIpPerHour` | 30 | console sign-in attempts from one IP per hour, across `/api/v1/console/session*` |
 | `Sms__NotificationsEnabled` | false | SMS confirmations/reminders for patients without a device token (OTP SMS is always sent) |
 | `Sms__Provider` | `Log` | only the logging stub exists until M6 |
 | `Fcm__ServiceAccountJson` | empty | Firebase service account; empty means pushes are only logged |
@@ -74,6 +80,46 @@ Environment variables use `__` for nesting (`Jwt__Key`).
 | `Jobs__Enabled` | `true` | runs the maintenance jobs (waiting-list expiry, review prompts, recall) in their own service, independent of `Reminders__Enabled` |
 | `Jobs__ReviewPromptDelayMinutes` | 30 | delay after Completed before the "rate your visit" message |
 | `Jobs__RecallHour` | 10 | clinic-local hour the daily recall runner starts |
+
+### The console's first account, and its password
+
+The console is the platform admin's only door: an email and a password, then a code from an authenticator. There is no
+phone-code sign-in and no refresh token; a console session lasts `Console__TokenMinutes` (thirty minutes by default).
+
+**The first account.** At startup, in every environment and not only where demo data is seeded, the API checks whether
+any platform admin has a password. If none does, it takes `SuperAdmin__Email`, `SuperAdmin__Password` and
+`SuperAdmin__Phone` and fills the account: an existing platform admin without a password gets the email and the
+password, and when there is no platform admin at all the phone creates one. It never touches an account that already
+has a password, so a password changed in the console survives every restart. A password shorter than twelve characters
+is refused with a logged error rather than seeded.
+
+**Changing the password.** `POST /api/v1/console/session/password`, with the console session token, answers `204`:
+
+```json
+{ "currentPassword": "what the account has now", "totpCode": "123456", "newPassword": "at least twelve characters" }
+```
+
+The current password must be right and the code must come from the authenticator (a recovery code is not accepted
+here); a wrong current password counts against the account exactly as a wrong sign-in does, and a wrong code exactly as
+a wrong code at sign-in. Sessions already open end by themselves within `Console__TokenMinutes`, because there is
+nothing to refresh.
+
+**When the password is lost.** There is no reset endpoint on purpose: an emailed reset link would be a second, weaker
+door into every clinic's data. Recovery is done by whoever runs the database:
+
+```sql
+UPDATE users
+SET password_hash = NULL, password_failed_attempts = 0, password_locked_until = NULL
+WHERE email = 'admin@example.com';
+```
+
+The next start finds a platform admin with no password and seeds `SuperAdmin__Password` into it, and that password is
+then changed from the console. The same idea applies to a lost authenticator: clearing `totp_secret`,
+`totp_enabled_at`, `totp_last_step`, `totp_failed_attempts` and `totp_locked_until` on that row makes the next sign-in
+enrol a new one, and the recovery codes are reissued with it.
+
+**Limits.** `/api/v1/console/session*` is limited per IP (`RateLimits__ConsoleSignInPerIpPerHour`, 30 by default), on
+top of the account locking itself after five wrong passwords or five wrong codes.
 
 ## Clinic config and features
 
@@ -111,7 +157,9 @@ Public endpoints (anonymous):
 
 A disabled feature returns `application/problem+json` with `code: "FEATURE_DISABLED"`, `feature: "<key>"` and a title localized by `Accept-Language`.
 
-**Console pull.** When `Console__Url`, `Console__ClinicId` and `Console__ApiKey` are all set, a background service calls `GET {Url}/api/v1/clinics/{clinicId}/runtime-config` (header `X-Clinic-Key`) every `Console__RefreshSeconds` and expects `{ "features": { ... }, "updatedAt": "..." }`. Unknown keys are ignored and missing keys take the `clinic.config.json` default. Each good response is saved in the single-row `feature_state` table, so a restart while the console is down keeps the last switches. A failing console (timeout, error status, bad JSON) is logged and never affects the API: the previous switches stay in force.
+**Who signs in where.** A platform admin has no door through `/api/v1/auth`: the ordinary sign-in refuses that role whatever code it was given, and a refresh token for it is refused with its whole family revoked. `/api/v1/admin` answers to a console session only: the admin's email and password first, then a code from the authenticator, which is enrolled through a QR on the first sign-in and has recovery codes shown once. No phone code opens the console, so nothing about it depends on an SMS provider being configured. Wrong passwords and wrong authenticator codes both count against the account and lock it for a while. The first admin is seeded from `SuperAdmin__Email` and `SuperAdmin__Password` while no platform admin has a password yet; after that, the password changed in the console is the one that counts.
+
+**Console pull.** When `Console__Url`, `Console__ClinicId` and `Console__ApiKey` are all set, a background service calls `GET {Url}/api/v1/clinics/{clinicId}/runtime-config` (header `X-Clinic-Key`) every `Console__RefreshSeconds` and expects `{ "features": { ... }, "updatedAt": "..." }`. Unknown keys are ignored and missing keys take the `clinic.config.json` default. Each good response is saved in the single-row `feature_state` table, so a restart while the console is down keeps the last switches. A failing console (timeout, error status, bad JSON) is logged and never affects the API: the previous switches stay in force. This build's console does not serve that route yet, so the pull stays off.
 
 ## Phase 2 features
 

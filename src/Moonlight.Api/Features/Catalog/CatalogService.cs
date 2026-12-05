@@ -120,7 +120,10 @@ public sealed class CatalogService(
                     .Where(a => rows.Any(d => d.Id == a.Key && withInsurance.Contains(d.ClinicId)))
                     .ToDictionary(a => a.Key, a => a.Value);
                 var ratings = await reviews.RatingsAsync(ids, ct);
-                return (IReadOnlyList<DoctorSummaryDto>)rows.Select(d => ToSummary(d, accepted.GetValueOrDefault(d.Id) ?? [], ratings.GetValueOrDefault(d.Id))).ToList();
+                var next = await NextAvailableAsync(rows, ct);
+                return (IReadOnlyList<DoctorSummaryDto>)rows
+                    .Select(d => ToSummary(d, accepted.GetValueOrDefault(d.Id) ?? [], ratings.GetValueOrDefault(d.Id), next.GetValueOrDefault(d.Id)))
+                    .ToList();
             },
             ct);
     }
@@ -218,7 +221,56 @@ public sealed class CatalogService(
     // Prices show only when the clinic keeps its own switch on and the platform admin's publicPrices feature is on for it.
     private bool PricesVisible(Clinic clinic) => clinic.ShowPrices && features.IsEnabled(FeatureKeys.PublicPrices, clinic.Id);
 
-    private DoctorSummaryDto ToSummary(Doctor d, IReadOnlyList<InsuranceProviderRefDto> accepted, RatingDto? rating) => new(
+    // The nearest slot each card could book, so a list can say when the doctor is next free without a request per card.
+    // The rules are the slots endpoint's own: open slots only, past the booking lead time, and never a date the clinic
+    // keeps closed for a holiday.
+    private async Task<Dictionary<Guid, DateTime?>> NextAvailableAsync(IReadOnlyList<Doctor> rows, CancellationToken ct)
+    {
+        var ids = rows.Select(d => d.Id).ToList();
+        var earliest = clock.GetUtcNow().UtcDateTime.AddMinutes(booking.Value.MinLeadMinutes);
+        var candidates = await db.Slots.AsNoTracking()
+            .Where(s => ids.Contains(s.DoctorId) && s.Status == SlotStatus.Open && s.StartsAt >= earliest)
+            .GroupBy(s => s.DoctorId)
+            .Select(g => new { DoctorId = g.Key, StartsAt = g.Min(s => s.StartsAt) })
+            .ToListAsync(ct);
+        var next = candidates.ToDictionary(c => c.DoctorId, c => (DateTime?)c.StartsAt);
+
+        var closedByClinic = new Dictionary<Guid, HashSet<DateOnly>>();
+        foreach (var doctor in rows.Where(d => next.ContainsKey(d.Id) && next[d.Id] is not null))
+        {
+            if (!closedByClinic.TryGetValue(doctor.ClinicId, out var closed))
+            {
+                var zone = ClinicTime.FindZone(doctor.Clinic!.Timezone);
+                var fromDate = ClinicTime.LocalDate(earliest, zone);
+                closed = (await holidays.ClosedAsync(doctor.ClinicId, fromDate, fromDate.AddDays(MaxSlotRangeDays - 1), ct))
+                    .Keys.ToHashSet();
+                closedByClinic[doctor.ClinicId] = closed;
+            }
+
+            if (closed.Count == 0)
+            {
+                continue;
+            }
+
+            // A holiday is rare, so walking past one costs at most a read or two.
+            while (next[doctor.Id] is { } candidate && closed.Contains(ClinicTime.LocalDate(candidate, zoneOf(doctor))))
+            {
+                var date = ClinicTime.LocalDate(candidate, zoneOf(doctor));
+                var (_, endOfDay) = ClinicTime.DayRangeUtc(date, date, zoneOf(doctor));
+                next[doctor.Id] = await db.Slots.AsNoTracking()
+                    .Where(s => s.DoctorId == doctor.Id && s.Status == SlotStatus.Open && s.StartsAt >= endOfDay)
+                    .OrderBy(s => s.StartsAt)
+                    .Select(s => (DateTime?)s.StartsAt)
+                    .FirstOrDefaultAsync(ct);
+            }
+        }
+
+        return next;
+
+        static TimeZoneInfo zoneOf(Doctor d) => ClinicTime.FindZone(d.Clinic!.Timezone);
+    }
+
+    private DoctorSummaryDto ToSummary(Doctor d, IReadOnlyList<InsuranceProviderRefDto> accepted, RatingDto? rating, DateTime? nextAvailableAt) => new(
         d.Id,
         d.Slug,
         lang.Pick(d.NameAr, d.NameEn),
@@ -229,5 +281,6 @@ public sealed class CatalogService(
         PricesVisible(d.Clinic!) ? d.ConsultationFeeEgp : null,
         OffersVideoPublic(d),
         accepted,
-        rating);
+        rating,
+        nextAvailableAt);
 }

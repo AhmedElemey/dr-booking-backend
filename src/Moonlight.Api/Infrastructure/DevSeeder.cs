@@ -8,6 +8,8 @@ namespace Moonlight.Api.Infrastructure;
 
 // Development-only demo data: a Cairo clinic with three published doctors, services, 14 days of open slots and
 // one user per role. Idempotent: re-running only tops up the slots.
+public sealed record SuperAdminSeed(string Email, string Password);
+
 public static class DevSeeder
 {
     public const string AdminPhone = "+201000000001";
@@ -22,7 +24,14 @@ public static class DevSeeder
     public const string SecondClinicDoctorPhone = "+201000000033";
     public const int SlotDays = 14;
 
-    public static async Task SeedAsync(MoonlightDbContext db, ClinicConfig config, TimeProvider clock, ILogger logger, CancellationToken ct = default, bool secondClinic = false)
+    public static async Task SeedAsync(
+        MoonlightDbContext db,
+        ClinicConfig config,
+        TimeProvider clock,
+        ILogger logger,
+        CancellationToken ct = default,
+        bool secondClinic = false,
+        SuperAdminSeed? superAdmin = null)
     {
         var now = clock.GetUtcNow().UtcDateTime;
 
@@ -46,7 +55,8 @@ public static class DevSeeder
             db.Clinics.Add(clinic);
         }
 
-        await EnsureUserAsync(db, AdminPhone, $"{config.Name.En} Admin", UserRole.PlatformAdmin, now, ct);
+        var platformAdmin = await EnsureUserAsync(db, AdminPhone, $"{config.Name.En} Admin", UserRole.PlatformAdmin, now, ct);
+        await EnsureSuperAdminPasswordAsync(db, clock, superAdmin, logger, ct);
         var staff = await EnsureUserAsync(db, StaffPhone, "Mona Reception", UserRole.ClinicStaff, now, ct);
         if (!await db.ClinicStaff.AnyAsync(s => s.UserId == staff.Id, ct))
         {
@@ -139,6 +149,12 @@ public static class DevSeeder
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Dev seed ready: second clinic {Clinic}, 1 doctor, {Slots} new slots.", clinic.NameEn, created);
     }
+
+    // The console's first factor is an email and a password, and the rule is the same here as in production: one shared
+    // bootstrap, so a seeded development console and a real one cannot drift apart.
+    private static Task EnsureSuperAdminPasswordAsync(
+        MoonlightDbContext db, TimeProvider clock, SuperAdminSeed? seed, ILogger logger, CancellationToken ct) =>
+        Moonlight.Api.Console.Auth.ConsoleBootstrap.EnsureAsync(db, seed?.Email, seed?.Password, null, clock, logger, ct);
 
     private static async Task<User> EnsureUserAsync(MoonlightDbContext db, string phone, string name, UserRole role, DateTime now, CancellationToken ct)
     {

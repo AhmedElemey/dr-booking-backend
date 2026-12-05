@@ -19,6 +19,45 @@ public class User
     public bool MarketingOptIn { get; set; } = true;
 
     public DateTime CreatedAt { get; set; }
+
+    // The console's second factor. The secret is stored protected by the data protection key ring, never in the clear,
+    // and it is never returned by any endpoint after enrolment.
+    public string? TotpSecret { get; set; }
+
+    public DateTime? TotpEnabledAt { get; set; }
+
+    public int TotpFailedAttempts { get; set; }
+
+    public DateTime? TotpLockedUntil { get; set; }
+
+    // The last thirty-second step a code was accepted for, so one code cannot be used twice inside its own step.
+    public long? TotpLastStep { get; set; }
+
+    // The console's first factor. A platform admin signs in with an email and a password, then the authenticator: no
+    // phone code opens the console, so this is the only door that account has.
+    public string? Email { get; set; }
+
+    public string? PasswordHash { get; set; }
+
+    public int PasswordFailedAttempts { get; set; }
+
+    public DateTime? PasswordLockedUntil { get; set; }
+}
+
+// One console recovery code: stored hashed, shown once when it is created, and usable once.
+public class ConsoleRecoveryCode
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid UserId { get; set; }
+
+    public User? User { get; set; }
+
+    public required string CodeHash { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    public DateTime? UsedAt { get; set; }
 }
 
 public class ClinicStaff
@@ -83,4 +122,11 @@ public class DeviceToken
     public DevicePlatform Platform { get; set; }
 
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>
+    /// The last time this device registered itself. The app registers its token every time it opens, so this is the
+    /// device's last sign of life and the only fair way to decide which registration is stale: CreatedAt says when a
+    /// token was first seen, which never moves, so a phone in daily use could look older than one that never came back.
+    /// </summary>
+    public DateTime LastSeenAt { get; set; }
 }

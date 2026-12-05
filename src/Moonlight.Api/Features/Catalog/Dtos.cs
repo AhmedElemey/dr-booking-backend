@@ -19,7 +19,8 @@ public sealed record DoctorSummaryDto(
     decimal? ConsultationFeeEgp,
     bool OffersVideo,
     IReadOnlyList<InsuranceProviderRefDto> InsuranceProviders,
-    RatingDto? Rating);
+    RatingDto? Rating,
+    DateTime? NextAvailableAt);
 
 public sealed record ClinicDetailDto(
     Guid Id,

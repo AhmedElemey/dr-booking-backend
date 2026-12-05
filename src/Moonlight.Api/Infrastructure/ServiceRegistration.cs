@@ -6,9 +6,13 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.OpenApi.Models;
 
 using Moonlight.Api.Common;
+using Moonlight.Api.Console;
+using Moonlight.Api.Console.Auth;
+using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Admin;
 using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Auth;
@@ -86,12 +90,25 @@ public static class ServiceRegistration
         services.Configure<RateLimitOptions>(configuration.GetSection(RateLimitOptions.Section));
         services.Configure<SmsOptions>(configuration.GetSection(SmsOptions.Section));
         services.Configure<FcmOptions>(configuration.GetSection(FcmOptions.Section));
+        services.Configure<NotificationsOptions>(configuration.GetSection(NotificationsOptions.Section));
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.Section));
         services.Configure<RemindersOptions>(configuration.GetSection(RemindersOptions.Section));
         services.Configure<PaymentsOptions>(configuration.GetSection(PaymentsOptions.Section));
         services.Configure<WhatsAppOptions>(configuration.GetSection(WhatsAppOptions.Section));
         services.Configure<VideoOptions>(configuration.GetSection(VideoOptions.Section));
         services.Configure<BackgroundJobsOptions>(configuration.GetSection(BackgroundJobsOptions.Section));
+        services.Configure<ConsoleOptions>(configuration.GetSection(ConsoleOptions.Section));
+
+        // The console's key is read from Console:Jwt:Key (Console__Jwt__Key), the name the README documents, so the route
+        // gate, the token validation and the signing key are one setting. The flat Console:JwtKey is still accepted.
+        services.PostConfigure<ConsoleOptions>(options =>
+        {
+            var key = configuration["Console:Jwt:Key"] ?? configuration["Console:JwtKey"];
+            if (!string.IsNullOrWhiteSpace(key))
+            {
+                options.JwtKey = key;
+            }
+        });
 
         var jwt = configuration.GetSection(JwtOptions.Section).Get<JwtOptions>() ?? new JwtOptions();
         if (jwt.Key.Length < 32)
@@ -229,7 +246,82 @@ public static class ServiceRegistration
                 ClockSkew = TimeSpan.FromSeconds(30),
             };
         });
-        services.AddAuthorization();
+        services.AddAuthorization(options => options.AddPolicy(ConsoleRegistration.AdminPolicy, policy => policy
+            .AddAuthenticationSchemes(ConsoleOptions.Scheme)
+            .RequireAuthenticatedUser()
+            .RequireClaim("role", UserRole.PlatformAdmin.ToString())));
+
+        // Console: its own scheme and its own key. Without a key nothing is served and no token is ever accepted, rather
+        // than the console quietly signing sessions with the mobile key.
+        services.AddSingleton<ConsoleSecretProtector>();
+        services.AddSingleton<ConsoleTokenService>();
+        services.AddScoped<ConsoleSignInService>();
+        services.AddAuthentication().AddJwtBearer(ConsoleOptions.Scheme);
+        services.AddOptions<JwtBearerOptions>(ConsoleOptions.Scheme).Configure<IOptions<ConsoleOptions>, TimeProvider>((options, consoleOptions, clock) =>
+        {
+            var o = consoleOptions.Value;
+            options.MapInboundClaims = false;
+            if (!o.IsConfigured)
+            {
+                options.Events = new JwtBearerEvents
+                {
+                    OnMessageReceived = context =>
+                    {
+                        context.Fail("The console is not configured on this environment.");
+                        return Task.CompletedTask;
+                    },
+                };
+                return;
+            }
+
+            options.TokenValidationParameters = new Microsoft.IdentityModel.Tokens.TokenValidationParameters
+            {
+                ValidIssuer = o.Issuer,
+                ValidAudience = o.Audience,
+                IssuerSigningKey = TokenService.SigningKey(o.JwtKey),
+                ValidateIssuerSigningKey = true,
+                ValidAlgorithms = [Microsoft.IdentityModel.Tokens.SecurityAlgorithms.HmacSha256],
+                NameClaimType = "sub",
+                RoleClaimType = "role",
+                ClockSkew = ConsoleTokenService.Skew,
+                // The window is checked below against the clock that minted the token, not the host's clock.
+                ValidateLifetime = false,
+            };
+
+            // A sign-in challenge must never act as a session, and a session needs an active administrator who still has
+            // the authenticator set up.
+            options.Events = new JwtBearerEvents
+            {
+                OnTokenValidated = async context =>
+                {
+                    if (context.SecurityToken is not JsonWebToken session || !ConsoleTokenService.IsLive(session, clock.GetUtcNow()))
+                    {
+                        context.Fail("This console session has expired.");
+                        return;
+                    }
+
+                    var principal = context.Principal;
+                    if (principal?.FindFirst("purpose")?.Value != ConsoleTokenService.SessionPurpose)
+                    {
+                        context.Fail("This token is not a console session.");
+                        return;
+                    }
+
+                    if (!Guid.TryParse(principal.FindFirst("sub")?.Value, out var id))
+                    {
+                        context.Fail("The console session names no account.");
+                        return;
+                    }
+
+                    var db = context.HttpContext.RequestServices.GetRequiredService<MoonlightDbContext>();
+                    var admin = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id);
+                    if (admin is null || !admin.IsActive || admin.Role != UserRole.PlatformAdmin || admin.TotpEnabledAt is null)
+                    {
+                        context.Fail("The console session is no longer valid.");
+                    }
+                },
+            };
+        });
 
         // MVC
         services.AddScoped<ClinicFeatureScopeFilter>();

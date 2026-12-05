@@ -37,6 +37,56 @@ public sealed class AuthOptions
     public string? FixedOtp { get; set; }
 }
 
+public sealed class ConsoleOptions
+{
+    public const string Section = "Console";
+
+    /// <summary>The authentication scheme a console session is read with. It has its own key: no fallback to Jwt:Key.</summary>
+    public const string Scheme = "Console";
+
+    /// <summary>
+    /// The shortest key the console accepts. A key shorter than this is treated as no key at all: the console's routes
+    /// are not served, rather than served under something that can be guessed.
+    /// </summary>
+    public const int MinimumKeyLength = 32;
+
+    /// <summary>
+    /// The shortest console password. A console session reaches every clinic's data, so the length is a policy rather
+    /// than a convention: the bootstrap and the change-password route both refuse anything shorter.
+    /// </summary>
+    public const int MinimumPasswordLength = 12;
+
+    // Console:Jwt:Key (Console__Jwt__Key). Without this key the console routes are not served at all, rather than
+    // signing sessions with the API's key.
+    public string JwtKey { get; set; } = "";
+
+    // Console:SecretKey (Console__SecretKey). Encrypts the authenticator secrets at rest, so rotating the session key
+    // does not lock every enrolled admin out of the console. Both keys have to be set before the console is served.
+    public string SecretKey { get; set; } = "";
+
+    public string Issuer { get; set; } = "dr-booking-console";
+
+    public string Audience { get; set; } = "dr-booking-console";
+
+    // Short by design: a console session has no refresh token, so it ends and the admin signs in again.
+    public int TokenMinutes { get; set; } = 30;
+
+    // How long the sign-in challenge, the QR and the enrolment may take between the code and the authenticator.
+    public int ChallengeMinutes { get; set; } = 5;
+
+    public int MaxTotpAttempts { get; set; } = 5;
+
+    // Wrong passwords lock the account the same way wrong authenticator codes do.
+    public int MaxPasswordAttempts { get; set; } = 5;
+
+    public int LockoutMinutes { get; set; } = 15;
+
+    public int RecoveryCodeCount { get; set; } = 10;
+
+    public bool IsConfigured => (JwtKey ?? "").Trim().Length >= MinimumKeyLength
+        && (SecretKey ?? "").Trim().Length >= MinimumKeyLength;
+}
+
 public sealed class RateLimitOptions
 {
     public const string Section = "RateLimits";
@@ -46,6 +96,10 @@ public sealed class RateLimitOptions
     public int OtpPerPhonePerHour { get; set; } = 5;
 
     public int OtpPerIpPerHour { get; set; } = 20;
+
+    // The console's sign-in is a password plus an authenticator code, and the account locks itself after a few wrong
+    // attempts. The per-IP limit is what stops one address from working through many accounts.
+    public int ConsoleSignInPerIpPerHour { get; set; } = 30;
 }
 
 public sealed class SmsOptions
@@ -64,6 +118,15 @@ public sealed class FcmOptions
     public const string Section = "Fcm";
 
     public string? ServiceAccountJson { get; set; }
+}
+
+public sealed class NotificationsOptions
+{
+    public const string Section = "Notifications";
+
+    // A person keeps the phones they actually use. Every registration beyond the cap drops the oldest device, so a
+    // reinstall or a lost phone never leaves a token behind that keeps receiving the account's notifications.
+    public int MaxDevicesPerAccount { get; set; } = 5;
 }
 
 public sealed class StorageOptions

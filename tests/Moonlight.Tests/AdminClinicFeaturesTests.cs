@@ -146,7 +146,8 @@ public class AdminClinicFeaturesTests(PostgresFixture db) : AppointmentTestBase(
     [Fact]
     public async Task Clinic_staff_cannot_read_or_change_feature_overrides()
     {
-        Assert.Equal(403, (await Staff.GetAsync($"/api/v1/admin/clinics/{Clinic.Id}/features")).StatusCode);
-        Assert.Equal(403, (await Staff.PutAsync($"/api/v1/admin/clinics/{Clinic.Id}/features", new { })).StatusCode);
+        // A clinic token does not reach the admin surface at all; it answers to the console scheme only.
+        Assert.Equal(401, (await Staff.GetAsync($"/api/v1/admin/clinics/{Clinic.Id}/features")).StatusCode);
+        Assert.Equal(401, (await Staff.PutAsync($"/api/v1/admin/clinics/{Clinic.Id}/features", new { })).StatusCode);
     }
 }
