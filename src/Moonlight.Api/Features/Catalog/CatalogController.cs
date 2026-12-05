@@ -29,14 +29,14 @@ public class CatalogController(CatalogService catalog) : ControllerBase
     [ProducesResponseType(typeof(List<string>), StatusCodes.Status200OK)]
     public Task<List<string>> Regions(CancellationToken ct) => catalog.RegionsAsync(ct);
 
-    /// <summary>Search published doctors by specialty, region, city, name and (insurance feature) accepted insurance provider. Needs sign-in when the guestBrowsing feature is off (401).</summary>
+    /// <summary>Search published doctors by specialty, region, city, clinic and name, and (insurance feature) accepted insurance provider. Needs sign-in when the guestBrowsing feature is off (401).</summary>
     [HttpGet("doctors")]
     [RequireSignInUnlessGuestBrowsing]
     [ProducesResponseType(typeof(PagedResult<DoctorSummaryDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public Task<PagedResult<DoctorSummaryDto>> Doctors(
-        Guid? specialtyId, string? city, string? region, string? q, Guid? insuranceProviderId, int? page, int? pageSize, CancellationToken ct) =>
-        catalog.SearchDoctorsAsync(specialtyId, city, region, q, insuranceProviderId, PageRequest.Create(page, pageSize), ct);
+        Guid? specialtyId, string? city, string? region, string? clinic, string? q, Guid? insuranceProviderId, int? page, int? pageSize, CancellationToken ct) =>
+        catalog.SearchDoctorsAsync(specialtyId, city, region, clinic, q, insuranceProviderId, PageRequest.Create(page, pageSize), ct);
 
     /// <summary>An active clinic by its slug: the page a patient lands on from /c/{slug}.</summary>
     [HttpGet("clinics/{slug}")]
