@@ -170,6 +170,7 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/console/session",
         "POST /api/v1/console/session/totp/enrol",
         "POST /api/v1/console/session/totp",
+        "POST /api/v1/console/session/password",
     ];
 
     private static readonly string[] Anonymous =

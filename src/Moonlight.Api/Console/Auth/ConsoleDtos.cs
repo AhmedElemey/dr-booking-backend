@@ -6,6 +6,9 @@ public sealed record ConsoleChallengeRequest(string? ChallengeToken);
 
 public sealed record ConsoleVerifyRequest(string? ChallengeToken, string? Code, string? RecoveryCode);
 
+/// <summary>A password change: what the account has now, a code from its authenticator, and what it should have instead.</summary>
+public sealed record ConsoleChangePasswordRequest(string? CurrentPassword, string? TotpCode, string? NewPassword);
+
 /// <summary>What the sign-in needs next: "enrol" for a first authenticator, "verify" for the usual code.</summary>
 public sealed record ConsoleChallengeDto(string ChallengeToken, string NextStep);
 

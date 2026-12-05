@@ -79,6 +79,10 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
 
     private static string CodeFor(string secret) => Totp.Code(Totp.Base32Decode(secret), DateTimeOffset.UtcNow);
 
+    /// <summary>A code for the factory's own clock, so advancing the clock moves the code with it.</summary>
+    private static string CodeAt(MoonlightApiFactory factory, string secret) =>
+        Totp.Code(Totp.Base32Decode(secret), factory.Clock.GetUtcNow());
+
     [Fact]
     public void The_catalog_covers_every_feature_key()
     {
@@ -316,5 +320,107 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
 
         Assert.False(options.IsConfigured);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/console/audit")).StatusCode);
+    }
+
+    // The console's password changes with what the account has now plus a code from its authenticator, never with one.
+    [Fact]
+    public async Task The_password_changes_with_the_current_one_and_a_code_from_the_authenticator()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var phone = NewPhone();
+        await CreateAdminAsync(factory, phone);
+        using var client = factory.CreateClient();
+        var (challengeToken, secret) = await StartSignInAsync(client, factory, phone);
+        var signIn = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeAt(factory, secret) });
+        Assert.Equal(HttpStatusCode.OK, signIn.StatusCode);
+        var token = (await signIn.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+
+        // A later step: the code that signed in cannot be used a second time.
+        factory.Clock.Advance(TimeSpan.FromSeconds(31));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        const string NewPassword = "a-new-console-password";
+        var change = await client.PostAsJsonAsync("/api/v1/console/session/password", new
+        {
+            currentPassword = Password,
+            totpCode = CodeAt(factory, secret),
+            newPassword = NewPassword,
+        });
+        Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = null;
+        var withOld = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
+        Assert.Equal(HttpStatusCode.Unauthorized, withOld.StatusCode);
+        var withNew = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = NewPassword });
+        Assert.Equal(HttpStatusCode.OK, withNew.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_wrong_current_password_leaves_the_console_password_alone()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var phone = NewPhone();
+        await CreateAdminAsync(factory, phone);
+        using var client = factory.CreateClient();
+        var (challengeToken, secret) = await StartSignInAsync(client, factory, phone);
+        var signIn = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeAt(factory, secret) });
+        var token = (await signIn.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+
+        factory.Clock.Advance(TimeSpan.FromSeconds(31));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var change = await client.PostAsJsonAsync("/api/v1/console/session/password", new
+        {
+            currentPassword = "not-the-current-password",
+            totpCode = CodeAt(factory, secret),
+            newPassword = "a-new-console-password",
+        });
+        Assert.Equal(HttpStatusCode.Unauthorized, change.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = null;
+        var stillOld = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
+        Assert.Equal(HttpStatusCode.OK, stillOld.StatusCode);
+    }
+
+    // Twelve characters is the floor: a console session reaches every clinic, so the shortest allowed password is not a
+    // formality, and the refusal names the field instead of quietly accepting it.
+    [Fact]
+    public async Task A_new_password_shorter_than_twelve_characters_is_refused()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var phone = NewPhone();
+        await CreateAdminAsync(factory, phone);
+        using var client = factory.CreateClient();
+        var (challengeToken, secret) = await StartSignInAsync(client, factory, phone);
+        var signIn = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeAt(factory, secret) });
+        var token = (await signIn.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+
+        factory.Clock.Advance(TimeSpan.FromSeconds(31));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var change = await client.PostAsJsonAsync("/api/v1/console/session/password", new
+        {
+            currentPassword = Password,
+            totpCode = CodeAt(factory, secret),
+            newPassword = "elevenchars",
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, change.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = null;
+        var stillOld = await client.PostAsJsonAsync("/api/v1/console/session", new { email = EmailFor(phone), password = Password });
+        Assert.Equal(HttpStatusCode.OK, stillOld.StatusCode);
+    }
+
+    [Fact]
+    public async Task Changing_the_password_needs_a_console_session()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        using var client = factory.CreateClient();
+
+        var change = await client.PostAsJsonAsync("/api/v1/console/session/password", new
+        {
+            currentPassword = Password,
+            totpCode = "123456",
+            newPassword = "a-new-console-password",
+        });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, change.StatusCode);
     }
 }

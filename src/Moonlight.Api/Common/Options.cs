@@ -50,6 +50,12 @@ public sealed class ConsoleOptions
     /// </summary>
     public const int MinimumKeyLength = 32;
 
+    /// <summary>
+    /// The shortest console password. A console session reaches every clinic's data, so the length is a policy rather
+    /// than a convention: the bootstrap and the change-password route both refuse anything shorter.
+    /// </summary>
+    public const int MinimumPasswordLength = 12;
+
     // Console:Jwt:Key (Console__Jwt__Key). Without this key the console routes are not served at all, rather than
     // signing sessions with the API's key.
     public string JwtKey { get; set; } = "";
@@ -90,6 +96,10 @@ public sealed class RateLimitOptions
     public int OtpPerPhonePerHour { get; set; } = 5;
 
     public int OtpPerIpPerHour { get; set; } = 20;
+
+    // The console's sign-in is a password plus an authenticator code, and the account locks itself after a few wrong
+    // attempts. The per-IP limit is what stops one address from working through many accounts.
+    public int ConsoleSignInPerIpPerHour { get; set; } = 30;
 }
 
 public sealed class SmsOptions
