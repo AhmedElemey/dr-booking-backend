@@ -66,6 +66,15 @@ public sealed class FcmOptions
     public string? ServiceAccountJson { get; set; }
 }
 
+public sealed class NotificationsOptions
+{
+    public const string Section = "Notifications";
+
+    // A person keeps the phones they actually use. Every registration beyond the cap drops the oldest device, so a
+    // reinstall or a lost phone never leaves a token behind that keeps receiving the account's notifications.
+    public int MaxDevicesPerAccount { get; set; } = 5;
+}
+
 public sealed class StorageOptions
 {
     public const string Section = "Storage";

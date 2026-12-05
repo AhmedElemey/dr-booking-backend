@@ -86,6 +86,7 @@ public static class ServiceRegistration
         services.Configure<RateLimitOptions>(configuration.GetSection(RateLimitOptions.Section));
         services.Configure<SmsOptions>(configuration.GetSection(SmsOptions.Section));
         services.Configure<FcmOptions>(configuration.GetSection(FcmOptions.Section));
+        services.Configure<NotificationsOptions>(configuration.GetSection(NotificationsOptions.Section));
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.Section));
         services.Configure<RemindersOptions>(configuration.GetSection(RemindersOptions.Section));
         services.Configure<PaymentsOptions>(configuration.GetSection(PaymentsOptions.Section));
