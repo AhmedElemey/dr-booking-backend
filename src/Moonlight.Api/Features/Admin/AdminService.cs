@@ -223,10 +223,12 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
                 CreatedAt = now,
             };
             db.Doctors.Add(doctor);
+            db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.Doctor, CreatedAt = now });
         }
         else
         {
             db.ClinicStaff.Add(new ClinicStaff { UserId = user.Id, ClinicId = clinic.Id, IsAdmin = request.IsAdmin == true });
+            db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.ClinicStaff, IsClinicAdmin = request.IsAdmin == true, CreatedAt = now });
         }
 
         try
