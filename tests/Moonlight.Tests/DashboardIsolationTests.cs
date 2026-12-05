@@ -64,6 +64,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/staff",
         "POST /api/v1/dashboard/staff",
         "GET /api/v1/dashboard/staff/linkable",
+        "GET /api/v1/dashboard/attendance",
     ];
 
     // The staff routes that take an id: the clinic admin gets 404 for clinic B's id, everyone else is refused by role.
@@ -417,6 +418,13 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["DELETE /api/v1/dashboard/staff/{id}/link"] = s => s.DeleteAsync($"/api/v1/dashboard/staff/{_staffB}/link"),
             ["GET /api/v1/dashboard/staff/{id}/salary-history"] = s => s.GetAsync($"/api/v1/dashboard/staff/{_staffB}/salary-history"),
             ["GET /api/v1/dashboard/staff/{id}/audit"] = s => s.GetAsync($"/api/v1/dashboard/staff/{_staffB}/audit"),
+
+            // attendance
+            ["GET /api/v1/dashboard/attendance"] = s => s.GetAsync($"/api/v1/dashboard/attendance?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
+            ["POST /api/v1/dashboard/attendance/check-in"] = s => s.PostAsync("/api/v1/dashboard/attendance/check-in", new { staffMemberId = _staffB }),
+            ["POST /api/v1/dashboard/attendance/check-out"] = s => s.PostAsync("/api/v1/dashboard/attendance/check-out", new { staffMemberId = _staffB }),
+            ["GET /api/v1/dashboard/attendance/schedule/{staffMemberId}"] = s => s.GetAsync($"/api/v1/dashboard/attendance/schedule/{_staffB}"),
+            ["PUT /api/v1/dashboard/attendance/schedule/{staffMemberId}"] = s => s.PutAsync($"/api/v1/dashboard/attendance/schedule/{_staffB}", new { startsAt = "09:00", endsAt = "17:00" }),
 
             // recall campaigns
             ["GET /api/v1/dashboard/recall-campaigns"] = s => s.GetAsync("/api/v1/dashboard/recall-campaigns"),
