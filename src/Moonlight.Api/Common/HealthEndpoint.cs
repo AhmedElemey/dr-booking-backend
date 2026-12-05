@@ -6,7 +6,7 @@ public static class HealthEndpoint
 {
     // GET /health: anonymous liveness + database check. 200 when healthy, 503 otherwise. The body also carries the
     // server-side error counter, so the hourly monitor can report how many requests have failed, not only that the API
-    // still answers.
+    // still answers, and the commit and build time this process is running, so a deploy can be named instead of guessed.
     public static void MapHealthEndpoint(this WebApplication app) =>
         app.MapGet("/health", async (HealthCheckService health, RequestErrors errors, CancellationToken ct) =>
             {
@@ -14,13 +14,15 @@ public static class HealthEndpoint
                 var body = new HealthBody(
                     report.Status.ToString(),
                     report.Entries.ToDictionary(e => e.Key, e => e.Value.Status.ToString()),
-                    errors.Snapshot(DateTime.UtcNow));
+                    errors.Snapshot(DateTime.UtcNow),
+                    Build.Commit,
+                    Build.BuiltAt);
                 return Results.Json(body, statusCode: report.Status == HealthStatus.Unhealthy ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status200OK);
             })
             .AllowAnonymous()
             .WithTags("Ops")
             .WithSummary("Liveness and database check")
-            .WithDescription("200 with status Healthy when the API and database are reachable, 503 otherwise. errors.sinceStart and errors.lastHour count 5xx responses.")
+            .WithDescription("200 with status Healthy when the API and database are reachable, 503 otherwise. errors.sinceStart and errors.lastHour count 5xx responses. commit and builtAt name the build this process is running (RENDER_GIT_COMMIT, BUILD_COMMIT, BUILD_TIME).")
             .Produces<HealthBody>(StatusCodes.Status200OK)
             .Produces<HealthBody>(StatusCodes.Status503ServiceUnavailable);
 
@@ -48,7 +50,7 @@ public static class HealthEndpoint
             }
         });
 
-    public sealed record HealthBody(string Status, Dictionary<string, string> Checks, ErrorCounts Errors);
+    public sealed record HealthBody(string Status, Dictionary<string, string> Checks, ErrorCounts Errors, string Commit, DateTimeOffset? BuiltAt);
 }
 
 // One slot per minute for the last hour; a slot is reused once its minute has passed, so the window needs no timers.
