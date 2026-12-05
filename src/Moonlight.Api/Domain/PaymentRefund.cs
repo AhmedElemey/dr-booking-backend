@@ -6,6 +6,12 @@ public class PaymentRefund
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    // The clinic the money belongs to. A refund is a clinic's row even when the system wrote it: it must never be read or
+    // changed through another clinic's scope, and the payment's own clinic is the only source of truth for it.
+    public Guid ClinicId { get; set; }
+
+    public Clinic? Clinic { get; set; }
+
     public Guid PaymentId { get; set; }
 
     public Payment? Payment { get; set; }

@@ -395,6 +395,7 @@ public sealed class PaymentService(
         await db.Entry(payment).ReloadAsync(ct);
         db.PaymentRefunds.Add(new PaymentRefund
         {
+            ClinicId = payment.ClinicId,
             PaymentId = payment.Id,
             RefundedByUserId = current.Id,
             Method = payment.Method,
@@ -484,6 +485,7 @@ public sealed class PaymentService(
             var payment = await db.Payments.AsNoTracking().FirstAsync(p => p.Id == paymentId, ct);
             db.PaymentRefunds.Add(new PaymentRefund
             {
+                ClinicId = payment.ClinicId,
                 PaymentId = payment.Id,
                 RefundedByUserId = current.IsAuthenticated ? current.Id : null,
                 RefundedBySystem = !current.IsAuthenticated,
