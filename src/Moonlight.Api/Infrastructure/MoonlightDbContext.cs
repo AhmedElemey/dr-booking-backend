@@ -113,7 +113,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
         modelBuilder.Entity<ClinicStaff>(e =>
         {
-            e.HasIndex(s => s.UserId).IsUnique();
+            e.HasIndex(s => new { s.UserId, s.ClinicId }).IsUnique();
             e.HasOne(s => s.User).WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(s => s.Clinic).WithMany().HasForeignKey(s => s.ClinicId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -137,7 +137,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
         modelBuilder.Entity<Doctor>(e =>
         {
-            e.HasIndex(d => d.UserId).IsUnique();
+            // One profile per clinic: a doctor who works in two clinics holds a profile in each, under one login.
+            e.HasIndex(d => new { d.UserId, d.ClinicId }).IsUnique();
             e.HasIndex(d => d.Slug).IsUnique();
             e.HasIndex(d => d.ClinicId);
             e.HasIndex(d => d.SpecialtyId).HasFilter("is_published").HasDatabaseName("ix_doctors_specialty_id_published");

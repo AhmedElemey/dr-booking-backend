@@ -145,7 +145,7 @@ public class MembershipTests(PostgresFixture db) : Phase2TestBase(db)
         var admin = await World.LoginAsync(await World.NewAdminAsync());
 
         var staff = await admin.PostAsync($"/api/v1/admin/clinics/{Clinic.Id}/users", new { phone = "+201000000401", fullName = "Manager", role = "ClinicStaff", isAdmin = true });
-        var doctor = await admin.PostAsync($"/api/v1/admin/clinics/{Clinic.Id}/users", new { phone = "+201000000402", fullName = "Dr New", role = "Doctor", specialtyId = ReferenceData.GeneralDentistryId });
+        var doctor = await admin.PostAsync($"/api/v1/admin/clinics/{Clinic.Id}/users", new { phone = "+201000000402", fullName = "Dr New", role = "Doctor", nameAr = "د. جديد", nameEn = "Dr New", specialtyId = ReferenceData.GeneralDentistryId });
         Assert.Equal(201, staff.StatusCode);
         Assert.Equal(201, doctor.StatusCode);
 

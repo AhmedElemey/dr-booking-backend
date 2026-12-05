@@ -277,6 +277,12 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
         }
 
         staff.IsAdmin = isAdmin!.Value;
+        var membership = await db.Memberships.FirstOrDefaultAsync(m => m.UserId == id && m.ClinicId == staff.ClinicId, ct);
+        if (membership is not null)
+        {
+            membership.IsClinicAdmin = staff.IsAdmin;
+        }
+
         await db.SaveChangesAsync(ct);
         return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, staff.ClinicId, null, staff.IsAdmin);
     }

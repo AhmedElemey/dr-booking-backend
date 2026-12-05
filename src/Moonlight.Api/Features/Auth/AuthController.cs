@@ -37,6 +37,7 @@ public class AuthController(AuthService auth, CurrentUser current) : ControllerB
     [Authorize]
     [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<AuthResponse> ChooseClinic(ChooseClinicDto request, CancellationToken ct) =>
         await auth.ChooseClinicAsync(current.Id, request.ClinicId, ct);

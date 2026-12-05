@@ -454,9 +454,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasIndex("ClinicId")
                         .HasDatabaseName("ix_clinic_staff_clinic_id");
 
-                    b.HasIndex("UserId")
+                    b.HasIndex("UserId", "ClinicId")
                         .IsUnique()
-                        .HasDatabaseName("ix_clinic_staff_user_id");
+                        .HasDatabaseName("ix_clinic_staff_user_id_clinic_id");
 
                     b.ToTable("clinic_staff", (string)null);
                 });
@@ -739,9 +739,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasDatabaseName("ix_doctors_specialty_id_published")
                         .HasFilter("is_published");
 
-                    b.HasIndex("UserId")
+                    b.HasIndex("UserId", "ClinicId")
                         .IsUnique()
-                        .HasDatabaseName("ix_doctors_user_id");
+                        .HasDatabaseName("ix_doctors_user_id_clinic_id");
 
                     b.ToTable("doctors", (string)null);
                 });
