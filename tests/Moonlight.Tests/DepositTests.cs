@@ -58,7 +58,7 @@ public class DepositTests(PostgresFixture db) : Phase2TestBase(db, new Dictionar
 
     private Task<Payment> PaymentAsync(Guid id) => World.WithDbAsync(d => d.Payments.AsNoTracking().FirstAsync(p => p.Id == id));
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Pay_charges_the_configured_deposit_not_the_full_price()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -93,7 +93,7 @@ public class DepositTests(PostgresFixture db) : Phase2TestBase(db, new Dictionar
         Assert.Equal(409, again.StatusCode);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Deposit_is_capped_at_the_visit_total()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -116,7 +116,7 @@ public class DepositTests(PostgresFixture db) : Phase2TestBase(db, new Dictionar
         Assert.Equal(PaymentKind.Full, payment.Kind);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Patient_cancelling_a_deposit_paid_appointment_refunds_the_deposit()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -133,7 +133,7 @@ public class DepositTests(PostgresFixture db) : Phase2TestBase(db, new Dictionar
         Assert.NotNull(payment.RefundedAt);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Staff_mark_paid_records_the_clinic_balance_after_a_deposit()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -160,7 +160,7 @@ public class DepositTests(PostgresFixture db) : Phase2TestBase(db, new Dictionar
         Assert.Equal(409, (await Staff.PostAsync($"{Dash(id)}/mark-paid")).StatusCode);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Clinic_deposit_overrides_the_config_default()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -176,7 +176,7 @@ public class DepositTests(PostgresFixture db) : Phase2TestBase(db, new Dictionar
         Assert.Equal(150m, (await PaymentAsync(pay["paymentId"].GetGuid())).AmountEgp);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Clinic_without_its_own_deposit_uses_the_config_default()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -184,7 +184,7 @@ public class DepositTests(PostgresFixture db) : Phase2TestBase(db, new Dictionar
         Assert.Equal(100m, (await patient.GetAsync(Patient(id)))["depositRequiredEgp"].GetDecimal());
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Clinic_deposit_of_zero_means_no_deposit()
     {
         Enable(FeatureKeys.OnlinePayments);

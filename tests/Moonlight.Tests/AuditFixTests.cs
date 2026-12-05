@@ -75,7 +75,7 @@ public class PaymentAuditTests(PostgresFixture db) : Phase2TestBase(db, new Dict
 
     private async Task<Payment> PaymentAsync(Guid id) => await World.WithDbAsync(d => d.Payments.AsNoTracking().FirstAsync(p => p.Id == id));
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task A_payment_completed_after_the_appointment_was_cancelled_is_recorded_and_refunded()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -94,7 +94,7 @@ public class PaymentAuditTests(PostgresFixture db) : Phase2TestBase(db, new Dict
         Assert.Equal(1, _provider.RefundCalls);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task A_superseded_checkout_that_is_paid_wins_and_the_other_one_is_refunded_if_paid_too()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -116,7 +116,7 @@ public class PaymentAuditTests(PostgresFixture db) : Phase2TestBase(db, new Dict
         Assert.Equal(1, _provider.RefundCalls);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task A_payment_captured_after_a_cash_payment_is_refunded_and_the_cash_stays()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -131,7 +131,7 @@ public class PaymentAuditTests(PostgresFixture db) : Phase2TestBase(db, new Dict
         Assert.Single(payments, p => p.Status == PaymentStatus.Paid && p.Method == PaymentMethod.Cash);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Concurrent_pay_calls_leave_exactly_one_live_checkout()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -145,7 +145,7 @@ public class PaymentAuditTests(PostgresFixture db) : Phase2TestBase(db, new Dict
         Assert.Single(payments, p => p.Status == PaymentStatus.Pending);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task The_database_allows_only_one_pending_payment_per_appointment()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -159,7 +159,7 @@ public class PaymentAuditTests(PostgresFixture db) : Phase2TestBase(db, new Dict
         }));
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Concurrent_refunds_reach_the_provider_once()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -188,7 +188,7 @@ public class PaymentAuditTests(PostgresFixture db) : Phase2TestBase(db, new Dict
         Assert.Equal("Cancelled", results[2].Body.GetProperty("status").GetString());
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task A_refused_refund_puts_the_payment_back_to_paid()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -205,7 +205,7 @@ public class PaymentAuditTests(PostgresFixture db) : Phase2TestBase(db, new Dict
         Assert.Equal(200, (await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund")).StatusCode);
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task The_website_domain_and_its_www_variant_are_valid_return_hosts()
     {
         Enable(FeatureKeys.OnlinePayments);
@@ -226,7 +226,7 @@ public class MockProviderGuardTests(PostgresFixture db) : Phase2TestBase(db, new
     ["WhatsApp:AllowMock"] = "false",
 })
 {
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Payments_answer_not_configured_and_the_mock_endpoints_are_404()
     {
         Enable(FeatureKeys.OnlinePayments);

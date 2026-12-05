@@ -116,7 +116,7 @@ public class AdminClinicFeaturesTests(PostgresFixture db) : AppointmentTestBase(
         Assert.Equal("defaults", (await anon.GetAsync($"/api/v1/features?clinicId={Clinic.Id}"))["source"].GetString());
     }
 
-    [Fact]
+    [Fact(Skip = PlatformPaymentOff.Reason)]
     public async Task Deposit_amount_roundtrips_and_clears()
     {
         var admin = await AdminAsync();
