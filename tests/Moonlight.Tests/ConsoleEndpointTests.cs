@@ -7,7 +7,7 @@ namespace Moonlight.Tests;
 
 // The console routes sit on the clinic's real tables, are served only where they have their own key, and never answer
 // without a console session.
-public class ConsoleEndpointTests(PostgresFixture db)
+public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFixture>
 {
     private static Dictionary<string, string?> WithKey() => new() { ["Console:Jwt:Key"] = "console-test-key-console-test-key-32" };
 
