@@ -1,0 +1,40 @@
+using System.Text.Json;
+
+using Moonlight.Api.Domain;
+
+namespace Moonlight.Api.Features.Team;
+
+/// <summary>
+/// The one place a clinic-owned change is written down. Later PRs (attendance, advances, expenses) record through the same
+/// helper, so the audit table has a single shape and a single writer.
+/// </summary>
+public static class ClinicAudit
+{
+    /// <summary>Entity names are the row's own word for itself, not the route.</summary>
+    public const string StaffEntity = "staffMember";
+
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static ClinicAuditEntry Record(
+        Guid clinicId,
+        Guid actorUserId,
+        string entity,
+        Guid entityId,
+        string action,
+        DateTime now,
+        object? before = null,
+        object? after = null,
+        string? reason = null) =>
+        new()
+        {
+            ClinicId = clinicId,
+            ActorUserId = actorUserId,
+            Entity = entity,
+            EntityId = entityId,
+            Action = action,
+            BeforeJson = before is null ? null : JsonSerializer.Serialize(before, Json),
+            AfterJson = after is null ? null : JsonSerializer.Serialize(after, Json),
+            Reason = reason,
+            CreatedAt = now,
+        };
+}

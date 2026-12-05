@@ -52,6 +52,7 @@
     "reports": true,
     "liveQueue": true,
     "manualReview": false,
-    "publicPrices": true
+    "publicPrices": true,
+    "teamManagement": false
   }
 }
