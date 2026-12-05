@@ -199,9 +199,10 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
             throw ApiException.Validation("specialtyId", "Unknown specialty.");
         }
 
-        if (await db.Users.AnyAsync(u => u.Phone == phone, ct))
+        var existing = await db.Users.FirstOrDefaultAsync(u => u.Phone == phone, ct);
+        if (existing is not null)
         {
-            throw new ApiException(ErrorCodes.PhoneInUse);
+            return await AddExistingAsync(existing, clinic, request, ct);
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
@@ -238,6 +239,60 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
         catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
             throw new ApiException(ErrorCodes.PhoneInUse);
+        }
+
+        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, doctor is null ? request.IsAdmin == true : null);
+    }
+
+    /// <summary>
+    /// A phone that already has an account is a person the clinic is adding, not a duplicate: a doctor who also works at
+    /// another clinic, or a staff member covering a second branch, keeps one account and gets a membership here. A phone
+    /// that belongs to a patient, or to an account of the other kind, is still refused: a patient is not staff, and a
+    /// doctor account is not a staff account, so neither is turned into one silently.
+    /// </summary>
+    private async Task<AdminUserDto> AddExistingAsync(User user, Clinic clinic, CreateUserDto request, CancellationToken ct)
+    {
+        if (user.Role != request.Role || !user.IsActive)
+        {
+            throw new ApiException(ErrorCodes.PhoneInUse);
+        }
+
+        if (await db.Memberships.AnyAsync(m => m.UserId == user.Id && m.ClinicId == clinic.Id, ct))
+        {
+            throw new ApiException(ErrorCodes.MembershipExists);
+        }
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        Doctor? doctor = null;
+        if (request.Role == UserRole.Doctor)
+        {
+            doctor = new Doctor
+            {
+                UserId = user.Id,
+                ClinicId = clinic.Id,
+                SpecialtyId = request.SpecialtyId!.Value,
+                Slug = await UniqueSlugAsync(request.NameEn!, ct),
+                NameAr = request.NameAr!.Trim(),
+                NameEn = request.NameEn!.Trim(),
+                IsPublished = false,
+                CreatedAt = now,
+            };
+            db.Doctors.Add(doctor);
+            db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.Doctor, CreatedAt = now });
+        }
+        else
+        {
+            db.ClinicStaff.Add(new ClinicStaff { UserId = user.Id, ClinicId = clinic.Id, IsAdmin = request.IsAdmin == true });
+            db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.ClinicStaff, IsClinicAdmin = request.IsAdmin == true, CreatedAt = now });
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            throw new ApiException(ErrorCodes.MembershipExists);
         }
 
         return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, doctor is null ? request.IsAdmin == true : null);
