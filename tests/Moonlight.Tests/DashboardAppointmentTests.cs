@@ -53,20 +53,19 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
     }
 
     [Fact]
-    public async Task On_behalf_booking_for_a_doctor_or_staff_phone_is_phone_in_use()
+    public async Task On_behalf_booking_for_a_doctor_or_staff_phone_books_on_their_own_account()
     {
-        var staffPhone = (await World.WithDbAsync(d => Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstAsync(d.Users, u => u.Role == UserRole.ClinicStaff))).Phone;
-        var doctorPhone = (await World.WithDbAsync(d => d.Users.FindAsync(Doctor.UserId).AsTask()))!.Phone;
-        var slot = await SlotAsync(TimeSpan.FromDays(1));
+        var staff = await World.WithDbAsync(d => Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.FirstAsync(d.Users, u => u.Role == UserRole.ClinicStaff));
+        var doctorUser = (await World.WithDbAsync(d => d.Users.FindAsync(Doctor.UserId).AsTask()))!;
 
-        foreach (var phone in new[] { staffPhone, doctorPhone })
-        {
-            var response = await Staff.PostAsync("/api/v1/dashboard/appointments", new { slotId = slot.Id, patientPhone = phone, patientName = "X" });
-            Assert.Equal(409, response.StatusCode);
-            Assert.Equal("PHONE_IN_USE", response.Code);
-        }
+        var forStaff = await Staff.PostAsync("/api/v1/dashboard/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(1))).Id, patientPhone = staff.Phone, patientName = "X" });
+        var forDoctor = await Staff.PostAsync("/api/v1/dashboard/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(2))).Id, patientPhone = doctorUser.Phone, patientName = "X" });
 
-        Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(slot.Id));
+        // The phone belongs to a person who works here: the visit goes on their own account instead of being refused.
+        Assert.Equal(201, forStaff.StatusCode);
+        Assert.Equal(staff.Id, forStaff["patient"].GetProperty("id").GetGuid());
+        Assert.Equal(201, forDoctor.StatusCode);
+        Assert.Equal(Doctor.UserId, forDoctor["patient"].GetProperty("id").GetGuid());
     }
 
     [Fact]

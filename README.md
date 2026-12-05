@@ -41,7 +41,8 @@ Environment variables use `__` for nesting (`Jwt__Key`).
 |---|---|---|
 | `ConnectionStrings__Default` | dev: local `moonlight` db | Npgsql connection string |
 | `Jwt__Key` | dev key in `appsettings.Development.json` | HS256 signing key, at least 32 characters, **required** outside Development |
-| `Booking__MaxUpcomingPerPatient` | 3 | upcoming Confirmed appointments per patient (also max 1 per doctor per clinic-local day) |
+| `Booking__MaxUpcomingPerClinic` | 3 | upcoming Confirmed appointments one account may hold in one clinic, family members included (also max 1 per doctor per clinic-local day) |
+| `Booking__MaxUpcomingPerAccount` | 6 | upcoming Confirmed appointments one account may hold across every clinic, family members included |
 | `Booking__PatientCancelWindowHours` | 2 | patients may cancel / reschedule until this long before the visit |
 | `Booking__MinLeadMinutes` | 60 | patients cannot book slots starting sooner than this |
 | `RateLimits__OtpPerPhonePerMinute` / `PerHour`, `OtpPerIpPerHour` | 1 / 5 / 20 | OTP request limits |

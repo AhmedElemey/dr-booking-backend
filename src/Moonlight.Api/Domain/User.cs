@@ -62,6 +62,9 @@ public class RefreshToken
 
     public Guid FamilyId { get; set; }
 
+    // The clinic this session answers for, so a refresh keeps the clinic the person signed in to.
+    public Guid? ClinicId { get; set; }
+
     public DateTime ExpiresAt { get; set; }
 
     public DateTime? RevokedAt { get; set; }

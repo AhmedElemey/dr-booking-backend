@@ -32,6 +32,16 @@ public class AuthController(AuthService auth, CurrentUser current) : ControllerB
     public async Task<AuthResponse> VerifyOtp(OtpVerifyDto request, CancellationToken ct) =>
         await auth.VerifyOtpAsync(request.Phone, request.Code, ct);
 
+    /// <summary>Sign in to one of the caller's clinics: the new token pair answers for that clinic. A clinic the caller holds no membership in is a 404.</summary>
+    [HttpPost("clinic")]
+    [Authorize]
+    [ProducesResponseType(typeof(AuthResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public async Task<AuthResponse> ChooseClinic(ChooseClinicDto request, CancellationToken ct) =>
+        await auth.ChooseClinicAsync(current.Id, request.ClinicId, ct);
+
     /// <summary>Exchange a refresh token for a new token pair. The old refresh token is rotated out; reusing it revokes the family.</summary>
     [HttpPost("refresh")]
     [AllowAnonymous]

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Dashboard;
@@ -57,9 +58,7 @@ public sealed class DashboardScope(MoonlightDbContext db, CurrentUser current)
     public async Task RequireClinicAdminAsync(CancellationToken ct)
     {
         var clinicId = ClinicId;
-        var userId = current.Id;
-        var isAdmin = await db.ClinicStaff.AsNoTracking().AnyAsync(s => s.UserId == userId && s.ClinicId == clinicId && s.IsAdmin, ct);
-        if (!isAdmin)
+        if (!await db.IsClinicAdminAsync(current.Id, clinicId, ct))
         {
             throw new ApiException(ErrorCodes.Forbidden);
         }

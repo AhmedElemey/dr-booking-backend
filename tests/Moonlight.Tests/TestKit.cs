@@ -140,6 +140,7 @@ public sealed class TestWorld(MoonlightApiFactory factory)
             };
             db.Users.Add(user);
             db.Doctors.Add(doctor);
+            db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.Doctor, CreatedAt = Factory.Clock.UtcNow });
             await db.SaveChangesAsync();
             return doctor;
         });
@@ -150,6 +151,7 @@ public sealed class TestWorld(MoonlightApiFactory factory)
             var user = new User { Phone = NewPhone(), FullName = "Staff", Role = UserRole.ClinicStaff, CreatedAt = Factory.Clock.UtcNow };
             db.Users.Add(user);
             db.ClinicStaff.Add(new ClinicStaff { UserId = user.Id, ClinicId = clinic.Id, IsAdmin = isAdmin });
+            db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.ClinicStaff, IsClinicAdmin = isAdmin, CreatedAt = Factory.Clock.UtcNow });
             await db.SaveChangesAsync();
             return user;
         });

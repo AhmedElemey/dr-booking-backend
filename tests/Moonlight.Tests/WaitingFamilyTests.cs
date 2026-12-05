@@ -174,7 +174,7 @@ public class FamilyTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
-    public async Task Booking_for_a_member_stores_it_and_limits_count_per_person()
+    public async Task Booking_for_a_member_stores_it_and_the_caps_count_the_whole_account()
     {
         Enable(FeatureKeys.FamilyAccounts);
         var owner = await World.NewPatientAsync();
@@ -198,6 +198,10 @@ public class FamilyTests(PostgresFixture db) : Phase2TestBase(db)
         var again = await owner.PostAsync("/api/v1/appointments", new { slotId = at16.Id, familyMemberId = omar.Id });
         Assert.Equal("BOOKING_LIMIT", again.Code);
         Assert.Equal(201, (await owner.PostAsync("/api/v1/appointments", new { slotId = at16.Id, familyMemberId = sara.Id })).StatusCode);
+
+        // Three in this clinic is the account's whole allowance: a member cannot take a fourth.
+        var fourth = await owner.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(3, 11)).Id, familyMemberId = sara.Id });
+        Assert.Equal("BOOKING_LIMIT", fourth.Code);
 
         var dash = await Staff.GetAsync(Dash(forOmar.Id));
         Assert.Equal("Omar", dash["familyMember"].GetProperty("fullName").GetString());

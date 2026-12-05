@@ -14,21 +14,54 @@ public static class UserScope
         return (clinicId, doctorId);
     }
 
-    // The full scope triple: LoadScopeAsync adds whether a staff member is a clinic admin (ClinicStaff.IsAdmin).
-    public static async Task<(Guid? ClinicId, Guid? DoctorId, bool IsClinicAdmin)> LoadScopeAsync(this MoonlightDbContext db, User user, CancellationToken ct)
+    // The full scope triple: LoadScopeAsync adds whether a staff member is a clinic admin (the membership says so).
+    public static async Task<(Guid? ClinicId, Guid? DoctorId, bool IsClinicAdmin)> LoadScopeAsync(this MoonlightDbContext db, User user, CancellationToken ct) =>
+        await db.LoadScopeAsync(user, null, ct);
+
+    /// <summary>
+    /// The scope of one membership. A person who holds more than one passes the clinic they chose; without a choice the
+    /// earliest membership answers, so a single-clinic account behaves exactly as before.
+    /// </summary>
+    public static async Task<(Guid? ClinicId, Guid? DoctorId, bool IsClinicAdmin)> LoadScopeAsync(this MoonlightDbContext db, User user, Guid? clinicId, CancellationToken ct)
     {
-        switch (user.Role)
+        if (user.Role is not (UserRole.Doctor or UserRole.ClinicStaff))
         {
-            case UserRole.Doctor:
-                var doctor = await db.Doctors.Where(d => d.UserId == user.Id).Select(d => new { d.Id, d.ClinicId }).FirstOrDefaultAsync(ct);
-                return (doctor?.ClinicId, doctor?.Id, false);
-            case UserRole.ClinicStaff:
-                var staff = await db.ClinicStaff.Where(s => s.UserId == user.Id).Select(s => new { s.ClinicId, s.IsAdmin }).FirstOrDefaultAsync(ct);
-                return (staff?.ClinicId, null, staff?.IsAdmin == true);
-            default:
-                return (null, null, false);
+            return (null, null, false);
         }
+
+        var memberships = db.Memberships.Where(m => m.UserId == user.Id);
+        if (clinicId is { } chosen)
+        {
+            memberships = memberships.Where(m => m.ClinicId == chosen);
+        }
+
+        var membership = await memberships.OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)
+            .Select(m => new { m.ClinicId, m.Role, m.IsClinicAdmin })
+            .FirstOrDefaultAsync(ct);
+        if (membership is null)
+        {
+            return (null, null, false);
+        }
+
+        if (membership.Role != UserRole.Doctor)
+        {
+            return (membership.ClinicId, null, membership.IsClinicAdmin);
+        }
+
+        // The doctor profile of this clinic: one doctor row per clinic, so the token's doctorId belongs to the clinic's scope.
+        // The clinic filter is off here: the request may still be scoped to the clinic the caller is switching away from.
+        var doctorId = await db.Doctors.IgnoreQueryFilters()
+            .Where(d => d.UserId == user.Id && d.ClinicId == membership.ClinicId)
+            .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
+        return (membership.ClinicId, doctorId, false);
     }
+
+    /// <summary>
+    /// Whether this person is a clinic admin of this clinic. The membership row is the only source: the older
+    /// ClinicStaff.IsAdmin copy is still written for the rows that predate memberships and is read by nothing here.
+    /// </summary>
+    public static Task<bool> IsClinicAdminAsync(this MoonlightDbContext db, Guid userId, Guid clinicId, CancellationToken ct) =>
+        db.Memberships.AsNoTracking().AnyAsync(m => m.UserId == userId && m.ClinicId == clinicId && m.IsClinicAdmin, ct);
 
     public static async Task<UserDto> ToDtoAsync(this MoonlightDbContext db, User user, CancellationToken ct)
     {
