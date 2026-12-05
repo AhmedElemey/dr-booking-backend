@@ -59,6 +59,9 @@ public class WaitingListEntry
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    // The clinic this row belongs to: the query filter reads it, so no query can see another clinic's rows.
+    public Guid ClinicId { get; set; }
+
     public Guid PatientUserId { get; set; }
 
     public User? Patient { get; set; }
@@ -195,6 +198,9 @@ public class Payment
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
+    // The clinic this row belongs to: the query filter reads it, so no query can see another clinic's rows.
+    public Guid ClinicId { get; set; }
+
     public Guid AppointmentId { get; set; }
 
     public Appointment? Appointment { get; set; }
@@ -328,6 +334,9 @@ public enum ReviewStatus
 public class Review
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+
+    // The clinic this row belongs to: the query filter reads it, so no query can see another clinic's rows.
+    public Guid ClinicId { get; set; }
 
     public Guid AppointmentId { get; set; }
 

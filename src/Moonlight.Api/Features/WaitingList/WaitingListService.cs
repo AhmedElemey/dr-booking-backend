@@ -92,6 +92,7 @@ public sealed class WaitingListService(
 
         var entry = new WaitingListEntry
         {
+            ClinicId = doctor.ClinicId,
             PatientUserId = userId,
             FamilyMemberId = familyMemberId,
             DoctorId = doctor.Id,

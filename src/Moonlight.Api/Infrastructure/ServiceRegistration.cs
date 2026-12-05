@@ -120,6 +120,8 @@ public static class ServiceRegistration
 
         // Persistence
         services.AddDbContext<MoonlightDbContext>(options => options.UseNpgsql(connectionString).UseSnakeCaseNamingConvention());
+        // The clinic every query filter answers for (staff and doctor requests set it; jobs and the console say CrossClinic).
+        services.AddScoped<ClinicScope>();
         services.AddHealthChecks().AddNpgSql(connectionString, name: "database");
 
         // Cross-cutting

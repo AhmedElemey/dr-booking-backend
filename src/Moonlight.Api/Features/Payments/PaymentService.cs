@@ -104,6 +104,7 @@ public sealed class PaymentService(
 
             payment = new Payment
             {
+                ClinicId = appointment.ClinicId,
                 AppointmentId = appointment.Id,
                 AmountEgp = charge,
                 Method = PaymentMethod.Online,
@@ -338,6 +339,7 @@ public sealed class PaymentService(
             var now = Now;
             db.Payments.Add(new Payment
             {
+                ClinicId = appointment.ClinicId,
                 AppointmentId = appointment.Id,
                 AmountEgp = balance,
                 Status = PaymentStatus.Paid,
