@@ -160,9 +160,11 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
             staff.MonthlySalaryEgp = newSalary;
 
             // One row per effective date: a second change on the same day rewrites that day's row instead of inserting a
-            // second one. The audit entry below still records the change.
+            // second one. The audit entry below still records the change. A row moved to today earlier in this request
+            // (hiredOn set to today as well) is only in the change tracker, so the local view is checked too.
             var sameDay = await db.StaffSalaryHistories
-                .FirstOrDefaultAsync(h => h.StaffMemberId == staff.Id && h.EffectiveFrom == today, ct);
+                .FirstOrDefaultAsync(h => h.StaffMemberId == staff.Id && h.EffectiveFrom == today, ct)
+                ?? db.StaffSalaryHistories.Local.FirstOrDefault(h => h.StaffMemberId == staff.Id && h.EffectiveFrom == today);
             if (sameDay is null)
             {
                 db.StaffSalaryHistories.Add(new StaffSalaryHistory

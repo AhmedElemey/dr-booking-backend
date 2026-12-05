@@ -148,6 +148,37 @@ public class StaffTests(PostgresFixture db) : AppointmentTestBase(db)
     }
 
     [Fact]
+    public async Task Setting_the_hiring_date_to_today_with_a_new_salary_in_one_request_keeps_one_row()
+    {
+        Set(FeatureKeys.TeamManagement, true);
+        var today = ClinicTime.LocalDate(Now, Cairo);
+        var yesterday = today.AddDays(-1);
+        var created = await ClinicAdmin.PostAsync(Route, new
+        {
+            fullName = "Moved Today",
+            jobTitle = "Assistant",
+            monthlySalaryEgp = 5000m,
+            hiredOn = yesterday.ToString("yyyy-MM-dd"),
+        });
+        Assert.Equal(201, created.StatusCode);
+        var id = created.Id;
+
+        // Both in one request: the first row moves to today and takes the new salary. One row, not two on the same date.
+        var updated = await ClinicAdmin.PutAsync($"{Route}/{id}", new
+        {
+            hiredOn = today.ToString("yyyy-MM-dd"),
+            monthlySalaryEgp = 7000m,
+        });
+        Assert.Equal(200, updated.StatusCode);
+        Assert.Equal(7000m, updated["monthlySalaryEgp"].GetDecimal());
+
+        var row = Assert.Single(await World.WithDbAsync(d => d.StaffSalaryHistories.Where(h => h.StaffMemberId == id).ToListAsync()));
+        Assert.Equal(today, row.EffectiveFrom);
+        Assert.Equal(7000m, row.MonthlySalaryEgp);
+        Assert.Equal(today, (await World.WithDbAsync(d => d.StaffMembers.FirstAsync(s => s.Id == id))).HiredOn);
+    }
+
+    [Fact]
     public async Task Moving_the_hiring_date_moves_the_first_salary_row_with_it()
     {
         Set(FeatureKeys.TeamManagement, true);
