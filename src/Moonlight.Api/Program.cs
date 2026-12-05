@@ -3,6 +3,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
+using Moonlight.Api.Console;
 using Moonlight.Api.Infrastructure;
 using Moonlight.Api.Infrastructure.Storage;
 
@@ -110,6 +111,12 @@ app.UseOtpPhoneCapture();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+
+// The console is served only where it has its own key; without one its routes do not exist at all.
+if (!string.IsNullOrWhiteSpace(app.Configuration["Console:Jwt:Key"]))
+{
+    app.MapConsoleApi();
+}
 app.MapHealthEndpoint();
 app.MapGet($"{storage.RequestPath.TrimEnd('/')}/{{folder}}/{{file}}", async (string folder, string file, IPhotoStorage photos, HttpContext http, CancellationToken ct) =>
 {

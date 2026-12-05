@@ -9,7 +9,9 @@ using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
 
 using Moonlight.Api.Common;
+using Moonlight.Api.Console;
 using Moonlight.Api.Console.Auth;
+using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Admin;
 using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Auth;
@@ -230,7 +232,10 @@ public static class ServiceRegistration
                 ClockSkew = TimeSpan.FromSeconds(30),
             };
         });
-        services.AddAuthorization();
+        services.AddAuthorization(options => options.AddPolicy(ConsoleRegistration.AdminPolicy, policy => policy
+            .AddAuthenticationSchemes(ConsoleOptions.Scheme)
+            .RequireAuthenticatedUser()
+            .RequireClaim("role", UserRole.PlatformAdmin.ToString())));
 
         // Console: its own scheme and its own key. Without a key nothing is served and no token is ever accepted, rather
         // than the console quietly signing sessions with the mobile key.
@@ -267,17 +272,31 @@ public static class ServiceRegistration
                 ClockSkew = TimeSpan.FromSeconds(30),
             };
 
-            // A sign-in challenge must never act as a session.
+            // A sign-in challenge must never act as a session, and a session needs an active administrator who still has
+            // the authenticator set up.
             options.Events = new JwtBearerEvents
             {
-                OnTokenValidated = context =>
+                OnTokenValidated = async context =>
                 {
-                    if (context.Principal?.FindFirst("purpose")?.Value != ConsoleTokenService.SessionPurpose)
+                    var principal = context.Principal;
+                    if (principal?.FindFirst("purpose")?.Value != ConsoleTokenService.SessionPurpose)
                     {
                         context.Fail("This token is not a console session.");
+                        return;
                     }
 
-                    return Task.CompletedTask;
+                    if (!Guid.TryParse(principal.FindFirst("sub")?.Value, out var id))
+                    {
+                        context.Fail("The console session names no account.");
+                        return;
+                    }
+
+                    var db = context.HttpContext.RequestServices.GetRequiredService<MoonlightDbContext>();
+                    var admin = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id);
+                    if (admin is null || !admin.IsActive || admin.Role != UserRole.PlatformAdmin || admin.TotpEnabledAt is null)
+                    {
+                        context.Fail("The console session is no longer valid.");
+                    }
                 },
             };
         });

@@ -22,6 +22,50 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Moonlight.Api.Console.Domain.ConsoleAuditEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("actor");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<Guid?>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<string>("DetailsJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("details_json");
+
+                    b.HasKey("Id")
+                        .HasName("pk_console_audit_entries");
+
+                    b.HasIndex("At")
+                        .HasDatabaseName("ix_console_audit_entries_at");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_console_audit_entries_clinic_id");
+
+                    b.ToTable("console_audit_entries", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.Appointment", b =>
                 {
                     b.Property<Guid>("Id")

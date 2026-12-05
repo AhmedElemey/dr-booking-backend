@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using Moonlight.Api.Console.Domain;
 using Moonlight.Api.Domain;
 
 namespace Moonlight.Api.Infrastructure;
@@ -36,6 +37,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
 
     public DbSet<ConsoleRecoveryCode> ConsoleRecoveryCodes => Set<ConsoleRecoveryCode>();
+
+    public DbSet<ConsoleAuditEntry> ConsoleAuditEntries => Set<ConsoleAuditEntry>();
 
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
@@ -257,6 +260,14 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(u => u.MarketingOptIn).HasDefaultValue(true);
             // Protected by the data protection key ring, so it is longer than the secret it carries.
             e.Property(u => u.TotpSecret).HasMaxLength(400);
+        });
+
+        modelBuilder.Entity<ConsoleAuditEntry>(e =>
+        {
+            e.HasIndex(a => a.At);
+            e.HasIndex(a => a.ClinicId);
+            e.Property(a => a.Actor).HasMaxLength(200);
+            e.Property(a => a.Action).HasMaxLength(100);
         });
 
         modelBuilder.Entity<ConsoleRecoveryCode>(e =>
