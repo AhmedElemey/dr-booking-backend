@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Common;
+using Moonlight.Api.Console.Features.Audit;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
@@ -30,7 +31,11 @@ public sealed record CreateUserDto(string? Phone, string? FullName, UserRole? Ro
 
 public sealed record AdminUserDto(Guid Id, string Phone, string? FullName, UserRole Role, bool IsActive, Guid? ClinicId, Guid? DoctorId, bool? IsAdmin);
 
-public sealed record AdminFeatureValueDto(bool Effective, bool HasOverride);
+/// <summary>
+/// One switch as a clinic has it. <c>Platform</c> marks the keys that answer for the whole deployment: a clinic cannot
+/// override them, so the console shows them read-only instead of offering a switch the API would refuse.
+/// </summary>
+public sealed record AdminFeatureValueDto(bool Effective, bool HasOverride, bool Platform);
 
 public sealed record AdminClinicFeaturesDto(
     Guid ClinicId,
@@ -42,7 +47,13 @@ public sealed record UpdateClinicFeaturesDto(
     decimal? DepositAmountEgp,
     bool? ClearDepositAmountEgp);
 
-public sealed class AdminService(MoonlightDbContext db, CurrentUser current, TimeProvider clock, FeatureService features, ClinicFeatureOverrides overrides)
+public sealed class AdminService(
+    MoonlightDbContext db,
+    CurrentUser current,
+    TimeProvider clock,
+    FeatureService features,
+    ClinicFeatureOverrides overrides,
+    AuditLog audit)
 {
     public async Task<AdminClinicFeaturesDto> GetFeaturesAsync(Guid clinicId, CancellationToken ct)
     {
@@ -66,9 +77,12 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
         if (request.Features is { } changes)
         {
             var rows = await db.ClinicFeatureOverrides.Where(o => o.ClinicId == clinicId).ToListAsync(ct);
+            var actor = await ActorAsync(ct);
             foreach (var (key, value) in changes)
             {
                 var row = rows.FirstOrDefault(o => o.Key == key);
+                // What the clinic had before this request: null is "no override, the deployment's value applies".
+                var before = row?.Enabled;
                 if (value is null)
                 {
                     if (row is not null)
@@ -90,6 +104,13 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
                 {
                     row.Enabled = value.Value;
                     row.UpdatedAt = clock.GetUtcNow().UtcDateTime;
+                }
+
+                // A switch asked for the value it already has changes nothing, so it writes nothing. Everything else is
+                // written down with the key and both values, in the same save as the override itself.
+                if (before != value)
+                {
+                    audit.Add(actor, "feature.changed", clinicId, new { key, from = before, to = value });
                 }
             }
         }
@@ -115,10 +136,15 @@ public sealed class AdminService(MoonlightDbContext db, CurrentUser current, Tim
             key =>
             {
                 var over = overrides.Get(clinic.Id, key);
-                return new AdminFeatureValueDto(over ?? features.IsEnabled(key), over is not null);
+                return new AdminFeatureValueDto(over ?? features.IsEnabled(key), over is not null, FeatureKeys.Platform.Contains(key));
             });
         return new AdminClinicFeaturesDto(clinic.Id, clinic.DepositAmountEgp, values);
     }
+
+    /// <summary>The admin behind this call, as the console's audit trail names them: their email, never a bare id.</summary>
+    private async Task<string> ActorAsync(CancellationToken ct) =>
+        await db.Users.AsNoTracking().Where(u => u.Id == current.Id).Select(u => u.Email).FirstOrDefaultAsync(ct)
+        ?? current.Id.ToString();
 
     public async Task<PagedResult<ClinicDto>> ListClinicsAsync(PageRequest page, CancellationToken ct) =>
         await db.Clinics.AsNoTracking().OrderBy(c => c.NameEn).ThenBy(c => c.Id).ToPagedAsync(
