@@ -17,6 +17,11 @@ public sealed record StaffAttendanceDto(Guid StaffMemberId, string FullName, int
 
 /// <summary>
 /// An admin clocking someone in or out on their behalf. <c>At</c> and <c>Reason</c> are the correction: with an instant
-/// the admin is fixing a day that was not recorded when it happened, the reason is required, and the change is audited.
+/// that carries its own offset the admin is fixing a day that was not recorded when it happened, the reason is required,
+/// and the change is audited.
 /// </summary>
-public sealed record StaffCheckDto(Guid StaffMemberId, string? Note, DateTime? At, string? Reason);
+public sealed record StaffCheckDto(
+    Guid StaffMemberId,
+    string? Note,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(OffsetInstantConverter))] DateTimeOffset? At,
+    string? Reason);

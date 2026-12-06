@@ -69,7 +69,8 @@ flag; any employee-facing endpoint; any report.
 - The clinic side (`/api/v1/dashboard/attendance`) is clinic admins only. The person's own side (`/api/v1/me/attendance`) sits behind the same `teamManagement` switch and reads only the record linked to the signed-in account.
 - `/me/attendance` answers clinic staff only. A doctor who is also linked to a staff record does not get it in this version: that is deliberate, the doctor's own view is the agenda. Adding doctors to it later is a role-gate change, not a data change.
 - Only a person whose record is `Active` can clock in or out, themselves or through an admin.
-- An admin corrects a day by sending `at` (the instant to record) and `reason` with a check-in or a check-out. A correction without a reason is refused, a correction in the future is refused, and every correction writes a clinic audit row with the reason.
+- An admin corrects a day by sending `at` (the instant to record) and `reason` with a check-in or a check-out. `at` is a date-time that carries its offset (`2026-03-02T10:00:00Z`, or `+02:00` for clinic wall-clock); one without an offset is refused, because the server would otherwise read it as its own clock. A correction without a reason is refused, a correction in the future is refused, and a correction whose instant falls inside an entry the person already has is refused (`409 INVALID_TRANSITION`) so the day's hours cannot be counted twice. Every correction writes a clinic audit row with the reason.
+- A person who has left can still be clocked out: closing the entry they left open is the fix. Clocking them in is still refused.
 - Days in the clinic's holiday list are not counted as absences, and today is never an absence yet.
 
 ## Payroll: payslips
