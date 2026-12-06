@@ -567,6 +567,29 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("payslip_id");
 
+                    b.Property<long?>("ReceiptBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("receipt_bytes");
+
+                    b.Property<string>("ReceiptContentType")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("receipt_content_type");
+
+                    b.Property<string>("ReceiptFile")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("receipt_file");
+
+                    b.Property<string>("ReceiptFileName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("receipt_file_name");
+
+                    b.Property<DateTime?>("ReceiptUploadedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("receipt_uploaded_at");
+
                     b.Property<DateOnly>("SpentOn")
                         .HasColumnType("date")
                         .HasColumnName("spent_on");

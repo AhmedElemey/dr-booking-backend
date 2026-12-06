@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Records;
 
 namespace Moonlight.Api.Features.Finance;
 
@@ -72,6 +73,26 @@ public class ExpensesController(ExpenseService expenses) : ControllerBase
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<ExpenseDto> Void(Guid id, VoidExpenseDto request, CancellationToken ct) => expenses.VoidAsync(id, request, ct);
+
+    /// <summary>
+    /// Attach the receipt of an expense (multipart field <c>file</c>; pdf, jpg or png, at most 10 MB). A new one replaces
+    /// the previous file. The bucket stays private: the file is read back through the route below, with the bearer token.
+    /// </summary>
+    [HttpPut("{id:guid}/receipt")]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType(typeof(ExpenseReceiptDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public Task<ExpenseReceiptDto> UploadReceipt(Guid id, IFormFile? file, CancellationToken ct) =>
+        expenses.UploadReceiptAsync(id, file, ct);
+
+    /// <summary>Read the receipt back (needs the bearer token). An expense of another clinic, or one without a receipt, is not found.</summary>
+    [HttpGet("{id:guid}/receipt")]
+    [Produces("application/pdf", "image/jpeg", "image/png")]
+    [ProducesResponseType(typeof(FileResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> DownloadReceipt(Guid id, CancellationToken ct) =>
+        AttachmentResponse.Create(this, await expenses.OpenReceiptAsync(id, ct));
 
     /// <summary>The clinic's categories, with the five it starts with created the first time they are read.</summary>
     [HttpGet("categories")]

@@ -53,6 +53,20 @@ public class ClinicExpense
 
     public string? Note { get; set; }
 
+    /// <summary>
+    /// The receipt the admin attached, if any: the key in the private bucket, what it was called when it was uploaded, its
+    /// type and its size. The bucket is never public, so the file is only ever read back through the API.
+    /// </summary>
+    public string? ReceiptFile { get; set; }
+
+    public string? ReceiptContentType { get; set; }
+
+    public string? ReceiptFileName { get; set; }
+
+    public long? ReceiptBytes { get; set; }
+
+    public DateTime? ReceiptUploadedAt { get; set; }
+
     /// <summary>Set only on the automatic salaries row, to the payslip whose month it records.</summary>
     public Guid? PayslipId { get; set; }
 

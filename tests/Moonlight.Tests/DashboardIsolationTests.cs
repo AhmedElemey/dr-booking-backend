@@ -105,6 +105,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/payslips/{id}/reopen",
         "GET /api/v1/dashboard/payslips/{id}/print",
         "GET /api/v1/dashboard/expenses/{id}",
+        "PUT /api/v1/dashboard/expenses/{id}/receipt",
+        "GET /api/v1/dashboard/expenses/{id}/receipt",
     ];
 
     // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.
@@ -550,6 +552,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/expenses/categories"] = s => s.GetAsync("/api/v1/dashboard/expenses/categories"),
             ["GET /api/v1/dashboard/expenses/money-out"] = s => s.GetAsync($"/api/v1/dashboard/expenses/money-out?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
             ["GET /api/v1/dashboard/expenses/{id}"] = s => s.GetAsync($"/api/v1/dashboard/expenses/{_expenseB}"),
+            ["PUT /api/v1/dashboard/expenses/{id}/receipt"] = s => MultipartAsync(s, HttpMethod.Put, $"/api/v1/dashboard/expenses/{_expenseB}/receipt", Pdf, "receipt.pdf", "application/pdf"),
+            ["GET /api/v1/dashboard/expenses/{id}/receipt"] = s => s.GetAsync($"/api/v1/dashboard/expenses/{_expenseB}/receipt"),
             ["POST /api/v1/dashboard/expenses"] = s => s.PostAsync("/api/v1/dashboard/expenses", new { categoryId = _expenseCategoryB, amountEgp = 100m, spentOn = DateOnly.FromDateTime(_factory.Clock.UtcNow).ToString("yyyy-MM-dd") }),
             ["POST /api/v1/dashboard/expenses/categories"] = s => s.PostAsync("/api/v1/dashboard/expenses/categories", new { name = $"clinic A {run}" }),
             ["POST /api/v1/dashboard/expenses/{id}/void"] = s => s.PostAsync($"/api/v1/dashboard/expenses/{_expenseB}/void", new { reason = "clinic A was here" }),
@@ -827,6 +831,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/expenses/categories",
         "GET /api/v1/dashboard/expenses/money-out",
         "GET /api/v1/dashboard/expenses/{id}",
+        "GET /api/v1/dashboard/expenses/{id}/receipt",
+        "PUT /api/v1/dashboard/expenses/{id}/receipt",
         "GET /api/v1/dashboard/insurance-providers",
         "GET /api/v1/dashboard/messages",
         "GET /api/v1/dashboard/recall-campaigns",
