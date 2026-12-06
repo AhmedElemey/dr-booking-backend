@@ -80,4 +80,18 @@ public sealed record PayslipSuggestionDto(
     int MinutesWorked,
     decimal SuggestedDeductionEgp,
     decimal OutstandingAdvanceEgp,
+    string NoteCode,
     string Note);
+
+/// <summary>
+/// The codes the dashboard words itself, so the hint reads in the admin's language instead of in the API's English.
+/// A client that does not know a code falls back to <see cref="PayslipSuggestionDto.Note"/>.
+/// </summary>
+public static class PayslipNoteCodes
+{
+    /// <summary>No work schedule covers the month, so the attendance figures are empty.</summary>
+    public const string NoSchedule = "noSchedule";
+
+    /// <summary>The figures come from the days the person was scheduled to work.</summary>
+    public const string Attendance = "attendance";
+}

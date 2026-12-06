@@ -269,11 +269,36 @@ public class PayslipTests(PostgresFixture db) : AppointmentTestBase(db)
         Assert.Equal(3000m, suggestion.Body.GetProperty("baseSalaryEgp").GetDecimal());
         Assert.True(suggestion.Body.GetProperty("absentDays").GetInt32() >= 0);
         Assert.Contains("suggestion only", suggestion.Body.GetProperty("note").GetString());
+        // The dashboard words the hint itself, so the API sends a code; a person with no schedule has nothing to report.
+        Assert.Equal(0, suggestion.Body.GetProperty("scheduledDays").GetInt32());
+        Assert.Equal("noSchedule", suggestion.Body.GetProperty("noteCode").GetString());
 
         // Reading the suggestion writes nothing: the month still has no payslip and the staff record is untouched.
         var list = await ClinicAdmin.GetAsync($"{Route}?staffMemberId={staffId}");
         Assert.Equal(200, list.StatusCode);
         Assert.Empty(list.Body.EnumerateArray());
+    }
+
+    [Fact]
+    public async Task The_suggestion_codes_a_month_the_person_was_scheduled_for()
+    {
+        Set(FeatureKeys.TeamManagement, true);
+        var staffId = await NewStaffAsync(salary: 3000m);
+        var today = ClinicToday(Now);
+        var first = new DateOnly(today.Year, today.Month, 1);
+
+        // A week of work days, starting before the month, so the month's figures come from a real schedule.
+        var schedule = await ClinicAdmin.PutAsync(
+            $"/api/v1/dashboard/attendance/schedule/{staffId}",
+            new { startsAt = "09:00", endsAt = "17:00", graceMinutes = 10, workDaysMask = 127, effectiveFrom = first.ToString("yyyy-MM-dd") });
+        Assert.Equal(200, schedule.StatusCode);
+
+        var suggestion = await ClinicAdmin.GetAsync($"{Route}/suggestion?staffMemberId={staffId}&year={today.Year}&month={today.Month}");
+        Assert.Equal(200, suggestion.StatusCode);
+        Assert.True(suggestion.Body.GetProperty("scheduledDays").GetInt32() > 0);
+        Assert.Equal("attendance", suggestion.Body.GetProperty("noteCode").GetString());
+        // The sentence stays for a client that does not know the code.
+        Assert.Contains("suggestion only", suggestion.Body.GetProperty("note").GetString());
     }
 
     [Fact]
@@ -293,6 +318,8 @@ public class PayslipTests(PostgresFixture db) : AppointmentTestBase(db)
         Assert.Contains("كشف مرتب", html);
         Assert.Contains("Nour Adel", html);
         Assert.Contains("2500.00", html);
+        // A bare +2022… on an Arabic page printed as 2022…+: the number is its own left-to-right run.
+        Assert.Contains($"<span dir=\"ltr\">{Clinic.Phone}</span>", html);
     }
 
     [Fact]
