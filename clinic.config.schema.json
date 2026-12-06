@@ -62,7 +62,7 @@
     "features": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement"],
+      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "clinicFinance"],
       "properties": {
         "mobileApp": { "type": "boolean" },
         "website": { "type": "boolean" },
@@ -89,7 +89,8 @@
         "liveQueue": { "type": "boolean" },
         "manualReview": { "type": "boolean" },
         "publicPrices": { "type": "boolean" },
-        "teamManagement": { "type": "boolean" }
+        "teamManagement": { "type": "boolean" },
+        "clinicFinance": { "type": "boolean" }
       }
     }
   }

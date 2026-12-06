@@ -12,14 +12,16 @@ namespace Moonlight.Api.Features.Team;
 /// Payroll: one payslip per person per month. The clinic records the month and never pays it from here: finalize, then
 /// mark it paid with the day and the way. The base is the salary in force at the end of the month, bonuses and deductions
 /// are lines with a reason, and the advance instalment is taken off at finalize and capped so the net never goes below
-/// zero. The salaries expense is the payslip before advances (owner's decision 5), and an advance is not an expense.
+/// zero. The salaries expense is the payslip before advances (owner's decision 5), written when the payslip is marked
+/// paid and voided when it is reopened; an advance is not an expense.
 /// </summary>
 public sealed class PayslipService(
     MoonlightDbContext db,
     DashboardScope scope,
     CurrentUser current,
     TimeProvider clock,
-    AttendanceService attendance)
+    AttendanceService attendance,
+    Features.Finance.ExpenseService expenses)
 {
     private const decimal MaxAmountEgp = 9_999_999_999.99m;
 
@@ -386,6 +388,10 @@ public sealed class PayslipService(
         var method = ParseMethod(request.Method);
         errors.ThrowIfAny();
 
+        // The salaries category the automatic expense goes into, created with the clinic's other defaults if this is the
+        // first money row it has ever had.
+        var salaries = await expenses.RequireSalariesCategoryAsync(payslip.ClinicId, ct);
+
         var before = Snapshot(payslip);
         var now = clock.GetUtcNow().UtcDateTime;
         payslip.PaidOn = paidOn;
@@ -396,6 +402,32 @@ public sealed class PayslipService(
         payslip.UpdatedAt = now;
         db.ClinicAuditLog.Add(ClinicAudit.Record(
             payslip.ClinicId, current.Id, ClinicAudit.PayslipEntity, payslip.Id, "paid", now, before, Snapshot(payslip)));
+
+        // The month's salaries expense, in the same transaction as the payment: the payslip before advances, because an
+        // advance is not an expense (it was money out the day it was handed over). The money-out view leaves this row out
+        // of its expenses total, so the net below is not counted twice.
+        var salaryExpense = new ClinicExpense
+        {
+            ClinicId = payslip.ClinicId,
+            CategoryId = salaries.Id,
+            AmountEgp = payslip.BaseSalaryEgp + payslip.BonusEgp - payslip.DeductionEgp,
+            SpentOn = paidOn,
+            Note = $"Payroll {payslip.PeriodYear}-{payslip.PeriodMonth:00}",
+            PayslipId = payslip.Id,
+            Status = ExpenseStatus.Recorded,
+            CreatedByUserId = current.Id,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.ClinicExpenses.Add(salaryExpense);
+        db.ClinicAuditLog.Add(ClinicAudit.Record(
+            payslip.ClinicId,
+            current.Id,
+            ClinicAudit.ExpenseEntity,
+            salaryExpense.Id,
+            "recorded",
+            now,
+            after: new { salaryExpense.AmountEgp, salaryExpense.SpentOn, PayslipId = payslip.Id, CategoryId = salaries.Id }));
 
         try
         {
@@ -464,6 +496,21 @@ public sealed class PayslipService(
                     advance.UpdatedAt = now;
                 }
             }
+        }
+
+        // The automatic salaries expense went with the payment: the month is not paid any more, so it stops counting.
+        var salaryExpenses = await db.ClinicExpenses
+            .Where(x => x.PayslipId == payslip.Id && x.Status == ExpenseStatus.Recorded)
+            .ToListAsync(ct);
+        foreach (var expense in salaryExpenses)
+        {
+            expense.Status = ExpenseStatus.Voided;
+            expense.VoidedAt = now;
+            expense.VoidedReason = reason.Length > 500 ? reason[..500] : reason;
+            expense.VoidedByUserId = current.Id;
+            expense.UpdatedAt = now;
+            db.ClinicAuditLog.Add(ClinicAudit.Record(
+                expense.ClinicId, current.Id, ClinicAudit.ExpenseEntity, expense.Id, "voided", now, null, null, reason));
         }
 
         payslip.Status = PayslipStatus.Draft;

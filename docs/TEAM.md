@@ -131,8 +131,41 @@ All under `/api/v1/dashboard/payslips`. Money is EGP, the month is `year` and `m
 - An id of another clinic is `404 NOT_FOUND`, never `403`. The person themselves has no route here, and a platform admin
   has no way in.
 
-### Sequencing
+### The salaries expense
 
-`mark-paid` records the day and the way only. The automatic salaries expense (addition 1: one row in a system salaries
-category, linked by `payslip_id`, voided by a reopen) lands with the expenses PR, because the expenses table does not
-exist yet and payroll comes first in the owner's order. Until then the cash report does not exist either.
+`mark-paid` writes one row in the system salaries category in the same transaction as the payment, linked by
+`payslip_id` and dated the day the money left. Its amount is the month before advances (base plus bonuses minus
+deductions), because an advance is not an expense: it was money out the day it was handed over. A reopen voids that row
+with the reason the admin gave. The row belongs to its payslip, so `POST /expenses/{id}/void` refuses it: reopen the
+payslip instead.
+
+## Expenses and money out
+
+What the clinic spent, and what left it, behind `clinicFinance` (per clinic, default `false`, its own switch: a clinic's
+books are its own). Clinic admins only.
+
+| table | holds |
+| --- | --- |
+| `clinic_expense_categories` | one row per kind of spending, per clinic: the owner's five (`إيجار`, `خامات`, `مرتبات`, `صيانة`, `أخرى`) created the first time a clinic reads them, plus whatever the clinic adds. `مرتبات` is the system one |
+| `clinic_expenses` | amount, the day it was spent, a note, the category, `Recorded` or `Voided`, and `payslip_id` on the automatic salaries row |
+
+| route | does |
+| --- | --- |
+| `GET /expenses?from=&to=&categoryId=&status=&page=` | the clinic's expenses, newest first; total in `X-Total-Count` |
+| `POST /expenses` | `{ categoryId, amountEgp, spentOn, note }` (201). The salaries category is refused: payroll writes that row |
+| `GET /expenses/{id}` | one expense |
+| `POST /expenses/{id}/void` | `{ reason }`: the row stays, marked voided, and stops counting as money out |
+| `GET /expenses/categories` | the clinic's categories, with the five defaults created the first time they are read |
+| `POST /expenses/categories` | `{ name }`: a category of the clinic's own; a name already in use answers `409 EXPENSE_CATEGORY_EXISTS` |
+| `GET /expenses/money-out?from=&to=` | the money-out view; this month when the range is left out |
+
+### Money out
+
+- An advance counts on the day it was handed over (`given_on`), and a cancelled one never does.
+- A payslip counts by its net, on the day it was marked paid (`paid_on`).
+- An expense counts on the day it was spent, without the automatic salaries rows, because the payslip's net is already
+  that money.
+- The answer carries a total for each type, a total per category, and a line for every month in the range, so a range
+  reads month by month.
+- Nothing is deleted. A mistake is voided with a reason, in the clinic audit, and the row keeps its place in the trail.
+- An id of another clinic is `404 NOT_FOUND`, never `403`, and the category a row is recorded in must be the clinic's own.

@@ -19,6 +19,12 @@ public static class ClinicAudit
     /// <summary>A payslip is its own row too: finalizing, paying and reopening it are the money decisions to look back at.</summary>
     public const string PayslipEntity = "payslip";
 
+    /// <summary>What the clinic spent, audited as its own row: recording it and voiding it are the money decisions.</summary>
+    public const string ExpenseEntity = "clinicExpense";
+
+    /// <summary>A category the clinic added for itself.</summary>
+    public const string ExpenseCategoryEntity = "clinicExpenseCategory";
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static ClinicAuditEntry Record(

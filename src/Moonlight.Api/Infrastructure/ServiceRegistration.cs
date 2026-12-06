@@ -181,6 +181,7 @@ public static class ServiceRegistration
         services.AddScoped<Moonlight.Api.Features.Team.StaffService>();
         services.AddScoped<Moonlight.Api.Features.Team.AdvanceService>();
         services.AddScoped<Moonlight.Api.Features.Team.PayslipService>();
+        services.AddScoped<Moonlight.Api.Features.Finance.ExpenseService>();
         services.AddScoped<Moonlight.Api.Features.Attendance.AttendanceService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ReminderProcessor>();
