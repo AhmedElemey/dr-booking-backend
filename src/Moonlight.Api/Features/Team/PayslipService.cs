@@ -372,6 +372,11 @@ public sealed class PayslipService(
         await scope.RequireClinicAdminAsync(ct);
         var payslip = await RequirePayslipAsync(id, ct);
 
+        // The salaries category the automatic expense goes into, created with the clinic's other defaults if this is the
+        // first money row it has ever had. Read before the transaction opens: seeding writes, and a race on it would
+        // abort the whole transaction instead of leaving the rows in place.
+        var salaries = await expenses.RequireSalariesCategoryAsync(payslip.ClinicId, ct);
+
         // The same lock the finalize takes: paying and reopening the same month cannot interleave.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM staff_members WHERE id = {payslip.StaffMemberId} FOR UPDATE", ct);
@@ -387,10 +392,6 @@ public sealed class PayslipService(
         errors.Require(paidOn <= today.AddDays(1), "paidOn", "paidOn cannot be more than one day in the future.");
         var method = ParseMethod(request.Method);
         errors.ThrowIfAny();
-
-        // The salaries category the automatic expense goes into, created with the clinic's other defaults if this is the
-        // first money row it has ever had.
-        var salaries = await expenses.RequireSalariesCategoryAsync(payslip.ClinicId, ct);
 
         var before = Snapshot(payslip);
         var now = clock.GetUtcNow().UtcDateTime;

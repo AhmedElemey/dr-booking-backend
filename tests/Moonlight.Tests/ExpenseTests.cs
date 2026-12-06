@@ -253,6 +253,19 @@ public class ExpenseTests(PostgresFixture db) : AppointmentTestBase(db)
     }
 
     [Fact]
+    public async Task A_money_out_range_is_at_most_two_years()
+    {
+        FinanceOn();
+        var today = Today();
+
+        var tooWide = await ClinicAdmin.GetAsync($"{Route}/money-out?from=2000-01-01&to={today:yyyy-MM-dd}");
+        Assert.Equal(400, tooWide.StatusCode);
+
+        var fine = await ClinicAdmin.GetAsync($"{Route}/money-out?from={today.AddMonths(-23):yyyy-MM-dd}&to={today:yyyy-MM-dd}");
+        Assert.Equal(200, fine.StatusCode);
+    }
+
+    [Fact]
     public async Task Expenses_are_behind_the_clinics_finance_switch()
     {
         Set(FeatureKeys.TeamManagement, true);

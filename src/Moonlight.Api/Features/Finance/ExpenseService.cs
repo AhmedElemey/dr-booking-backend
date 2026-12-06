@@ -249,7 +249,11 @@ public sealed class ExpenseService(MoonlightDbContext db, DashboardScope scope, 
         var today = await ClinicTodayAsync(ct);
         var start = from ?? new DateOnly(today.Year, today.Month, 1);
         var end = to ?? today;
-        new ValidationErrors().Require(start <= end, "from", "from must be on or before to.").ThrowIfAny();
+        new ValidationErrors()
+            .Require(start <= end, "from", "from must be on or before to.")
+            // A month is a line in the answer, so an open-ended range would build an answer nobody can read.
+            .Require(start.AddMonths(24) > end, "to", "the range is at most 24 months.")
+            .ThrowIfAny();
 
         var advances = await db.StaffAdvances
             .Where(a => a.ClinicId == clinicId && a.Status != AdvanceStatus.Cancelled && a.GivenOn >= start && a.GivenOn <= end)
