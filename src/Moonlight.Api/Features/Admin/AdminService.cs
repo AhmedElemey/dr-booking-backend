@@ -188,6 +188,14 @@ public sealed class AdminService(
             CreatedAt = clock.GetUtcNow().UtcDateTime,
         };
         db.Clinics.Add(clinic);
+        audit.Add(await ActorAsync(ct), "clinic.created", clinic.Id, new
+        {
+            nameAr = clinic.NameAr,
+            nameEn = clinic.NameEn,
+            slug = clinic.Slug,
+            city = clinic.City,
+            region = clinic.Region,
+        });
         await db.SaveChangesAsync(ct);
         // The cached "only clinic of the deployment" changes with the first clinic.
         await overrides.RefreshAsync(ct);
@@ -198,7 +206,18 @@ public sealed class AdminService(
     {
         new ValidationErrors().Require(isActive is not null, "isActive", "isActive is required.").ThrowIfAny();
         var clinic = await db.Clinics.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw ApiException.NotFound();
+        var wasActive = clinic.IsActive;
         clinic.IsActive = isActive!.Value;
+        // Hiding a clinic takes its doctors and its whole dashboard off the platform: that is a change to look back at.
+        if (wasActive != clinic.IsActive)
+        {
+            audit.Add(
+                await ActorAsync(ct),
+                clinic.IsActive ? "clinic.activated" : "clinic.suspended",
+                clinic.Id,
+                new { from = wasActive, to = clinic.IsActive });
+        }
+
         await db.SaveChangesAsync(ct);
         return ClinicManagementService.ToDto(clinic);
     }
@@ -258,6 +277,15 @@ public sealed class AdminService(
             db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.ClinicStaff, IsClinicAdmin = request.IsAdmin == true, CreatedAt = now });
         }
 
+        audit.Add(await ActorAsync(ct), "clinic.member.added", clinic.Id, new
+        {
+            userId = user.Id,
+            role = user.Role.ToString(),
+            isAdmin = request.IsAdmin == true,
+            doctorId = doctor?.Id,
+            existingAccount = false,
+        });
+
         try
         {
             await db.SaveChangesAsync(ct);
@@ -312,6 +340,15 @@ public sealed class AdminService(
             db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.ClinicStaff, IsClinicAdmin = request.IsAdmin == true, CreatedAt = now });
         }
 
+        audit.Add(await ActorAsync(ct), "clinic.member.added", clinic.Id, new
+        {
+            userId = user.Id,
+            role = user.Role.ToString(),
+            isAdmin = request.IsAdmin == true,
+            doctorId = doctor?.Id,
+            existingAccount = true,
+        });
+
         try
         {
             await db.SaveChangesAsync(ct);
@@ -333,12 +370,23 @@ public sealed class AdminService(
             throw ApiException.Validation("isActive", "You cannot deactivate your own account.");
         }
 
+        var wasActive = user.IsActive;
         user.IsActive = isActive!.Value;
         if (!user.IsActive)
         {
             var now = clock.GetUtcNow().UtcDateTime;
             await db.RefreshTokens.Where(t => t.UserId == id && t.RevokedAt == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
+        }
+
+        // An account that is switched off loses its sessions, so the row belongs to the platform, not to one clinic.
+        if (wasActive != user.IsActive)
+        {
+            audit.Add(
+                await ActorAsync(ct),
+                user.IsActive ? "user.activated" : "user.deactivated",
+                null,
+                new { userId = user.Id, role = user.Role.ToString(), from = wasActive, to = user.IsActive });
         }
 
         await db.SaveChangesAsync(ct);
@@ -357,11 +405,22 @@ public sealed class AdminService(
             throw ApiException.Validation("isAdmin", "Only clinic staff can be clinic admins.");
         }
 
+        var wasAdmin = staff.IsAdmin;
         staff.IsAdmin = isAdmin!.Value;
         var membership = await db.Memberships.FirstOrDefaultAsync(m => m.UserId == id && m.ClinicId == staff.ClinicId, ct);
         if (membership is not null)
         {
             membership.IsClinicAdmin = staff.IsAdmin;
+        }
+
+        // The clinic admin holds the clinic's money permissions, so handing that over is written down by name.
+        if (wasAdmin != staff.IsAdmin)
+        {
+            audit.Add(
+                await ActorAsync(ct),
+                "clinic.admin.changed",
+                staff.ClinicId,
+                new { userId = user.Id, from = wasAdmin, to = staff.IsAdmin });
         }
 
         await db.SaveChangesAsync(ct);
@@ -376,6 +435,14 @@ public sealed class AdminService(
     {
         var membership = await db.Memberships.FirstOrDefaultAsync(m => m.UserId == userId && m.ClinicId == clinicId, ct)
             ?? throw ApiException.NotFound();
+
+        // The membership row goes away, so this row is the only trace left of who was on the clinic and as what.
+        audit.Add(await ActorAsync(ct), "clinic.member.removed", clinicId, new
+        {
+            userId,
+            role = membership.Role.ToString(),
+            isClinicAdmin = membership.IsClinicAdmin,
+        });
         db.Memberships.Remove(membership);
 
         var now = clock.GetUtcNow().UtcDateTime;
