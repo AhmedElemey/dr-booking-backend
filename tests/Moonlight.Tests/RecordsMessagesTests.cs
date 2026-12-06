@@ -237,6 +237,11 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         await OverrideAsync(Clinic.Id, FeatureKeys.PatientRecords, true);
         var (patient, userId) = await PatientWithVisitAsync();
 
+        // Nothing shared yet, but the visit puts them in the clinic that has the switch on: an empty list, not a 403.
+        var nothingYet = await patient.GetAsync("/api/v1/me/records");
+        Assert.Equal(200, nothingYet.StatusCode);
+        Assert.Empty(nothingYet.Body.GetProperty("entries").EnumerateArray());
+
         var shared = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true });
         Assert.Equal(201, shared.StatusCode);
 

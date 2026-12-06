@@ -449,10 +449,31 @@ public sealed partial class RecordsService(
             .Where(r => r.PatientUserId == userId && r.VisibleToPatient && (familyMemberId == null || r.FamilyMemberId == familyMemberId))
             .OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync(ct);
 
+        var hadEntries = entries.Count > 0;
         // The switch answers for the clinic that wrote the entry, never for the caller: a patient belongs to no clinic,
         // so asking for the caller's clinic always fell back to the deployment default and shut the patient out of
         // records their own clinic had shared. An entry from a clinic that keeps patient records off is not shown.
         entries = entries.Where(e => features.IsEnabled(FeatureKeys.PatientRecords, e.ClinicId)).ToList();
+
+        // Nothing shared yet: the patient's own clinic is the one that last saw them. A patient with no visit at all
+        // has no clinic to ask, so the deployment value answers, as it always did.
+        if (!hadEntries)
+        {
+            var patientClinicId = await db.Appointments.AsNoTracking()
+                .Where(a => a.PatientUserId == userId && a.Slot != null)
+                .OrderByDescending(a => a.Slot!.StartsAt)
+                .Select(a => (Guid?)a.Slot!.ClinicId)
+                .FirstOrDefaultAsync(ct);
+            if (patientClinicId is { } own)
+            {
+                features.Require(FeatureKeys.PatientRecords, own);
+            }
+            else
+            {
+                features.Require(FeatureKeys.PatientRecords);
+            }
+        }
+
         var doctorIds = entries.Where(e => e.DoctorId != null).Select(e => e.DoctorId!.Value).Distinct().ToList();
         var doctors = await db.Doctors.AsNoTracking().Where(d => doctorIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, ct);
         var info = await db.PatientMedicalInfos.AsNoTracking().FirstOrDefaultAsync(m => m.PatientUserId == userId && m.FamilyMemberId == familyMemberId, ct);
