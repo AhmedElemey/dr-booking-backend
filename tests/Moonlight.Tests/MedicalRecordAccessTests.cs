@@ -95,6 +95,44 @@ public class MedicalRecordAccessTests(PostgresFixture db) : Phase2TestBase(db, n
         Assert.Equal(404, (int)(await otherAdmin.Client.GetAsync($"/api/v1/dashboard/patients/{userId}/access-log")).StatusCode);
     }
 
+    // The trail grows with every open, so it is read one page at a time; the total rides in a header.
+    [Fact]
+    public async Task The_trail_is_paged_newest_first_and_reports_its_total()
+    {
+        var (_, userId, _) = await EntryAsync();
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(200, (int)(await Staff.Client.GetAsync($"/api/v1/dashboard/patients/{userId}")).StatusCode);
+        }
+
+        var total = await World.WithDbAsync(d => d.MedicalRecordAccesses.CountAsync(a => a.PatientUserId == userId));
+        Assert.True(total >= 4);
+
+        using var raw = await ClinicAdmin.Client.GetAsync($"/api/v1/dashboard/patients/{userId}/access-log?page=1&pageSize=2");
+        Assert.Equal(200, (int)raw.StatusCode);
+        Assert.Equal(total.ToString(System.Globalization.CultureInfo.InvariantCulture), raw.Headers.GetValues("X-Total-Count").Single());
+
+        var first = await PageAsync(userId, 1);
+        var second = await PageAsync(userId, 2);
+        Assert.Equal(2, first.Count);
+        Assert.Equal(2, second.Count);
+        Assert.Empty(first.Intersect(second));
+
+        var newest = await World.WithDbAsync(d => d.MedicalRecordAccesses
+            .Where(a => a.PatientUserId == userId)
+            .OrderByDescending(a => a.CreatedAt).ThenBy(a => a.Id)
+            .Select(a => a.Id).FirstAsync());
+        Assert.Equal(newest, first[0]);
+
+        // A page size beyond the cap is a validation error, not a silent clamp.
+        Assert.Equal(400, (int)(await ClinicAdmin.Client.GetAsync($"/api/v1/dashboard/patients/{userId}/access-log?pageSize=101")).StatusCode);
+        Assert.Equal(400, (int)(await ClinicAdmin.Client.GetAsync($"/api/v1/dashboard/patients/{userId}/access-log?page=0")).StatusCode);
+    }
+
+    private async Task<List<Guid>> PageAsync(Guid userId, int page) =>
+        (await ClinicAdmin.GetAsync($"/api/v1/dashboard/patients/{userId}/access-log?page={page}&pageSize=2")).Body
+            .EnumerateArray().Select(r => r.GetProperty("id").GetGuid()).ToList();
+
     [Fact]
     public async Task Rows_cannot_be_updated_or_deleted()
     {
