@@ -528,4 +528,117 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
 
         Assert.Equal(HttpStatusCode.Unauthorized, change.StatusCode);
     }
+    private sealed record ConsoleSession(HttpClient Client, Guid ClinicId, string Email);
+
+    /// <summary>A signed-in console session, and one clinic created through it.</summary>
+    private static async Task<ConsoleSession> ConsoleWithClinicAsync(MoonlightApiFactory factory)
+    {
+        var phone = await CreateAdminAsync(factory, NewPhone());
+        var client = factory.CreateClient();
+        var (challengeToken, secret) = await StartSignInAsync(client, factory, phone);
+        var verify = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeFor(secret) });
+        Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
+        var session = await verify.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.GetProperty("token").GetString()!);
+
+        var created = await client.PostAsJsonAsync("/api/v1/console/clinics", new
+        {
+            nameAr = "عيادة الاختبار",
+            nameEn = "Test Clinic",
+            addressAr = "شارع الاختبار",
+            addressEn = "Test street",
+            city = "Cairo",
+            phone = "+20221111111",
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var clinic = await created.Content.ReadFromJsonAsync<JsonElement>();
+        return new ConsoleSession(client, clinic.GetProperty("id").GetGuid(), EmailFor(phone));
+    }
+
+    private static async Task<JsonElement[]> AuditOfAsync(HttpClient client, Guid clinicId)
+    {
+        var audit = await client.GetFromJsonAsync<JsonElement>($"/api/v1/console/audit?clinicId={clinicId}&pageSize=100");
+        return audit.GetProperty("items").EnumerateArray().ToArray();
+    }
+
+    private static Task<HttpResponseMessage> SetFeatureAsync(HttpClient client, Guid clinicId, string key, bool? value) =>
+        client.PutAsJsonAsync($"/api/v1/console/clinics/{clinicId}/features", new { features = new Dictionary<string, bool?> { [key] = value } });
+
+    // The console offers a switch for every key, but seven of them answer for the whole deployment. The payload says
+    // which, so the page can show those read-only instead of a switch the API refuses.
+    [Fact]
+    public async Task The_features_payload_marks_the_platform_keys_and_no_others()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var console = await ConsoleWithClinicAsync(factory);
+        using var client = console.Client;
+
+        var payload = await client.GetFromJsonAsync<JsonElement>($"/api/v1/console/clinics/{console.ClinicId}/features");
+        var features = payload.GetProperty("features");
+
+        var marked = features.EnumerateObject()
+            .Where(f => f.Value.GetProperty("platform").GetBoolean())
+            .Select(f => f.Name)
+            .OrderBy(k => k, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(FeatureKeys.Platform.OrderBy(k => k, StringComparer.Ordinal).ToArray(), marked);
+        // A clinic's own switch is still answered as one, and the whole catalog is there.
+        Assert.False(features.GetProperty(FeatureKeys.TeamManagement).GetProperty("platform").GetBoolean());
+        Assert.True(features.TryGetProperty(FeatureKeys.TeamManagement, out _));
+    }
+
+    // Every change of a switch is written down with the key and both values, and only a real change is.
+    [Fact]
+    public async Task A_key_change_is_written_down_with_the_key_and_both_values()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var console = await ConsoleWithClinicAsync(factory);
+        using var client = console.Client;
+        var clinicId = console.ClinicId;
+
+        Assert.Empty(await AuditOfAsync(client, clinicId));
+
+        Assert.Equal(HttpStatusCode.OK, (await SetFeatureAsync(client, clinicId, FeatureKeys.TeamManagement, true)).StatusCode);
+
+        var entry = Assert.Single(await AuditOfAsync(client, clinicId));
+        Assert.Equal("feature.changed", entry.GetProperty("action").GetString());
+        // The trail names the person, not a bare id.
+        Assert.Equal(console.Email, entry.GetProperty("actor").GetString());
+        var details = entry.GetProperty("details");
+        Assert.Equal(FeatureKeys.TeamManagement, details.GetProperty("key").GetString());
+        Assert.Equal(JsonValueKind.Null, details.GetProperty("from").ValueKind);
+        Assert.True(details.GetProperty("to").GetBoolean());
+
+        // Asking for the value it already has changes nothing, so nothing is written.
+        Assert.Equal(HttpStatusCode.OK, (await SetFeatureAsync(client, clinicId, FeatureKeys.TeamManagement, true)).StatusCode);
+        Assert.Single(await AuditOfAsync(client, clinicId));
+
+        // Clearing the override is a change too: the switch goes back to the deployment's value, and the trail says so.
+        Assert.Equal(HttpStatusCode.OK, (await SetFeatureAsync(client, clinicId, FeatureKeys.TeamManagement, null)).StatusCode);
+        var entries = await AuditOfAsync(client, clinicId);
+        Assert.Equal(2, entries.Length);
+        var cleared = entries
+            .Select(e => e.GetProperty("details"))
+            .Single(d => d.GetProperty("to").ValueKind == JsonValueKind.Null);
+        Assert.Equal(FeatureKeys.TeamManagement, cleared.GetProperty("key").GetString());
+        Assert.True(cleared.GetProperty("from").GetBoolean());
+    }
+
+    // The refusal stays, and a refused request leaves nothing behind.
+    [Fact]
+    public async Task A_platform_key_is_refused_and_leaves_no_audit_entry()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var console = await ConsoleWithClinicAsync(factory);
+        using var client = console.Client;
+
+        var refused = await SetFeatureAsync(client, console.ClinicId, FeatureKeys.OnlinePayments, true);
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("VALIDATION_FAILED", problem.GetProperty("code").GetString());
+        Assert.Contains(FeatureKeys.OnlinePayments, problem.GetProperty("errors").GetProperty("features")[0].GetString());
+        Assert.Empty(await AuditOfAsync(client, console.ClinicId));
+    }
 }
