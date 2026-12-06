@@ -561,6 +561,20 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         return session with { ClinicId = clinic.GetProperty("id").GetGuid() };
     }
 
+    /// <summary>Adds one person to a clinic through the admin surface the console uses, and returns their user id.</summary>
+    private static async Task<Guid> AddStaffAsync(HttpClient client, Guid clinicId, string phone, bool isAdmin = false)
+    {
+        var added = await client.PostAsJsonAsync($"/api/v1/admin/clinics/{clinicId}/users", new
+        {
+            phone,
+            fullName = "Nour Adel",
+            role = "ClinicStaff",
+            isAdmin,
+        });
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        return (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+    }
+
     private static async Task<JsonElement[]> AuditOfAsync(HttpClient client, Guid clinicId)
     {
         var audit = await client.GetFromJsonAsync<JsonElement>($"/api/v1/console/audit?clinicId={clinicId}&pageSize=100");
@@ -784,5 +798,101 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         Assert.False(details.TryGetProperty("password", out _));
         Assert.False(details.TryGetProperty("newPassword", out _));
         Assert.DoesNotContain("a-new-console-password", details.GetRawText());
+    }
+    // The clinic admin holds the clinic's money permissions: handing that over is the change to look back at.
+    [Fact]
+    public async Task Promoting_and_demoting_a_clinic_admin_is_written_down()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var console = await ConsoleWithClinicAsync(factory);
+        using var client = console.Client;
+        var userId = await AddStaffAsync(client, console.ClinicId, "+201000000911");
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PatchAsJsonAsync($"/api/v1/admin/users/{userId}/admin", new { isAdmin = true })).StatusCode);
+
+        var promoted = AssertRow(
+            Assert.Single(await RowsOfAsync(client, console.ClinicId, "clinic.admin.changed")),
+            "clinic.admin.changed", console.Email, console.ClinicId, factory);
+        Assert.Equal(userId, promoted.GetProperty("userId").GetGuid());
+        Assert.False(promoted.GetProperty("from").GetBoolean());
+        Assert.True(promoted.GetProperty("to").GetBoolean());
+
+        // The flag is already what was asked for: nothing changed, so nothing is written.
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PatchAsJsonAsync($"/api/v1/admin/users/{userId}/admin", new { isAdmin = true })).StatusCode);
+        Assert.Single(await RowsOfAsync(client, console.ClinicId, "clinic.admin.changed"));
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PatchAsJsonAsync($"/api/v1/admin/users/{userId}/admin", new { isAdmin = false })).StatusCode);
+        var demoted = (await RowsOfAsync(client, console.ClinicId, "clinic.admin.changed"))
+            .Single(r => r.GetProperty("details").GetProperty("to").GetBoolean() == false)
+            .GetProperty("details");
+        Assert.True(demoted.GetProperty("from").GetBoolean());
+    }
+
+    // An account switched off loses its sessions, whoever it is: a clinic's person or another platform admin.
+    [Fact]
+    public async Task Deactivating_and_activating_an_account_is_written_down()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var console = await ConsoleWithClinicAsync(factory);
+        using var client = console.Client;
+        var userId = await AddStaffAsync(client, console.ClinicId, "+201000000912");
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PatchAsJsonAsync($"/api/v1/admin/users/{userId}/active", new { isActive = false })).StatusCode);
+
+        var off = AssertRow(
+            Assert.Single(await RowsOfAsync(client, null, "user.deactivated")),
+            "user.deactivated", console.Email, null, factory);
+        Assert.Equal(userId, off.GetProperty("userId").GetGuid());
+        Assert.Equal("ClinicStaff", off.GetProperty("role").GetString());
+        Assert.True(off.GetProperty("from").GetBoolean());
+        Assert.False(off.GetProperty("to").GetBoolean());
+
+        // Already off: nothing changed, so nothing is written.
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PatchAsJsonAsync($"/api/v1/admin/users/{userId}/active", new { isActive = false })).StatusCode);
+        Assert.Single(await RowsOfAsync(client, null, "user.deactivated"));
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await client.PatchAsJsonAsync($"/api/v1/admin/users/{userId}/active", new { isActive = true })).StatusCode);
+        var on = AssertRow(
+            Assert.Single(await RowsOfAsync(client, null, "user.activated")),
+            "user.activated", console.Email, null, factory);
+        Assert.False(on.GetProperty("from").GetBoolean());
+        Assert.True(on.GetProperty("to").GetBoolean());
+    }
+
+    // The membership row is deleted, so the audit row is the only trace left of who was there and as what.
+    [Fact]
+    public async Task Removing_a_member_keeps_a_trace_of_what_was_removed()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var console = await ConsoleWithClinicAsync(factory);
+        using var client = console.Client;
+        var userId = await AddStaffAsync(client, console.ClinicId, "+201000000913", isAdmin: true);
+
+        var removed = await client.DeleteAsync($"/api/v1/admin/users/{userId}/clinics/{console.ClinicId}");
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+
+        var details = AssertRow(
+            Assert.Single(await RowsOfAsync(client, console.ClinicId, "clinic.member.removed")),
+            "clinic.member.removed", console.Email, console.ClinicId, factory);
+        Assert.Equal(userId, details.GetProperty("userId").GetGuid());
+        Assert.Equal("ClinicStaff", details.GetProperty("role").GetString());
+        Assert.True(details.GetProperty("isClinicAdmin").GetBoolean());
+
+        // The membership is gone, so the same removal a second time is not found.
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await client.DeleteAsync($"/api/v1/admin/users/{userId}/clinics/{console.ClinicId}")).StatusCode);
     }
 }
