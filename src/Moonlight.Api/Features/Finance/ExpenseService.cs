@@ -420,6 +420,16 @@ public sealed class ExpenseService(
     {
         await scope.RequireClinicAdminAsync(ct);
         var expense = await RequireExpenseAsync(id, ct);
+        if (expense.Status != ExpenseStatus.Recorded)
+        {
+            throw new ApiException(ErrorCodes.InvalidTransition, "This expense is voided: its receipt is not changed.");
+        }
+
+        if (expense.PayslipId is not null)
+        {
+            throw new ApiException(ErrorCodes.InvalidTransition, "This expense belongs to a payslip: its receipt is not attached here.");
+        }
+
         if (file is null || file.Length == 0)
         {
             throw ApiException.Validation("file", "A pdf, jpg or png file is required.");
@@ -437,7 +447,9 @@ public sealed class ExpenseService(
             ?? throw ApiException.Validation("file", "Only pdf, jpg and png files are accepted.");
         stream.Position = 0;
 
-        var previous = expense.ReceiptFile;
+        var previous = expense.ReceiptFile is null
+            ? null
+            : new { Key = expense.ReceiptFile, FileName = expense.ReceiptFileName, Bytes = expense.ReceiptBytes };
         var key = await storage.SaveAsync($"expense-{expense.Id:N}-{Guid.NewGuid():N}.{extension}", stream, ct);
         var now = clock.GetUtcNow().UtcDateTime;
         expense.ReceiptFile = key;
@@ -446,19 +458,28 @@ public sealed class ExpenseService(
         expense.ReceiptBytes = file.Length;
         expense.ReceiptUploadedAt = now;
         expense.UpdatedAt = now;
+
+        // A receipt is a money document: attaching one, or swapping it for another, is written down. The old file stays in
+        // the private bucket, and its key lives in this row: nothing is deleted, so the swapped-out receipt is still there.
+        db.ClinicAuditLog.Add(ClinicAudit.Record(
+            expense.ClinicId,
+            current.Id,
+            ClinicAudit.ExpenseEntity,
+            expense.Id,
+            previous is null ? "receiptAttached" : "receiptReplaced",
+            now,
+            previous,
+            new { Key = key, FileName = expense.ReceiptFileName, expense.ReceiptBytes }));
+
         try
         {
             await db.SaveChangesAsync(ct);
         }
         catch
         {
+            // Only the file this call wrote is removed: the one the row still points at is untouched.
             await TryDeleteReceiptAsync(key);
             throw;
-        }
-
-        if (previous is not null && previous != key)
-        {
-            await TryDeleteReceiptAsync(previous);
         }
 
         return ReceiptOf(expense);
