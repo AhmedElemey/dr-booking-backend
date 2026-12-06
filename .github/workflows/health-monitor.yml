@@ -23,6 +23,8 @@ jobs:
     env:
       HEALTH_URL: ${{ vars.HEALTH_URL || 'https://moonlight-backend-test.onrender.com/health' }}
       GH_TOKEN: ${{ github.token }}
+      # No checkout in this job, so gh cannot read the repo from a git remote and exits 1 before it looks at the issues.
+      GH_REPO: ${{ github.repository }}
       TITLE: Backend health check failing
     steps:
       - name: Check /health and record the result on the alert issue
