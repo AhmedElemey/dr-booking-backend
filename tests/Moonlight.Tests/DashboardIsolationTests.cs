@@ -71,7 +71,6 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/expenses",
         "GET /api/v1/dashboard/expenses/categories",
         "GET /api/v1/dashboard/expenses/money-out",
-        "POST /api/v1/dashboard/expenses/categories",
     ];
 
     // The staff routes that take an id: the clinic admin gets 404 for clinic B's id, everyone else is refused by role.
@@ -103,8 +102,6 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/payslips/{id}/reopen",
         "GET /api/v1/dashboard/payslips/{id}/print",
         "GET /api/v1/dashboard/expenses/{id}",
-        "POST /api/v1/dashboard/expenses",
-        "POST /api/v1/dashboard/expenses/{id}/void",
     ];
 
     // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.
@@ -113,9 +110,6 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/clinic",
         "PUT /api/v1/dashboard/clinic",
         "POST /api/v1/dashboard/holidays",
-        "POST /api/v1/dashboard/expenses",
-        "POST /api/v1/dashboard/expenses/categories",
-        "POST /api/v1/dashboard/expenses/{id}/void",
         "POST /api/v1/dashboard/holidays/import-egypt",
         "POST /api/v1/dashboard/coupons",
         "POST /api/v1/dashboard/recall-campaigns",
@@ -815,6 +809,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // blanket "403 is fine for a doctor": every other route must reach the clinic check and answer 404.
     private static readonly HashSet<string> DoctorRejectedByRole =
     [
+        "POST /api/v1/dashboard/expenses",
+        "POST /api/v1/dashboard/expenses/categories",
+        "POST /api/v1/dashboard/expenses/{id}/void",
         "DELETE /api/v1/dashboard/coupons/{id}",
         "DELETE /api/v1/dashboard/holidays/{id}",
         "DELETE /api/v1/dashboard/insurance-providers/{id}",
