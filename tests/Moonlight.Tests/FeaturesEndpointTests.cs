@@ -60,6 +60,31 @@ public sealed class FeaturesEndpointTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_signed_in_clinic_gets_switches_no_shared_cache_may_keep()
+    {
+        var world = new TestWorld(_plain);
+        var session = await world.LoginAsync(await world.NewStaffAsync(await world.NewClinicAsync("Cache Clinic")));
+
+        using var response = await session.Client.GetAsync("/api/v1/features");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(response.Headers.CacheControl!.Public);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+    }
+
+    [Fact]
+    public async Task Asking_for_one_clinic_by_id_is_not_publicly_cacheable()
+    {
+        using var client = _plain.CreateClient();
+
+        using var response = await client.GetAsync($"/api/v1/features?clinicId={Guid.NewGuid()}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.False(response.Headers.CacheControl!.Public);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+    }
+
+    [Fact]
     public async Task Features_are_public_cacheable_and_default_to_the_clinic_config()
     {
         using var client = _plain.CreateClient();

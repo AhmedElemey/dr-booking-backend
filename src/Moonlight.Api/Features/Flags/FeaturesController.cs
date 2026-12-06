@@ -20,7 +20,11 @@ public class FeaturesController(FeatureService features) : ControllerBase
     public FeaturesDto Get(Guid? clinicId = null)
     {
         var current = features.Current;
-        Response.Headers.CacheControl = "public, max-age=60";
+        // The switches are one clinic's. Only the deployment defaults, asked for without a token and without naming a
+        // clinic, may sit in a shared cache: anything else would let a CDN or proxy hand one clinic's switches to
+        // another. A signed-in answer is private to the caller and not stored at all.
+        var oneClinic = Request.Headers.Authorization.Count > 0 || User?.Identity?.IsAuthenticated == true || clinicId is not null;
+        Response.Headers.CacheControl = oneClinic ? "private, no-store" : "public, max-age=60";
         return new FeaturesDto(features.EffectiveFor(clinicId), features.SourceFor(clinicId), current.UpdatedAt);
     }
 }
