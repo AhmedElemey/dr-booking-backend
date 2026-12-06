@@ -62,6 +62,9 @@ public static class ErrorCodes
     public const string StaffLinkExists = "STAFF_LINK_EXISTS";
     public const string AdvanceNotOpen = "ADVANCE_NOT_OPEN";
     public const string AdvanceHasRepayments = "ADVANCE_HAS_REPAYMENTS";
+    public const string PayslipExists = "PAYSLIP_EXISTS";
+    public const string PayslipNotDraft = "PAYSLIP_NOT_DRAFT";
+    public const string PayslipNotFinalized = "PAYSLIP_NOT_FINALIZED";
 
     private sealed record Entry(int Status, string TitleEn, string TitleAr, string DetailEn, string DetailAr);
 
@@ -97,6 +100,9 @@ public static class ErrorCodes
         [StaffLinkExists] = new(409, "Already linked", "مرتبط بالفعل", "That account is already linked to a staff record in this clinic.", "هذا الحساب مرتبط بسجل موظف آخر في هذه العيادة."),
         [AdvanceNotOpen] = new(409, "Advance already closed", "السلفة مغلقة", "This advance is cancelled or paid back already. It cannot be cancelled again.", "هذه السلفة ملغاة أو مسددة بالفعل. لا يمكن إلغاؤها مرة أخرى."),
         [AdvanceHasRepayments] = new(409, "Advance partly paid back", "تم سداد جزء من السلفة", "Instalments have already been taken off payslips for this advance, so it cannot be cancelled. Cancel or reopen the payslips first.", "تم خصم أقساط من مرتبات لهذه السلفة، فلا يمكن إلغاؤها. ألغِ أو أعد فتح المرتبات أولا."),
+        [PayslipExists] = new(409, "Payslip already exists", "كشف المرتب موجود بالفعل", "This person already has a payslip for that month.", "يوجد كشف مرتب لهذا الشخص عن نفس الشهر بالفعل."),
+        [PayslipNotDraft] = new(409, "Payslip is not a draft", "كشف المرتب ليس مسودة", "Only a draft can be changed or finalized. Reopen it first.", "المسودة فقط هي التي تتعدل أو تتثبت. أعد فتح الكشف أولا."),
+        [PayslipNotFinalized] = new(409, "Payslip is not finalized", "كشف المرتب غير مثبت", "Only a finalized payslip can be marked paid or reopened.", "الكشف المثبت فقط هو الذي يتعلم مدفوعا أو يعاد فتحه."),
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
         [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),
     };

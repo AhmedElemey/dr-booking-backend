@@ -125,6 +125,11 @@ public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, 
         var advance = await RequireAdvanceAsync(id, ct);
         var staff = await RequireStaffAsync(advance.StaffMemberId, ct);
 
+        // The same lock payroll takes: cancelling an advance and finalizing a payslip for the same person cannot interleave.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM staff_members WHERE id = {advance.StaffMemberId} FOR UPDATE", ct);
+        await db.Entry(advance).ReloadAsync(ct);
+
         new ValidationErrors().RequireText(request.Reason, "reason", 500).ThrowIfAny();
 
         if (advance.Status != AdvanceStatus.Open)
@@ -133,7 +138,7 @@ public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, 
         }
 
         var repaid = await db.StaffAdvanceRepayments
-            .Where(r => r.StaffAdvanceId == advance.Id)
+            .Where(r => r.StaffAdvanceId == advance.Id && r.CancelledAt == null)
             .SumAsync(r => (decimal?)r.AmountEgp, ct) ?? 0m;
         if (repaid > 0)
         {
@@ -158,7 +163,18 @@ public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, 
             Snapshot(advance, staff.FullName),
             advance.CancelledReason));
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Somebody else changed this advance first (cancelled it, or payroll closed it): it is no longer open.
+            await transaction.RollbackAsync(ct);
+            throw new ApiException(ErrorCodes.AdvanceNotOpen);
+        }
+
         return (await ToDtosAsync([advance], ct))[0];
     }
 
@@ -175,7 +191,7 @@ public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, 
             .ToListAsync(ct);
 
         var repaid = await db.StaffAdvanceRepayments
-            .Where(r => r.ClinicId == clinicId)
+            .Where(r => r.ClinicId == clinicId && r.CancelledAt == null)
             .GroupBy(r => r.StaffMemberId)
             .Select(g => new { StaffMemberId = g.Key, Total = g.Sum(r => r.AmountEgp) })
             .ToListAsync(ct);
@@ -225,7 +241,7 @@ public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, 
             .ToDictionaryAsync(s => s.Id, s => s.FullName, ct);
 
         var repaid = await db.StaffAdvanceRepayments
-            .Where(r => advanceIds.Contains(r.StaffAdvanceId))
+            .Where(r => advanceIds.Contains(r.StaffAdvanceId) && r.CancelledAt == null)
             .GroupBy(r => r.StaffAdvanceId)
             .Select(g => new { AdvanceId = g.Key, Total = g.Sum(r => r.AmountEgp) })
             .ToDictionaryAsync(g => g.AdvanceId, g => g.Total, ct);

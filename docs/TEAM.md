@@ -71,3 +71,68 @@ flag; any employee-facing endpoint; any report.
 - Only a person whose record is `Active` can clock in or out, themselves or through an admin.
 - An admin corrects a day by sending `at` (the instant to record) and `reason` with a check-in or a check-out. A correction without a reason is refused, a correction in the future is refused, and every correction writes a clinic audit row with the reason.
 - Days in the clinic's holiday list are not counted as absences, and today is never an absence yet.
+
+## Payroll: payslips
+
+One payslip per person per month, recorded and never paid from here. Clinic admins only, behind the same `teamManagement`
+switch as the staff records and the advances.
+
+| table | holds |
+|---|---|
+| `payslips` | the month: year and month, the salary it was built on, the bonus and deduction totals, the advance instalment, the net, the status (`Draft`, `Finalized`, `Paid`), the day and way it was paid, and the last reopen with its reason |
+| `payslip_lines` | one bonus or deduction on a payslip: kind, amount, and the reason the admin wrote |
+
+- `payslips`: unique `(clinic_id, staff_member_id, period_year, period_month)`, index `(clinic_id, period_year, period_month)`,
+  checks `period_month between 1 and 12`, `base_salary_egp >= 0`, `net_egp >= 0`, `advance_instalment_egp >= 0`. The staff
+  foreign key is `Restrict`: ending someone's record does not take their payslips with it.
+- `payslip_lines`: check `amount_egp > 0`, index on `payslip_id`, foreign key to `payslips` `Restrict`.
+- `staff_advance_repayments` gains `cancelled_at`, `cancelled_reason` and `cancelled_by_user_id`: reopening a payslip
+  stops its instalments counting without deleting the trail.
+
+Migration: `AddPayslips`. Additive: three columns on an existing table and two new tables.
+
+### Routes
+
+All under `/api/v1/dashboard/payslips`. Money is EGP, the month is `year` and `month` (a calendar month in clinic time).
+
+| route | does |
+|---|---|
+| `GET /payslips?staffMemberId=&status=&year=&month=&page=` | the clinic's payslips, newest month first; total in `X-Total-Count` |
+| `POST /payslips` | open the month's draft; the base is the salary in force at the end of that month (201) |
+| `GET /payslips/suggestion?staffMemberId=&year=&month=` | the month's attendance: days expected, days absent, minutes late, and the deduction one day's pay per absent day would mean |
+| `GET /payslips/{id}` | one payslip with its lines and the instalments it took |
+| `PUT /payslips/{id}` | the note on a draft |
+| `POST /payslips/{id}/lines` | a bonus or a deduction on a draft, with a reason (201) |
+| `POST /payslips/{id}/lines/{lineId}/cancel` | `{ reason }`: cancel a line on a draft; the row stays and the sums ignore it |
+| `POST /payslips/{id}/finalize` | `{ advanceInstalmentEgp }` optional: close the month, sum the lines, take the advance instalment, write the audit row |
+| `POST /payslips/{id}/mark-paid` | `{ paidOn, method }`: `Cash` or `Transfer`, recorded only |
+| `POST /payslips/{id}/reopen` | `{ reason }`: back to a draft, the instalments stop counting |
+| `GET /payslips/{id}/print` | the printable page (`text/html`), printed or saved as a PDF from the browser |
+
+### Rules
+
+- Recorded, not paid: finalize, then mark paid with a day and a way. Nothing is transferred, and no message is sent.
+- The salaries figure is base plus bonuses minus deductions, before advances (decision 5). An advance is not an expense.
+- The advance instalment is capped so the net never goes below zero. What does not fit stays owed on the advance and the
+  next month takes it. Each instalment is a `staff_advance_repayments` row pointing at the payslip, never a new money-out
+  line. An advance paid back in full goes `Closed`.
+- The instalment is the admin's figure when one is sent, never more than is still owed and never more than the month can
+  carry; left out, the month takes as much as it can carry. Only advances given by the end of that month are taken from.
+- A finalize runs in one transaction under a lock on the person's staff row, so two finalizes (the same month, or two
+  months of the same person) and a cancel of one of their advances cannot read the same balance and both write. The status
+  is a concurrency token, so the second writer is refused rather than double-charged.
+- Deductions are always manual, one line each with a reason. Lateness and absence are a report and a suggestion; nothing
+  is deducted automatically.
+- A finalized payslip reopens with a reason, goes back to a draft, and its instalments stop counting: the advance owes
+  them again and goes back to `Open`. The cancelled instalment rows stay with the reason.
+- One payslip per person per month, and never a month after the current one. A salary raise dated after the month does not
+  move a payslip that was already opened.
+- The printable payslip is for printing only. It is not sent over WhatsApp or any other message.
+- An id of another clinic is `404 NOT_FOUND`, never `403`. The person themselves has no route here, and a platform admin
+  has no way in.
+
+### Sequencing
+
+`mark-paid` records the day and the way only. The automatic salaries expense (addition 1: one row in a system salaries
+category, linked by `payslip_id`, voided by a reopen) lands with the expenses PR, because the expenses table does not
+exist yet and payroll comes first in the owner's order. Until then the cash report does not exist either.
