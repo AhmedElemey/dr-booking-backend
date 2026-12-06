@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
@@ -205,6 +206,64 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         var note = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Note", title = "Note", familyMemberId = child.Id });
         Assert.False(note["signedByGuardian"].GetBoolean());
     }
+
+    /// <summary>Turns one switch on or off for one clinic, the way the platform admin's console does.</summary>
+    private async Task OverrideAsync(Guid clinicId, string key, bool enabled)
+    {
+        await SetAsync(async d =>
+        {
+            var row = await d.ClinicFeatureOverrides.FirstOrDefaultAsync(o => o.ClinicId == clinicId && o.Key == key);
+            if (row is null)
+            {
+                d.ClinicFeatureOverrides.Add(new ClinicFeatureOverride { ClinicId = clinicId, Key = key, Enabled = enabled, UpdatedAt = DateTime.UtcNow });
+            }
+            else
+            {
+                row.Enabled = enabled;
+            }
+
+            await d.SaveChangesAsync();
+        });
+        await Factory.Services.GetRequiredService<ClinicFeatureOverrides>().RefreshAsync();
+    }
+
+    // The switch belongs to the clinic that wrote the record. A patient belongs to no clinic, so asking for the caller's
+    // clinic fell back to the deployment default, where patient records are off, and shut the patient out of records
+    // their own clinic had shared.
+    [Fact]
+    public async Task Patient_reads_records_against_the_clinic_that_wrote_them()
+    {
+        Disable(FeatureKeys.PatientRecords);
+        await OverrideAsync(Clinic.Id, FeatureKeys.PatientRecords, true);
+        var (patient, userId) = await PatientWithVisitAsync();
+
+        var shared = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true });
+        Assert.Equal(201, shared.StatusCode);
+
+        var mine = await patient.GetAsync("/api/v1/me/records");
+        Assert.Equal(200, mine.StatusCode);
+        Assert.Equal("Amoxicillin", Assert.Single(mine.Body.GetProperty("entries").EnumerateArray()).GetProperty("title").GetString());
+    }
+
+    // A clinic that keeps patient records off shares nothing with the patient, and the file behind an entry it wrote
+    // earlier is refused for that clinic, not for the patient's missing one.
+    [Fact]
+    public async Task A_clinic_that_keeps_patient_records_off_shares_nothing()
+    {
+        Enable(FeatureKeys.PatientRecords);
+        var (patient, userId) = await PatientWithVisitAsync();
+        var shared = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true });
+        Assert.Equal(201, shared.StatusCode);
+
+        await OverrideAsync(Clinic.Id, FeatureKeys.PatientRecords, false);
+
+        var mine = await patient.GetAsync("/api/v1/me/records");
+        Assert.Equal(200, mine.StatusCode);
+        Assert.Empty(mine.Body.GetProperty("entries").EnumerateArray());
+        var refused = await patient.GetAsync($"/api/v1/me/records/{shared.Id}/attachment");
+        Assert.Equal(403, refused.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", refused.Code);
+    }
 }
 
 public class MessagingTests(PostgresFixture db) : Phase2TestBase(db)
@@ -269,3 +328,4 @@ public class MessagingTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(403, (await patient.GetAsync("/api/v1/dashboard/messages")).StatusCode);
     }
 }
+
