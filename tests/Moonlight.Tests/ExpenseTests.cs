@@ -270,7 +270,7 @@ public class ExpenseTests(PostgresFixture db) : AppointmentTestBase(db)
     public async Task A_receipt_is_uploaded_privately_and_read_back_through_the_route()
     {
         FinanceOn();
-        var id = await RecordAsync("Supplies", 250m, Today());
+        var id = await RecordAsync("إيجار", 250m, Today());
 
         async Task<HttpResponseMessage> UploadAsync(string name, string type, byte[] bytes)
         {
