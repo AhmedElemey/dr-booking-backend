@@ -84,11 +84,12 @@ public class FeaturesForPatientTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
-    public async Task A_caller_that_is_not_a_patient_keeps_the_deployment_switches()
+    public async Task A_staff_caller_answers_for_their_clinic_and_an_anonymous_one_for_the_deployment()
     {
         await OverrideAsync(Clinic, FeatureKeys.PatientRecords, true);
 
-        Assert.False(PatientRecordsOn(await Staff.GetAsync("/api/v1/features")));
+        // Staff and doctor tokens carry a clinicId claim, which the feature scope already answers for.
+        Assert.True(PatientRecordsOn(await Staff.GetAsync("/api/v1/features")));
         var anonymous = await World.Anonymous().GetAsync("/api/v1/features");
         Assert.False(PatientRecordsOn(anonymous));
     }
