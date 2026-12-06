@@ -14,9 +14,12 @@ Two layers, because they answer different failures:
    losing the Neon project or the account, and the one that still exists when the damage is noticed
    weeks later. It is encrypted on the runner, so the bucket never holds readable patient data.
 
-A monthly restore test downloads the newest stored dump, decrypts it, restores it into a throwaway
-database, compares the result with production, and then deletes that database whether the test
-passed or failed.
+Every dump is uploaded with a small manifest: the tables it holds and how many rows each one had at
+dump time. A monthly restore test downloads the newest dump and its manifest, decrypts both, restores
+the dump into a throwaway database, checks the result against the manifest, and then deletes that
+database whether the test passed or failed. It never connects to production, so a migration deployed
+after the dump cannot fail it (it did, on 2026-12-06: the finance tables landed hours after that
+night's dump and the old production comparison reported drift as a failure).
 
 ## Your four requirements, point by point
 
@@ -90,7 +93,7 @@ want a longer history window without owning a bucket; it still leaves you with a
 | --- | --- |
 | Secret | What it holds |
 | --- | --- |
-| `DATABASE_URL` | Connection string of the read-only `backup_reader` role on the direct host, in the Npgsql form: `Host=...;Port=5432;Database=...;Username=backup_reader;Password=...`. `Server`, `User Id`, `Initial Catalog` and `Pwd` are accepted as well. A password containing `;` is not supported |
+| `DATABASE_URL` | Connection string of the read-only `backup_reader` role on the direct host, in the Npgsql form: `Host=...;Port=5432;Database=...;Username=backup_reader;Password=...`. `Server`, `User Id`, `Initial Catalog` and `Pwd` are accepted as well. A password containing `;` is not supported. Only the backup job uses it; the restore test needs no database credential at all |
 | `BACKUP_AGE_RECIPIENT` | The **public** key (`age1...`), used by the nightly backup. The backup refuses a value that is not a public key |
 | `BACKUP_AGE_IDENTITY` | The **private** key (`AGE-SECRET-KEY-1...`), used only by the restore test. The restore job refuses a value that is not a private key |
 | `BACKUP_S3_ENDPOINT` | The provider endpoint, e.g. `https://<account>.r2.cloudflarestorage.com` |
@@ -118,6 +121,8 @@ is in the target database.
 #    so no list call is ever needed - each bucket key is scoped to its one bucket)
 aws s3 cp s3://<bucket>/daily/latest.dump.age . --endpoint-url <endpoint>
 #    (a specific dated dump is daily/<stamp>.dump.age; the yearly-kept ones are under monthly/)
+#    Its manifest is daily/latest.manifest.age, or daily/<stamp>.manifest.age for a dated dump; it
+#    tells you what that dump held, and it is worth reading before you overwrite anything.
 
 # 2. Decrypt with the private key
 age --decrypt --identity backup.key --output moonlight.dump <stamp>.dump.age
@@ -133,14 +138,28 @@ pg_restore --dbname "$PRODUCTION_DB" --no-owner --no-privileges --clean --if-exi
 
 Run `dotnet ef database update` afterwards if the dump predates a migration production already applied.
 
+## What the restore test proves
+
+`.github/workflows/db-restore-test.yml` runs on the first of each month at 03:00 UTC and on demand
+with *Run workflow*. It proves the newest dump restores to what it held:
+
+- The manifest that the backup wrote beside the dump (`daily/latest.manifest.age`, refreshed on every
+  run) lists each table with data and its row count at dump time.
+- A table in the manifest that is missing after the restore fails the test, as does a table that held
+  rows and came back empty, or one that lost more than a tenth of its rows.
+- Rows that arrived between the count and the dump only make the restored count higher, which passes.
+- It never reads production: the run needs the bucket secrets and the age private key, and no
+  database connection.
+
 ## Recovery expectations
 
 - **Recovery point objective:** minutes, thanks to Neon's 6-hour history window; 24 hours for the
   off-provider copy, because the dump runs nightly.
 - **Recovery time objective:** the restore test prints how long a full restore takes on a runner. For
   the current database size this is a couple of minutes, dominated by downloading and decrypting.
-- Run the restore test after any migration that changes the schema, and before a release that touches
-  the database.
+- Run the restore test after a release that touches the database, if you want proof against a fresh
+  dump. It compares the dump with itself, so a schema change alone does not break it; what it catches
+  is a dump that no longer restores completely.
 
 ## Patient files
 

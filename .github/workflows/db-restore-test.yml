@@ -1,7 +1,9 @@
 name: Database restore test
 
 # Proves the stored backup can be restored: downloads the newest encrypted dump from the private
-# bucket, decrypts it, restores it into a throwaway Postgres container and compares the result.
+# bucket with the manifest the backup wrote next to it, decrypts both, restores the dump into a
+# throwaway Postgres container and checks the result against the manifest. It never connects to
+# production, so a migration that lands after the dump cannot fail it.
 # The throwaway database is dropped at the end of every run, pass or fail.
 #
 # Secrets live in the GitHub Environment "backups", which only the main branch may use.
@@ -42,7 +44,7 @@ jobs:
     steps:
       - name: Check the required secrets exist
         env:
-          S1: ${{ secrets.DATABASE_URL }}
+          # No DATABASE_URL: this job reads the dump and its manifest, never production.
           S2: ${{ secrets.BACKUP_AGE_IDENTITY }}
           S3: ${{ secrets.BACKUP_S3_ENDPOINT }}
           S4: ${{ secrets.BACKUP_S3_BUCKET }}
@@ -51,7 +53,6 @@ jobs:
         run: |
           set -euo pipefail
           missing=""
-          [ -z "$S1" ] && missing="$missing DATABASE_URL"
           [ -z "$S2" ] && missing="$missing BACKUP_AGE_IDENTITY"
           [ -z "$S3" ] && missing="$missing BACKUP_S3_ENDPOINT"
           [ -z "$S4" ] && missing="$missing BACKUP_S3_BUCKET"
@@ -117,7 +118,19 @@ jobs:
             --endpoint-url "$S3_ENDPOINT" --only-show-errors
 
           age --decrypt --identity "$key" --output "$workdir/dump" "$workdir/$latest"
-          rm -f "$key" "$workdir/$latest"
+          rm -f "$workdir/$latest"
+
+          # The manifest is what this dump held when it was taken. Without it the restore cannot be
+          # checked, so a missing manifest is a failure, not a skip.
+          if ! aws s3api head-object --bucket "$S3_BUCKET" --key "daily/latest.manifest.age" \
+            --endpoint-url "$S3_ENDPOINT" --query LastModified --output text >/dev/null 2>&1; then
+            echo "::error::No manifest at daily/latest.manifest.age next to the dump. The nightly backup writes one with every dump."
+            exit 1
+          fi
+          aws s3 cp "s3://$S3_BUCKET/daily/latest.manifest.age" "$workdir/latest.manifest.age" \
+            --endpoint-url "$S3_ENDPOINT" --only-show-errors
+          age --decrypt --identity "$key" --output "$workdir/manifest.json" "$workdir/latest.manifest.age"
+          rm -f "$key" "$workdir/latest.manifest.age"
 
           PGPASSWORD=postgres PGSSLMODE=disable pg_restore \
             --host localhost --port 5432 --username postgres --dbname "$RESTORE_DB" \
@@ -125,78 +138,60 @@ jobs:
 
           echo "Decrypted and restored daily/$latest."
 
-      - name: Compare the restored database with production
-        env:
-          DB_CONN: ${{ secrets.DATABASE_URL }}
+      - name: Compare the restored database with the dump's manifest
         run: |
-          # Never "set -x" in this step: it handles the connection string.
+          # No production connection and no secret in this step: the dump's own manifest is the
+          # yardstick, so the test says "this dump restored to what it held", not "production looks
+          # like this today". A migration deployed after the dump therefore cannot fail it.
           set -euo pipefail
-          # Parse the Npgsql connection string into the PG* variables libpq reads.
-          # The value is never echoed, never written to $GITHUB_ENV, and never passed as an argument.
-          # Accepted keys (any case, spaces around keys and values are trimmed):
-          #   Host or Server, Port, Database or Initial Catalog, Username or User Id or UID, Password or Pwd.
-          trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"; printf '%s' "$v"; }
-          IFS=';' read -ra parts <<< "$DB_CONN"
-          for part in "${parts[@]}"; do
-            [ -z "$(trim "$part")" ] && continue
-            case "$part" in *=*) ;; *) echo "::error::DATABASE_URL has a segment without an equals sign. Expected Host=...;Port=...;Database=...;Username=...;Password=..."; exit 1 ;; esac
-            key="$(trim "${part%%=*}")"
-            value="$(trim "${part#*=}")"
-            key="${key,,}"
-            case "$key" in
-              host | server) export PGHOST="$value" ;;
-              port) export PGPORT="$value" ;;
-              database | "initial catalog") export PGDATABASE="$value" ;;
-              username | "user id" | userid | uid | user) export PGUSER="$value" ;;
-              password | pwd) export PGPASSWORD="$value" ;;
-            esac
-          done
-          for name in PGHOST PGDATABASE PGUSER PGPASSWORD; do
-            if [ -z "${!name:-}" ]; then
-              echo "::error::DATABASE_URL is missing its ${name#PG} part. Expected Host=...;Port=...;Database=...;Username=...;Password=..."
-              exit 1
-            fi
-          done
-          # Mask the secret parts in every later log line, in case a client error ever quotes them.
-          echo "::add-mask::$PGPASSWORD"
-          echo "::add-mask::$PGHOST"
-          # The backup must use the direct host and a read-only role, never the pooler or the owner.
-          case "$PGHOST" in
-            *-pooler*) echo "::error::DATABASE_URL points at the pooled host. Use the direct host (no -pooler), as docs/BACKUP-RESTORE.md says."; exit 1 ;;
-          esac
-          export PGSSLMODE=verify-full
-          export PGSSLROOTCERT=system
+          workdir="$RUNNER_TEMP/restore"
+          manifest="$workdir/manifest.json"
+          [ -s "$manifest" ] || { echo "::error::The dump's manifest was not downloaded."; exit 1; }
 
-          source_password="$PGPASSWORD"
-
-          src_psql() { PGPASSWORD="$source_password" psql --no-psqlrc -tAc "$1"; }
           dst_psql() { PGPASSWORD=postgres PGSSLMODE=disable PGSSLROOTCERT= PGHOST=localhost PGPORT=5432 PGUSER=postgres PGDATABASE="$RESTORE_DB" psql --no-psqlrc -tAc "$1"; }
 
-          source_tables="$(src_psql "select tablename from pg_tables where schemaname = 'public' order by 1" | sed '/^$/d')"
           restored_tables="$(dst_psql "select tablename from pg_tables where schemaname = 'public' order by 1" | sed '/^$/d')"
-          if [ "$source_tables" != "$restored_tables" ]; then
-            echo "::error::The restored database does not have the same tables as production."
-            diff <(echo "$source_tables") <(echo "$restored_tables") || true
-            exit 1
-          fi
+          taken_at="$(jq -r '.takenAt' "$manifest")"
+          expected_tables="$(jq -r '.tables | length' "$manifest")"
+          echo "Checking the restore against the manifest taken at $taken_at ($expected_tables tables)."
 
           failures=0
-          rows=0
-          while IFS= read -r table; do
+          expected_total=0
+          restored_total=0
+          printf '%-40s %10s %10s\n' table manifest restored
+          while IFS=$'\t' read -r table expected; do
             [ -z "$table" ] && continue
-            src="$(src_psql "select count(*) from \"$table\"")"
-            dst="$(dst_psql "select count(*) from \"$table\"")"
-            rows=$((rows + dst))
-            # Counts drift while a backup ages; a table that came back empty cannot be right.
-            if [ "$src" -gt 0 ] && [ "$dst" -eq 0 ]; then
-              echo "::error::Table $table has $src rows in production but none after the restore."
+            if ! printf '%s\n' "$restored_tables" | grep -qxF "$table"; then
+              echo "::error::Table $table is in the dump's manifest but not in the restored database."
+              failures=$((failures + 1))
+              continue
+            fi
+            actual="$(dst_psql "select count(*) from \"$table\"")"
+            expected_total=$((expected_total + expected))
+            restored_total=$((restored_total + actual))
+            printf '%-40s %10s %10s\n' "$table" "$expected" "$actual"
+            # Rows can arrive between the count and the dump, so more is fine; fewer than the dump
+            # held is not. A table that came back empty cannot be right, and neither can one that
+            # lost more than a tenth of its rows.
+            if [ "$expected" -gt 0 ] && [ "$actual" -eq 0 ]; then
+              echo "::error::Table $table held $expected rows when the dump was taken and came back empty."
+              failures=$((failures + 1))
+            elif [ "$expected" -ge 10 ] && [ "$actual" -lt $((expected * 9 / 10)) ]; then
+              echo "::error::Table $table held $expected rows when the dump was taken; the restore has $actual."
               failures=$((failures + 1))
             fi
-            printf '%-40s production=%-8s restored=%s\n' "$table" "$src" "$dst"
-          done <<< "$source_tables"
+          done < <(jq -r '.tables | to_entries[] | [.key, (.value | tostring)] | @tsv' "$manifest")
 
-          [ "$failures" -gt 0 ] && exit 1
-          echo "Restore test passed: $(echo "$source_tables" | wc -l | tr -d ' ') tables, $rows rows restored."
+          if [ "$expected_total" -le 0 ]; then
+            echo "::error::The dump's manifest lists no rows at all, so it cannot prove a restore."
+            failures=$((failures + 1))
+          fi
+
+          if [ "$failures" -gt 0 ]; then
+            echo "::error::The restore does not match the dump it came from: $failures problem(s) above."
+            exit 1
+          fi
+          echo "Restore test passed: $expected_tables tables and $restored_total rows restored; the manifest counted $expected_total when the dump was taken."
 
       - name: Drop the throwaway database and the decrypted dump
         if: always()
