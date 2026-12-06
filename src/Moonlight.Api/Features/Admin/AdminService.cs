@@ -188,6 +188,14 @@ public sealed class AdminService(
             CreatedAt = clock.GetUtcNow().UtcDateTime,
         };
         db.Clinics.Add(clinic);
+        audit.Add(await ActorAsync(ct), "clinic.created", clinic.Id, new
+        {
+            nameAr = clinic.NameAr,
+            nameEn = clinic.NameEn,
+            slug = clinic.Slug,
+            city = clinic.City,
+            region = clinic.Region,
+        });
         await db.SaveChangesAsync(ct);
         // The cached "only clinic of the deployment" changes with the first clinic.
         await overrides.RefreshAsync(ct);
@@ -198,7 +206,18 @@ public sealed class AdminService(
     {
         new ValidationErrors().Require(isActive is not null, "isActive", "isActive is required.").ThrowIfAny();
         var clinic = await db.Clinics.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw ApiException.NotFound();
+        var wasActive = clinic.IsActive;
         clinic.IsActive = isActive!.Value;
+        // Hiding a clinic takes its doctors and its whole dashboard off the platform: that is a change to look back at.
+        if (wasActive != clinic.IsActive)
+        {
+            audit.Add(
+                await ActorAsync(ct),
+                clinic.IsActive ? "clinic.activated" : "clinic.suspended",
+                clinic.Id,
+                new { from = wasActive, to = clinic.IsActive });
+        }
+
         await db.SaveChangesAsync(ct);
         return ClinicManagementService.ToDto(clinic);
     }
@@ -258,6 +277,15 @@ public sealed class AdminService(
             db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.ClinicStaff, IsClinicAdmin = request.IsAdmin == true, CreatedAt = now });
         }
 
+        audit.Add(await ActorAsync(ct), "clinic.member.added", clinic.Id, new
+        {
+            userId = user.Id,
+            role = user.Role.ToString(),
+            isAdmin = request.IsAdmin == true,
+            doctorId = doctor?.Id,
+            existingAccount = false,
+        });
+
         try
         {
             await db.SaveChangesAsync(ct);
@@ -311,6 +339,15 @@ public sealed class AdminService(
             db.ClinicStaff.Add(new ClinicStaff { UserId = user.Id, ClinicId = clinic.Id, IsAdmin = request.IsAdmin == true });
             db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.ClinicStaff, IsClinicAdmin = request.IsAdmin == true, CreatedAt = now });
         }
+
+        audit.Add(await ActorAsync(ct), "clinic.member.added", clinic.Id, new
+        {
+            userId = user.Id,
+            role = user.Role.ToString(),
+            isAdmin = request.IsAdmin == true,
+            doctorId = doctor?.Id,
+            existingAccount = true,
+        });
 
         try
         {

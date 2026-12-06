@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
+using Moonlight.Api.Console.Features.Audit;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Infrastructure;
 
@@ -21,7 +22,8 @@ public sealed class ConsoleSignInService(
     ConsoleTokenService tokens,
     ConsoleSecretProtector protector,
     IOptions<ConsoleOptions> options,
-    TimeProvider clock)
+    TimeProvider clock,
+    AuditLog audit)
 {
     public const string Issuer = "Dr booking console";
 
@@ -303,6 +305,8 @@ public sealed class ConsoleSignInService(
         user.TotpFailedAttempts = 0;
         user.TotpLockedUntil = null;
         user.TotpLastStep = acceptedStep;
+        // The password itself is never written down: the row says who changed it and when, and nothing else.
+        audit.Add(user.Email ?? user.Id.ToString(), "admin.password.changed", null, new { userId = user.Id });
         await db.SaveChangesAsync(ct);
     }
 

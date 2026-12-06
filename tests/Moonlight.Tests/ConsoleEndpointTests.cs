@@ -530,18 +530,24 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
     }
     private sealed record ConsoleSession(HttpClient Client, Guid ClinicId, string Email);
 
-    /// <summary>A signed-in console session, and one clinic created through it.</summary>
-    private static async Task<ConsoleSession> ConsoleWithClinicAsync(MoonlightApiFactory factory)
+    /// <summary>A signed-in console session with no clinic of its own, and the email it signed in with.</summary>
+    private static async Task<ConsoleSession> ConsoleAsync(MoonlightApiFactory factory, string? phone = null)
     {
-        var phone = await CreateAdminAsync(factory, NewPhone());
+        phone ??= await CreateAdminAsync(factory, NewPhone());
         var client = factory.CreateClient();
         var (challengeToken, secret) = await StartSignInAsync(client, factory, phone);
-        var verify = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeFor(secret) });
+        var verify = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeAt(factory, secret) });
         Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
         var session = await verify.Content.ReadFromJsonAsync<JsonElement>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.GetProperty("token").GetString()!);
+        return new ConsoleSession(client, Guid.Empty, EmailFor(phone));
+    }
 
-        var created = await client.PostAsJsonAsync("/api/v1/console/clinics", new
+    /// <summary>A signed-in console session, and one clinic created through it.</summary>
+    private static async Task<ConsoleSession> ConsoleWithClinicAsync(MoonlightApiFactory factory)
+    {
+        var session = await ConsoleAsync(factory);
+        var created = await session.Client.PostAsJsonAsync("/api/v1/console/clinics", new
         {
             nameAr = "عيادة الاختبار",
             nameEn = "Test Clinic",
@@ -552,13 +558,48 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var clinic = await created.Content.ReadFromJsonAsync<JsonElement>();
-        return new ConsoleSession(client, clinic.GetProperty("id").GetGuid(), EmailFor(phone));
+        return session with { ClinicId = clinic.GetProperty("id").GetGuid() };
     }
 
     private static async Task<JsonElement[]> AuditOfAsync(HttpClient client, Guid clinicId)
     {
         var audit = await client.GetFromJsonAsync<JsonElement>($"/api/v1/console/audit?clinicId={clinicId}&pageSize=100");
         return audit.GetProperty("items").EnumerateArray().ToArray();
+    }
+
+    /// <summary>The console's whole audit trail, newest first, whatever clinic the rows belong to.</summary>
+    private static async Task<JsonElement[]> AllRowsAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/v1/console/audit?pageSize=100"))
+            .GetProperty("items").EnumerateArray().ToArray();
+
+    private static async Task<JsonElement[]> RowsOfAsync(HttpClient client, Guid? clinicId, string action)
+    {
+        var rows = clinicId is { } id ? await AuditOfAsync(client, id) : await AllRowsAsync(client);
+        return rows.Where(r => r.GetProperty("action").GetString() == action).ToArray();
+    }
+
+    /// <summary>
+    /// A console row answers five things: who did it, when, on which clinic, and what changed from what to what. Every
+    /// action the console takes is checked against the same shape here.
+    /// </summary>
+    private static JsonElement AssertRow(JsonElement row, string action, string actor, Guid? clinicId, MoonlightApiFactory factory)
+    {
+        Assert.Equal(action, row.GetProperty("action").GetString());
+        Assert.Equal(actor, row.GetProperty("actor").GetString());
+        if (clinicId is { } id)
+        {
+            Assert.Equal(id, row.GetProperty("clinicId").GetGuid());
+        }
+        else
+        {
+            Assert.Equal(JsonValueKind.Null, row.GetProperty("clinicId").ValueKind);
+        }
+
+        var at = row.GetProperty("at").GetDateTime();
+        Assert.True(
+            Math.Abs((at - factory.Clock.GetUtcNow().UtcDateTime).TotalSeconds) < 5,
+            $"the row is stamped {at:o}, the change happened at {factory.Clock.GetUtcNow().UtcDateTime:o}");
+        return row.GetProperty("details");
     }
 
     private static Task<HttpResponseMessage> SetFeatureAsync(HttpClient client, Guid clinicId, string key, bool? value) =>
@@ -597,26 +638,24 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         using var client = console.Client;
         var clinicId = console.ClinicId;
 
-        Assert.Empty(await AuditOfAsync(client, clinicId));
+        Assert.Empty(await RowsOfAsync(client, clinicId, "feature.changed"));
 
         Assert.Equal(HttpStatusCode.OK, (await SetFeatureAsync(client, clinicId, FeatureKeys.TeamManagement, true)).StatusCode);
 
-        var entry = Assert.Single(await AuditOfAsync(client, clinicId));
-        Assert.Equal("feature.changed", entry.GetProperty("action").GetString());
-        // The trail names the person, not a bare id.
-        Assert.Equal(console.Email, entry.GetProperty("actor").GetString());
-        var details = entry.GetProperty("details");
+        // Who, when, which clinic, which key, and what changed to what: all five on the row.
+        var entry = Assert.Single(await RowsOfAsync(client, clinicId, "feature.changed"));
+        var details = AssertRow(entry, "feature.changed", console.Email, clinicId, factory);
         Assert.Equal(FeatureKeys.TeamManagement, details.GetProperty("key").GetString());
         Assert.Equal(JsonValueKind.Null, details.GetProperty("from").ValueKind);
         Assert.True(details.GetProperty("to").GetBoolean());
 
         // Asking for the value it already has changes nothing, so nothing is written.
         Assert.Equal(HttpStatusCode.OK, (await SetFeatureAsync(client, clinicId, FeatureKeys.TeamManagement, true)).StatusCode);
-        Assert.Single(await AuditOfAsync(client, clinicId));
+        Assert.Single(await RowsOfAsync(client, clinicId, "feature.changed"));
 
         // Clearing the override is a change too: the switch goes back to the deployment's value, and the trail says so.
         Assert.Equal(HttpStatusCode.OK, (await SetFeatureAsync(client, clinicId, FeatureKeys.TeamManagement, null)).StatusCode);
-        var entries = await AuditOfAsync(client, clinicId);
+        var entries = await RowsOfAsync(client, clinicId, "feature.changed");
         Assert.Equal(2, entries.Length);
         var cleared = entries
             .Select(e => e.GetProperty("details"))
@@ -639,6 +678,111 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         var problem = await refused.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("VALIDATION_FAILED", problem.GetProperty("code").GetString());
         Assert.Contains(FeatureKeys.OnlinePayments, problem.GetProperty("errors").GetProperty("features")[0].GetString());
-        Assert.Empty(await AuditOfAsync(client, console.ClinicId));
+        Assert.Empty(await RowsOfAsync(client, console.ClinicId, "feature.changed"));
+    }
+    // Every action the console takes leaves a row with who, when, which clinic, and what changed.
+    [Fact]
+    public async Task Creating_a_clinic_is_written_down()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var console = await ConsoleAsync(factory);
+        using var client = console.Client;
+
+        var created = await client.PostAsJsonAsync("/api/v1/console/clinics", new
+        {
+            nameAr = "عيادة جديدة",
+            nameEn = "New Clinic",
+            addressAr = "شارع",
+            addressEn = "Street",
+            city = "Giza",
+            phone = "+20221111112",
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var clinicId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var row = Assert.Single(await RowsOfAsync(client, clinicId, "clinic.created"));
+        var details = AssertRow(row, "clinic.created", console.Email, clinicId, factory);
+        Assert.Equal("New Clinic", details.GetProperty("nameEn").GetString());
+        Assert.Equal("Giza", details.GetProperty("city").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(details.GetProperty("slug").GetString()));
+    }
+
+    [Fact]
+    public async Task Suspending_and_activating_a_clinic_are_written_down()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var console = await ConsoleWithClinicAsync(factory);
+        using var client = console.Client;
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/console/clinics/{console.ClinicId}/suspend", null)).StatusCode);
+        var suspended = AssertRow(
+            Assert.Single(await RowsOfAsync(client, console.ClinicId, "clinic.suspended")),
+            "clinic.suspended", console.Email, console.ClinicId, factory);
+        Assert.True(suspended.GetProperty("from").GetBoolean());
+        Assert.False(suspended.GetProperty("to").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/console/clinics/{console.ClinicId}/activate", null)).StatusCode);
+        var activated = AssertRow(
+            Assert.Single(await RowsOfAsync(client, console.ClinicId, "clinic.activated")),
+            "clinic.activated", console.Email, console.ClinicId, factory);
+        Assert.False(activated.GetProperty("from").GetBoolean());
+        Assert.True(activated.GetProperty("to").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Adding_a_person_to_a_clinic_is_written_down()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var console = await ConsoleWithClinicAsync(factory);
+        using var client = console.Client;
+
+        var added = await client.PostAsJsonAsync($"/api/v1/admin/clinics/{console.ClinicId}/users", new
+        {
+            phone = "+201000000901",
+            fullName = "Nour Adel",
+            role = "ClinicStaff",
+        });
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        var userId = (await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        var details = AssertRow(
+            Assert.Single(await RowsOfAsync(client, console.ClinicId, "clinic.member.added")),
+            "clinic.member.added", console.Email, console.ClinicId, factory);
+        Assert.Equal(userId, details.GetProperty("userId").GetGuid());
+        Assert.Equal("ClinicStaff", details.GetProperty("role").GetString());
+        Assert.False(details.GetProperty("isAdmin").GetBoolean());
+        Assert.False(details.GetProperty("existingAccount").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Changing_the_password_is_written_down_without_the_password()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var phone = await CreateAdminAsync(factory, NewPhone());
+        using var client = factory.CreateClient();
+        var (challengeToken, secret) = await StartSignInAsync(client, factory, phone);
+        var signIn = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeAt(factory, secret) });
+        var token = (await signIn.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
+
+        // A later step: the code that signed in cannot be used a second time.
+        factory.Clock.Advance(TimeSpan.FromSeconds(31));
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var change = await client.PostAsJsonAsync("/api/v1/console/session/password", new
+        {
+            currentPassword = Password,
+            totpCode = CodeAt(factory, secret),
+            newPassword = "a-new-console-password",
+        });
+        Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
+
+        // A password change belongs to the platform admin, not to a clinic.
+        var details = AssertRow(
+            Assert.Single(await RowsOfAsync(client, null, "admin.password.changed")),
+            "admin.password.changed", EmailFor(phone), null, factory);
+        Assert.NotEqual(Guid.Empty, details.GetProperty("userId").GetGuid());
+        // Nothing about the password itself is ever written down.
+        Assert.False(details.TryGetProperty("password", out _));
+        Assert.False(details.TryGetProperty("newPassword", out _));
+        Assert.DoesNotContain("a-new-console-password", details.GetRawText());
     }
 }
