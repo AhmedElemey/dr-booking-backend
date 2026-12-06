@@ -1,0 +1,95 @@
+using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
+
+namespace Moonlight.Tests;
+
+// A patient's switches are the ones the clinic that last saw them has: a
+// patient's token carries no clinic, and the deployment value would hide a
+// switch their own clinic turned on.
+public class FeaturesForPatientTests(PostgresFixture db) : Phase2TestBase(db)
+{
+    private async Task OverrideAsync(Clinic clinic, string key, bool value)
+    {
+        var admin = await World.LoginAsync(await World.NewAdminAsync());
+        var response = await admin.PutAsync($"/api/v1/admin/clinics/{clinic.Id}/features", new
+        {
+            features = new Dictionary<string, bool?> { [key] = value },
+        });
+        Assert.Equal(200, response.StatusCode);
+    }
+
+    private async Task<Session> PatientAsync()
+    {
+        var patient = await World.NewPatientAsync();
+        await patient.PutAsync("/api/v1/me", new { fullName = "Hala Samir" });
+        return patient;
+    }
+
+    private static bool PatientRecordsOn(Resp body) =>
+        body["features"].GetProperty(FeatureKeys.PatientRecords).GetBoolean();
+
+    [Fact]
+    public async Task A_patient_gets_the_switches_of_the_clinic_that_saw_them()
+    {
+        await OverrideAsync(Clinic, FeatureKeys.PatientRecords, true);
+        var patient = await PatientAsync();
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
+
+        var body = await patient.GetAsync("/api/v1/features");
+
+        Assert.True(PatientRecordsOn(body));
+        Assert.Equal(FeatureSources.Override, body["source"].GetString());
+    }
+
+    [Fact]
+    public async Task A_patient_with_no_visit_gets_the_deployment_switches()
+    {
+        await OverrideAsync(Clinic, FeatureKeys.PatientRecords, true);
+        var patient = await PatientAsync();
+
+        var body = await patient.GetAsync("/api/v1/features");
+
+        Assert.False(PatientRecordsOn(body));
+        Assert.Equal(FeatureSources.Defaults, body["source"].GetString());
+    }
+
+    [Fact]
+    public async Task The_clinic_that_last_saw_them_decides()
+    {
+        await OverrideAsync(Clinic, FeatureKeys.PatientRecords, true);
+        var other = await World.NewClinicAsync("Other Clinic");
+        await OverrideAsync(other, FeatureKeys.PatientRecords, false);
+        var otherDoctor = await World.NewDoctorAsync(other, "Dr Other");
+
+        var patient = await PatientAsync();
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(1)));
+        Assert.True(PatientRecordsOn(await patient.GetAsync("/api/v1/features")));
+
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(3), otherDoctor));
+
+        Assert.False(PatientRecordsOn(await patient.GetAsync("/api/v1/features")));
+    }
+
+    [Fact]
+    public async Task An_explicit_clinic_id_still_answers_for_that_clinic()
+    {
+        await OverrideAsync(Clinic, FeatureKeys.PatientRecords, true);
+        var other = await World.NewClinicAsync("Other Clinic");
+        var patient = await PatientAsync();
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
+
+        Assert.True(PatientRecordsOn(await patient.GetAsync("/api/v1/features")));
+        var asked = await patient.GetAsync($"/api/v1/features?clinicId={other.Id}");
+        Assert.False(PatientRecordsOn(asked));
+    }
+
+    [Fact]
+    public async Task A_caller_that_is_not_a_patient_keeps_the_deployment_switches()
+    {
+        await OverrideAsync(Clinic, FeatureKeys.PatientRecords, true);
+
+        Assert.False(PatientRecordsOn(await Staff.GetAsync("/api/v1/features")));
+        var anonymous = await World.Anonymous().GetAsync("/api/v1/features");
+        Assert.False(PatientRecordsOn(anonymous));
+    }
+}
