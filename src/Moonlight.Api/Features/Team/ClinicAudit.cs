@@ -16,6 +16,9 @@ public static class ClinicAudit
     /// <summary>An advance is audited as its own row, not as part of the staff record it was given to.</summary>
     public const string AdvanceEntity = "staffAdvance";
 
+    /// <summary>A payslip is its own row too: finalizing, paying and reopening it are the money decisions to look back at.</summary>
+    public const string PayslipEntity = "payslip";
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static ClinicAuditEntry Record(

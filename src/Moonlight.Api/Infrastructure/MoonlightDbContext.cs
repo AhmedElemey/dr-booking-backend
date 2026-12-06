@@ -62,6 +62,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<StaffAdvanceRepayment> StaffAdvanceRepayments => Set<StaffAdvanceRepayment>();
 
+    public DbSet<Payslip> Payslips => Set<Payslip>();
+
+    public DbSet<PayslipLine> PayslipLines => Set<PayslipLine>();
+
     public DbSet<ClinicAuditEntry> ClinicAuditLog => Set<ClinicAuditEntry>();
 
     public DbSet<WorkingHoursTemplate> WorkingHoursTemplates => Set<WorkingHoursTemplate>();
@@ -352,6 +356,9 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(x => new { x.ClinicId, x.GivenOn });
             e.HasIndex(x => new { x.StaffMemberId, x.Status });
+            // A lost update on the status would pay an advance back twice: the update carries the status it read, so the
+            // second writer changes no rows and is refused.
+            e.Property(x => x.Status).IsConcurrencyToken();
             // Money rows are never removed by a delete: removing a staff record must not take an advance with it.
             e.HasOne<StaffMember>().WithMany().HasForeignKey(x => x.StaffMemberId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_staff_advances_amount", "amount_egp > 0"));
@@ -360,10 +367,51 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<StaffAdvanceRepayment>(e =>
         {
             e.Property(x => x.AmountEgp).HasPrecision(12, 2);
+            e.Property(x => x.CancelledReason).HasMaxLength(500);
             e.HasIndex(x => new { x.StaffAdvanceId, x.TakenOn });
             e.HasIndex(x => new { x.ClinicId, x.TakenOn });
             e.HasOne<StaffAdvance>().WithMany().HasForeignKey(x => x.StaffAdvanceId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_staff_advance_repayments_amount", "amount_egp > 0"));
+        });
+
+        modelBuilder.Entity<Payslip>(e =>
+        {
+            e.Property(x => x.BaseSalaryEgp).HasPrecision(12, 2);
+            e.Property(x => x.BonusEgp).HasPrecision(12, 2);
+            e.Property(x => x.DeductionEgp).HasPrecision(12, 2);
+            e.Property(x => x.AdvanceInstalmentEgp).HasPrecision(12, 2);
+            e.Property(x => x.NetEgp).HasPrecision(12, 2);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.ReopenedReason).HasMaxLength(500);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.PaymentMethod).HasConversion<string>().HasMaxLength(20);
+            // Two finalizes of the same month must not both win: the update carries the status it read, so the second
+            // writer changes no rows and is refused.
+            e.Property(x => x.Status).IsConcurrencyToken();
+            // One payslip per person per month: a second one would record the same salary twice.
+            e.HasIndex(x => new { x.ClinicId, x.StaffMemberId, x.PeriodYear, x.PeriodMonth }).IsUnique();
+            e.HasIndex(x => new { x.ClinicId, x.PeriodYear, x.PeriodMonth });
+            // Money rows are never removed by a delete: ending a staff record must not take a payslip with it.
+            e.HasOne<StaffMember>().WithMany().HasForeignKey(x => x.StaffMemberId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_payslips_period_month", "period_month between 1 and 12");
+                t.HasCheckConstraint("ck_payslips_base_salary", "base_salary_egp >= 0");
+                t.HasCheckConstraint("ck_payslips_net", "net_egp >= 0");
+                t.HasCheckConstraint("ck_payslips_instalment", "advance_instalment_egp >= 0");
+            });
+        });
+
+        modelBuilder.Entity<PayslipLine>(e =>
+        {
+            e.Property(x => x.AmountEgp).HasPrecision(12, 2);
+            e.Property(x => x.Reason).HasMaxLength(500);
+            e.Property(x => x.CancelledReason).HasMaxLength(500);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => x.PayslipId);
+            // A line belongs to its payslip and is removed with it only when the payslip itself goes, which it never does.
+            e.HasOne<Payslip>().WithMany().HasForeignKey(x => x.PayslipId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("ck_payslip_lines_amount", "amount_egp > 0"));
         });
 
         modelBuilder.Entity<ClinicAuditEntry>(e =>
@@ -621,6 +669,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<WorkSchedule>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<StaffAdvance>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<StaffAdvanceRepayment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<Payslip>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<PayslipLine>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<AttendanceEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicHoliday>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WorkingHoursTemplate>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);

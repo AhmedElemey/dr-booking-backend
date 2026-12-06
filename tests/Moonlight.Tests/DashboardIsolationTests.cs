@@ -67,6 +67,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/attendance",
         "GET /api/v1/dashboard/advances",
         "GET /api/v1/dashboard/advances/balances",
+        "GET /api/v1/dashboard/payslips",
     ];
 
     // The staff routes that take an id: the clinic admin gets 404 for clinic B's id, everyone else is refused by role.
@@ -87,6 +88,16 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/advances/{id}",
         "POST /api/v1/dashboard/advances",
         "POST /api/v1/dashboard/advances/{id}/cancel",
+        "POST /api/v1/dashboard/payslips",
+        "GET /api/v1/dashboard/payslips/suggestion",
+        "GET /api/v1/dashboard/payslips/{id}",
+        "PUT /api/v1/dashboard/payslips/{id}",
+        "POST /api/v1/dashboard/payslips/{id}/lines",
+        "POST /api/v1/dashboard/payslips/{id}/lines/{lineId}/cancel",
+        "POST /api/v1/dashboard/payslips/{id}/finalize",
+        "POST /api/v1/dashboard/payslips/{id}/mark-paid",
+        "POST /api/v1/dashboard/payslips/{id}/reopen",
+        "GET /api/v1/dashboard/payslips/{id}/print",
     ];
 
     // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.
@@ -125,6 +136,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private Guid _providerId;
     private Guid _staffB;
     private Guid _advanceB;
+    private Guid _payslipB;
+    private Guid _payslipLineB;
 
     public async Task InitializeAsync()
     {
@@ -174,6 +187,36 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             d.StaffAdvances.Add(advance);
             await d.SaveChangesAsync();
             _advanceB = advance.Id;
+
+            // Clinic B's own payslip, with a bonus line: clinic A must never reach it either.
+            var payslip = new Payslip
+            {
+                ClinicId = _clinicB.Id,
+                StaffMemberId = row.Id,
+                PeriodYear = _factory.Clock.UtcNow.Year,
+                PeriodMonth = _factory.Clock.UtcNow.Month,
+                BaseSalaryEgp = 5000m,
+                Status = PayslipStatus.Draft,
+                CreatedByUserId = row.Id,
+                CreatedAt = _factory.Clock.UtcNow,
+                UpdatedAt = _factory.Clock.UtcNow,
+            };
+            d.Payslips.Add(payslip);
+            await d.SaveChangesAsync();
+            var line = new PayslipLine
+            {
+                ClinicId = _clinicB.Id,
+                PayslipId = payslip.Id,
+                Kind = PayslipLineKind.Bonus,
+                AmountEgp = 100m,
+                Reason = "clinic B bonus",
+                CreatedByUserId = row.Id,
+                CreatedAt = _factory.Clock.UtcNow,
+            };
+            d.PayslipLines.Add(line);
+            await d.SaveChangesAsync();
+            _payslipB = payslip.Id;
+            _payslipLineB = line.Id;
             return row.Id;
         });
         _patientB = await _world.NewPatientAsync();
@@ -452,6 +495,19 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["POST /api/v1/dashboard/advances"] = s => s.PostAsync("/api/v1/dashboard/advances", new { staffMemberId = _staffB, amountEgp = 500m }),
             ["POST /api/v1/dashboard/advances/{id}/cancel"] = s => s.PostAsync($"/api/v1/dashboard/advances/{_advanceB}/cancel", new { reason = "clinic A was here" }),
 
+            // payslips: the month clinic B recorded for its own staff
+            ["GET /api/v1/dashboard/payslips"] = s => s.GetAsync("/api/v1/dashboard/payslips"),
+            ["POST /api/v1/dashboard/payslips"] = s => s.PostAsync("/api/v1/dashboard/payslips", new { staffMemberId = _staffB }),
+            ["GET /api/v1/dashboard/payslips/suggestion"] = s => s.GetAsync($"/api/v1/dashboard/payslips/suggestion?staffMemberId={_staffB}"),
+            ["GET /api/v1/dashboard/payslips/{id}"] = s => s.GetAsync($"/api/v1/dashboard/payslips/{_payslipB}"),
+            ["PUT /api/v1/dashboard/payslips/{id}"] = s => s.PutAsync($"/api/v1/dashboard/payslips/{_payslipB}", new { notes = "clinic A was here" }),
+            ["POST /api/v1/dashboard/payslips/{id}/lines"] = s => s.PostAsync($"/api/v1/dashboard/payslips/{_payslipB}/lines", new { kind = "Deduction", amountEgp = 50m, reason = "clinic A was here" }),
+            ["POST /api/v1/dashboard/payslips/{id}/lines/{lineId}/cancel"] = s => s.PostAsync($"/api/v1/dashboard/payslips/{_payslipB}/lines/{_payslipLineB}/cancel", new { reason = "clinic A was here" }),
+            ["POST /api/v1/dashboard/payslips/{id}/finalize"] = s => s.PostAsync($"/api/v1/dashboard/payslips/{_payslipB}/finalize"),
+            ["POST /api/v1/dashboard/payslips/{id}/mark-paid"] = s => s.PostAsync($"/api/v1/dashboard/payslips/{_payslipB}/mark-paid", new { method = "cash" }),
+            ["POST /api/v1/dashboard/payslips/{id}/reopen"] = s => s.PostAsync($"/api/v1/dashboard/payslips/{_payslipB}/reopen", new { reason = "clinic A was here" }),
+            ["GET /api/v1/dashboard/payslips/{id}/print"] = s => s.GetAsync($"/api/v1/dashboard/payslips/{_payslipB}/print"),
+
             // attendance
             ["GET /api/v1/dashboard/attendance"] = s => s.GetAsync($"/api/v1/dashboard/attendance?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
             ["POST /api/v1/dashboard/attendance/check-in"] = s => s.PostAsync("/api/v1/dashboard/attendance/check-in", new { staffMemberId = _staffB }),
@@ -491,6 +547,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         yield return ("review", _reviewB);
         yield return ("campaign", _campaignB);
         yield return ("waiting", _waitingB);
+        yield return ("payslip", _payslipB);
         yield return ("patient", _patientB.User!.Id);
     }
 
@@ -583,6 +640,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             (await d.WorkingHoursTemplates.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.RecallCampaigns.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.WaitingListEntries.CountAsync(x => x.DoctorId == _doctorB.Id)).ToString(),
+            (await d.Payslips.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.PayslipLines.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             // A row written into clinic A for patient B would not show in any count above.
             (await d.PatientRecordEntries.CountAsync(x => x.PatientUserId == patientB && x.ClinicId == _clinicA.Id)).ToString(),
             (await d.ToothEntries.CountAsync(x => x.PatientUserId == patientB && x.ClinicId == _clinicA.Id)).ToString(),
@@ -751,6 +810,17 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/advances/{id}",
         "POST /api/v1/dashboard/advances",
         "POST /api/v1/dashboard/advances/{id}/cancel",
+        "GET /api/v1/dashboard/payslips",
+        "POST /api/v1/dashboard/payslips",
+        "GET /api/v1/dashboard/payslips/suggestion",
+        "GET /api/v1/dashboard/payslips/{id}",
+        "PUT /api/v1/dashboard/payslips/{id}",
+        "POST /api/v1/dashboard/payslips/{id}/lines",
+        "POST /api/v1/dashboard/payslips/{id}/lines/{lineId}/cancel",
+        "POST /api/v1/dashboard/payslips/{id}/finalize",
+        "POST /api/v1/dashboard/payslips/{id}/mark-paid",
+        "POST /api/v1/dashboard/payslips/{id}/reopen",
+        "GET /api/v1/dashboard/payslips/{id}/print",
     ];
 
     [Fact]
