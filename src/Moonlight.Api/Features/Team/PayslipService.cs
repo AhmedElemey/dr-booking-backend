@@ -570,18 +570,22 @@ public sealed class PayslipService(
         var daily = decimal.Round(baseSalary / DaysInSalaryMonth, 2);
         var suggested = decimal.Round(daily * report.AbsentDays, 2);
 
+        var scheduledDays = report.Days.Count(d => d.Scheduled);
+
         return new PayslipSuggestionDto(
             staff.Id,
             staff.FullName,
             y,
             m,
             baseSalary,
-            report.Days.Count(d => d.Scheduled),
+            scheduledDays,
             report.AbsentDays,
             report.LateMinutes,
             report.MinutesWorked,
             suggested,
             await OutstandingAsync(staff.Id, ct),
+            // The dashboard words this itself; the sentence below is what an older client still shows.
+            scheduledDays == 0 ? PayslipNoteCodes.NoSchedule : PayslipNoteCodes.Attendance,
             "A suggestion only: the deduction is entered by hand, with a reason.");
     }
 

@@ -78,7 +78,7 @@ internal static class PayslipPrint
             <body>
             <main>
             <h1>كشف مرتب</h1>
-            <p class="clinic">{{Escape(clinic.NameAr)}} — {{Escape(clinic.Phone)}}</p>
+            <p class="clinic">{{Escape(clinic.NameAr)}} — <span dir="ltr">{{Escape(clinic.Phone)}}</span></p>
             <div class="who">
             <div><b>الاسم</b>{{Escape(payslip.StaffName)}}</div>
             <div><b>الوظيفة</b>{{Escape(payslip.JobTitle)}}</div>

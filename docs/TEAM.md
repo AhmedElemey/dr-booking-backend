@@ -100,7 +100,7 @@ All under `/api/v1/dashboard/payslips`. Money is EGP, the month is `year` and `m
 |---|---|
 | `GET /payslips?staffMemberId=&status=&year=&month=&page=` | the clinic's payslips, newest month first; total in `X-Total-Count` |
 | `POST /payslips` | open the month's draft; the base is the salary in force at the end of that month (201) |
-| `GET /payslips/suggestion?staffMemberId=&year=&month=` | the month's attendance: days expected, days absent, minutes late, and the deduction one day's pay per absent day would mean |
+| `GET /payslips/suggestion?staffMemberId=&year=&month=` | the month's attendance: days expected, days absent, minutes late, and the deduction one day's pay per absent day would mean. `noteCode` is `noSchedule` or `attendance`, the sentence the dashboard words itself; `note` carries the English sentence for an older client |
 | `GET /payslips/{id}` | one payslip with its lines and the instalments it took |
 | `PUT /payslips/{id}` | the note on a draft |
 | `POST /payslips/{id}/lines` | a bonus or a deduction on a draft, with a reason (201) |
