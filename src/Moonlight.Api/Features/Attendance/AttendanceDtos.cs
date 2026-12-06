@@ -20,4 +20,8 @@ public sealed record StaffAttendanceDto(Guid StaffMemberId, string FullName, int
 /// that carries its own offset the admin is fixing a day that was not recorded when it happened, the reason is required,
 /// and the change is audited.
 /// </summary>
-public sealed record StaffCheckDto(Guid StaffMemberId, string? Note, DateTimeOffset? At, string? Reason);
+public sealed record StaffCheckDto(
+    Guid StaffMemberId,
+    string? Note,
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(OffsetInstantConverter))] DateTimeOffset? At,
+    string? Reason);
