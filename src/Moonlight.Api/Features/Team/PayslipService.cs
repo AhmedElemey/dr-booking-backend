@@ -134,7 +134,16 @@ public sealed class PayslipService(
         db.ClinicAuditLog.Add(ClinicAudit.Record(
             clinicId, current.Id, ClinicAudit.PayslipEntity, payslip.Id, "opened", now, after: Snapshot(payslip)));
 
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            // Two requests opened the same month at once: the index let one in, the other gets the answer a repeat gets.
+            throw new ApiException(ErrorCodes.PayslipExists);
+        }
+
         return (await ToDtosAsync([payslip], ct))[0];
     }
 
