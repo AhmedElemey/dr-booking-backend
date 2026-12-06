@@ -13,6 +13,9 @@ public static class ClinicAudit
     /// <summary>Entity names are the row's own word for itself, not the route.</summary>
     public const string StaffEntity = "staffMember";
 
+    /// <summary>An advance is audited as its own row, not as part of the staff record it was given to.</summary>
+    public const string AdvanceEntity = "staffAdvance";
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static ClinicAuditEntry Record(

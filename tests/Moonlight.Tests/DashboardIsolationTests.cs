@@ -65,6 +65,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/staff",
         "GET /api/v1/dashboard/staff/linkable",
         "GET /api/v1/dashboard/attendance",
+        "GET /api/v1/dashboard/advances",
+        "GET /api/v1/dashboard/advances/balances",
     ];
 
     // The staff routes that take an id: the clinic admin gets 404 for clinic B's id, everyone else is refused by role.
@@ -82,6 +84,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/attendance/check-out",
         "GET /api/v1/dashboard/attendance/schedule/{staffMemberId}",
         "PUT /api/v1/dashboard/attendance/schedule/{staffMemberId}",
+        "GET /api/v1/dashboard/advances/{id}",
+        "POST /api/v1/dashboard/advances",
+        "POST /api/v1/dashboard/advances/{id}/cancel",
     ];
 
     // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.
@@ -119,6 +124,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private Guid _waitingB;
     private Guid _providerId;
     private Guid _staffB;
+    private Guid _advanceB;
 
     public async Task InitializeAsync()
     {
@@ -152,6 +158,22 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             };
             d.StaffMembers.Add(row);
             await d.SaveChangesAsync();
+
+            // Money clinic B handed its own staff: clinic A must never reach it.
+            var advance = new StaffAdvance
+            {
+                ClinicId = _clinicB.Id,
+                StaffMemberId = row.Id,
+                AmountEgp = 700m,
+                GivenOn = DateOnly.FromDateTime(_factory.Clock.UtcNow),
+                Status = AdvanceStatus.Open,
+                CreatedByUserId = row.Id,
+                CreatedAt = _factory.Clock.UtcNow,
+                UpdatedAt = _factory.Clock.UtcNow,
+            };
+            d.StaffAdvances.Add(advance);
+            await d.SaveChangesAsync();
+            _advanceB = advance.Id;
             return row.Id;
         });
         _patientB = await _world.NewPatientAsync();
@@ -422,6 +444,13 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["DELETE /api/v1/dashboard/staff/{id}/link"] = s => s.DeleteAsync($"/api/v1/dashboard/staff/{_staffB}/link"),
             ["GET /api/v1/dashboard/staff/{id}/salary-history"] = s => s.GetAsync($"/api/v1/dashboard/staff/{_staffB}/salary-history"),
             ["GET /api/v1/dashboard/staff/{id}/audit"] = s => s.GetAsync($"/api/v1/dashboard/staff/{_staffB}/audit"),
+
+            // advances: the money clinic B handed its own staff
+            ["GET /api/v1/dashboard/advances"] = s => s.GetAsync("/api/v1/dashboard/advances"),
+            ["GET /api/v1/dashboard/advances/balances"] = s => s.GetAsync("/api/v1/dashboard/advances/balances"),
+            ["GET /api/v1/dashboard/advances/{id}"] = s => s.GetAsync($"/api/v1/dashboard/advances/{_advanceB}"),
+            ["POST /api/v1/dashboard/advances"] = s => s.PostAsync("/api/v1/dashboard/advances", new { staffMemberId = _staffB, amountEgp = 500m }),
+            ["POST /api/v1/dashboard/advances/{id}/cancel"] = s => s.PostAsync($"/api/v1/dashboard/advances/{_advanceB}/cancel", new { reason = "clinic A was here" }),
 
             // attendance
             ["GET /api/v1/dashboard/attendance"] = s => s.GetAsync($"/api/v1/dashboard/attendance?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
@@ -717,6 +746,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/attendance/check-out",
         "GET /api/v1/dashboard/attendance/schedule/{staffMemberId}",
         "PUT /api/v1/dashboard/attendance/schedule/{staffMemberId}",
+        "GET /api/v1/dashboard/advances",
+        "GET /api/v1/dashboard/advances/balances",
+        "GET /api/v1/dashboard/advances/{id}",
+        "POST /api/v1/dashboard/advances",
+        "POST /api/v1/dashboard/advances/{id}/cancel",
     ];
 
     [Fact]
