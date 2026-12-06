@@ -85,15 +85,16 @@ public sealed class FeaturesEndpointTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Features_are_public_cacheable_and_default_to_the_clinic_config()
+    public async Task Features_are_never_cached_and_default_to_the_clinic_config()
     {
         using var client = _plain.CreateClient();
         using var response = await client.GetAsync("/api/v1/features");
         var body = await new Session(client).GetAsync("/api/v1/features");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(TimeSpan.FromSeconds(60), response.Headers.CacheControl?.MaxAge);
-        Assert.True(response.Headers.CacheControl!.Public);
+        Assert.False(response.Headers.CacheControl!.Public);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        Assert.Null(response.Headers.CacheControl!.MaxAge);
         Assert.Equal("defaults", body["source"].GetString());
         Assert.DoesNotContain(body["updatedAt"].GetString()!, "0001");
         var features = body["features"];
