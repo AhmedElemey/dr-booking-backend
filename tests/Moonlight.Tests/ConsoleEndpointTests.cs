@@ -593,6 +593,15 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
     }
 
     /// <summary>
+    /// Rows for one action, written by one actor. The test database is shared between tests, so a platform-level row
+    /// another test wrote is not this test's to count: scope to the admin this test signed in as.
+    /// </summary>
+    private static async Task<JsonElement[]> RowsOfActorAsync(HttpClient client, string action, string actor) =>
+        (await AllRowsAsync(client))
+            .Where(r => r.GetProperty("action").GetString() == action && r.GetProperty("actor").GetString() == actor)
+            .ToArray();
+
+    /// <summary>
     /// A console row answers five things: who did it, when, on which clinic, and what changed from what to what. Every
     /// action the console takes is checked against the same shape here.
     /// </summary>
@@ -791,7 +800,7 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
 
         // A password change belongs to the platform admin, not to a clinic.
         var details = AssertRow(
-            Assert.Single(await RowsOfAsync(client, null, "admin.password.changed")),
+            Assert.Single(await RowsOfActorAsync(client, "admin.password.changed", EmailFor(phone))),
             "admin.password.changed", EmailFor(phone), null, factory);
         Assert.NotEqual(Guid.Empty, details.GetProperty("userId").GetGuid());
         // Nothing about the password itself is ever written down.
@@ -848,7 +857,7 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
             (await client.PatchAsJsonAsync($"/api/v1/admin/users/{userId}/active", new { isActive = false })).StatusCode);
 
         var off = AssertRow(
-            Assert.Single(await RowsOfAsync(client, null, "user.deactivated")),
+            Assert.Single(await RowsOfActorAsync(client, "user.deactivated", console.Email)),
             "user.deactivated", console.Email, null, factory);
         Assert.Equal(userId, off.GetProperty("userId").GetGuid());
         Assert.Equal("ClinicStaff", off.GetProperty("role").GetString());
@@ -859,13 +868,13 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         Assert.Equal(
             HttpStatusCode.OK,
             (await client.PatchAsJsonAsync($"/api/v1/admin/users/{userId}/active", new { isActive = false })).StatusCode);
-        Assert.Single(await RowsOfAsync(client, null, "user.deactivated"));
+        Assert.Single(await RowsOfActorAsync(client, "user.deactivated", console.Email));
 
         Assert.Equal(
             HttpStatusCode.OK,
             (await client.PatchAsJsonAsync($"/api/v1/admin/users/{userId}/active", new { isActive = true })).StatusCode);
         var on = AssertRow(
-            Assert.Single(await RowsOfAsync(client, null, "user.activated")),
+            Assert.Single(await RowsOfActorAsync(client, "user.activated", console.Email)),
             "user.activated", console.Email, null, factory);
         Assert.False(on.GetProperty("from").GetBoolean());
         Assert.True(on.GetProperty("to").GetBoolean());
