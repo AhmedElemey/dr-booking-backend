@@ -267,7 +267,24 @@ public sealed class AttendanceService(
 
         var now = clock.GetUtcNow().UtcDateTime;
         var when = CorrectedTime(at, reason, now);
-        open.CheckedOutAt = when < open.CheckedInAt ? open.CheckedInAt : when;
+        var closes = when < open.CheckedInAt ? open.CheckedInAt : when;
+
+        // A corrected check-out stretches the entry to the instant it names, so it must not reach into an entry the
+        // person already has: those hours would be counted twice.
+        if (at is not null)
+        {
+            var overlaps = await db.AttendanceEntries
+                .AnyAsync(a => a.StaffMemberId == staff.Id
+                    && a.Id != open.Id
+                    && a.CheckedInAt <= closes
+                    && (a.CheckedOutAt == null || a.CheckedOutAt >= open.CheckedInAt), ct);
+            if (overlaps)
+            {
+                throw new ApiException(ErrorCodes.InvalidTransition, "The correction would overlap an entry that is already recorded.");
+            }
+        }
+
+        open.CheckedOutAt = closes;
         open.UpdatedAt = now;
         if (at is not null)
         {

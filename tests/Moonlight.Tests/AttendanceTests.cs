@@ -170,6 +170,46 @@ public class AttendanceTests(PostgresFixture db) : AppointmentTestBase(db)
     }
 
     [Fact]
+    public async Task A_corrected_check_out_cannot_reach_into_another_entry()
+    {
+        TeamManagement();
+        Factory.Clock.Set(CairoAt("2026-03-02", 9, 0));
+        var id = await NewStaffMemberAsync();
+        Assert.Equal(201, (await ClinicAdmin.PostAsync($"{Route}/check-in", new { staffMemberId = id })).StatusCode);
+        Factory.Clock.Set(CairoAt("2026-03-02", 12, 0));
+        Assert.Equal(200, (await ClinicAdmin.PostAsync($"{Route}/check-out", new { staffMemberId = id })).StatusCode);
+
+        // A corrected check-in before that entry leaves a second one open, and a corrected check-out that reaches past
+        // 09:00 would count the morning twice.
+        Factory.Clock.Set(CairoAt("2026-03-02", 18, 0));
+        var earlier = await ClinicAdmin.PostAsync($"{Route}/check-in", new
+        {
+            staffMemberId = id,
+            at = CairoAt("2026-03-02", 8, 0).ToString("O"),
+            reason = "forgot to clock in",
+        });
+        Assert.Equal(201, earlier.StatusCode);
+
+        var overlapping = await ClinicAdmin.PostAsync($"{Route}/check-out", new
+        {
+            staffMemberId = id,
+            at = CairoAt("2026-03-02", 13, 0).ToString("O"),
+            reason = "forgot to clock out",
+        });
+        Assert.Equal(409, overlapping.StatusCode);
+        Assert.Equal("INVALID_TRANSITION", overlapping.Body.GetProperty("code").GetString());
+
+        // Closing it before the morning entry starts goes through.
+        var fine = await ClinicAdmin.PostAsync($"{Route}/check-out", new
+        {
+            staffMemberId = id,
+            at = CairoAt("2026-03-02", 8, 30).ToString("O"),
+            reason = "forgot to clock out",
+        });
+        Assert.Equal(200, fine.StatusCode);
+    }
+
+    [Fact]
     public async Task A_correction_keeps_the_offset_it_was_sent_with_and_a_bare_clock_is_refused()
     {
         TeamManagement();
