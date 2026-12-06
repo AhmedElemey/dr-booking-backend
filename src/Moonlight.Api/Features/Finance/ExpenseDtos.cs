@@ -26,7 +26,14 @@ public sealed record ExpenseDto(
     DateTime? VoidedAt,
     string? VoidedReason,
     Guid CreatedByUserId,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    bool HasReceipt,
+    string? ReceiptFileName,
+    long? ReceiptBytes,
+    DateTime? ReceiptUploadedAt);
+
+/// <summary>The receipt of an expense as the upload answers it: where to read it back, what it was called, its size.</summary>
+public sealed record ExpenseReceiptDto(string Url, string FileName, long Bytes);
 
 /// <summary>A new expense. The category must be one of this clinic's, and not the salaries one.</summary>
 public sealed record CreateExpenseDto(Guid? CategoryId, decimal? AmountEgp, DateOnly? SpentOn, string? Note);

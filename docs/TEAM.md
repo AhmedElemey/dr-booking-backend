@@ -148,7 +148,7 @@ books are its own). Clinic admins only.
 | table | holds |
 | --- | --- |
 | `clinic_expense_categories` | one row per kind of spending, per clinic: the owner's five (`إيجار`, `خامات`, `مرتبات`, `صيانة`, `أخرى`) created the first time a clinic reads them, plus whatever the clinic adds. `مرتبات` is the system one |
-| `clinic_expenses` | amount, the day it was spent, a note, the category, `Recorded` or `Voided`, and `payslip_id` on the automatic salaries row |
+| `clinic_expenses` | amount, the day it was spent, a note, the category, `Recorded` or `Voided`, `payslip_id` on the automatic salaries row, and the receipt: its key, content type, the name the admin gave it, its size and when it was attached |
 
 | route | does |
 | --- | --- |
@@ -159,6 +159,8 @@ books are its own). Clinic admins only.
 | `GET /expenses/categories` | the clinic's categories, with the five defaults created the first time they are read |
 | `POST /expenses/categories` | `{ name }`: a category of the clinic's own; a name already in use answers `409 EXPENSE_CATEGORY_EXISTS` |
 | `GET /expenses/money-out?from=&to=` | the money-out view; this month when the range is left out |
+| `PUT /expenses/{id}/receipt` | multipart `file`: pdf, jpg or png, at most 10 MB, the type read from the bytes. A second upload replaces the first |
+| `GET /expenses/{id}/receipt` | the file itself, through the authorized route with the bearer token |
 
 ### Money out
 
@@ -170,3 +172,15 @@ books are its own). Clinic admins only.
   reads month by month.
 - Nothing is deleted. A mistake is voided with a reason, in the clinic audit, and the row keeps its place in the trail.
 - An id of another clinic is `404 NOT_FOUND`, never `403`, and the category a row is recorded in must be the clinic's own.
+
+### Receipts
+
+- The file goes into the private record bucket (`Storage:RecordsPath`, the same one patient attachments use), so the
+  nightly file backup carries it too: a receipt is in the backup set, and a restore brings it back with the patient files.
+- It is read back through `GET /expenses/{id}/receipt` with the bearer token, `private, no-store`. The bucket is not
+  reachable from a browser, so there is no link to leak.
+- Attaching a receipt and replacing one are both written to the clinic audit (`receiptAttached`, `receiptReplaced`) with
+  the key, the name and the size of what was there before and what replaced it.
+- Replacing a receipt does not delete the old file: it stays in the bucket and its key stays in the audit row. Only a file
+  written by a failed save is removed.
+- A voided expense and the automatic salaries row have no receipt route: `409 INVALID_TRANSITION`.

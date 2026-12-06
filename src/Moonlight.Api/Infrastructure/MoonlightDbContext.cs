@@ -430,6 +430,9 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(x => x.AmountEgp).HasPrecision(12, 2);
             e.Property(x => x.Note).HasMaxLength(500);
             e.Property(x => x.VoidedReason).HasMaxLength(500);
+            e.Property(x => x.ReceiptFile).HasMaxLength(120);
+            e.Property(x => x.ReceiptContentType).HasMaxLength(60);
+            e.Property(x => x.ReceiptFileName).HasMaxLength(120);
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(x => new { x.ClinicId, x.SpentOn });
             e.HasIndex(x => new { x.CategoryId, x.SpentOn });

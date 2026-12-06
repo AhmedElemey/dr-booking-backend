@@ -1,10 +1,13 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Records;
 using Moonlight.Api.Features.Team;
 using Moonlight.Api.Infrastructure;
+using Moonlight.Api.Infrastructure.Storage;
 
 namespace Moonlight.Api.Features.Finance;
 
@@ -14,9 +17,18 @@ namespace Moonlight.Api.Features.Finance;
 /// payslip), and the money-out view leaves those rows out of the expenses total because the payslip's own net already
 /// counts that money. An advance is not an expense either: it is money out on the day it was handed over.
 /// </summary>
-public sealed class ExpenseService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, TimeProvider clock)
+public sealed class ExpenseService(
+    MoonlightDbContext db,
+    DashboardScope scope,
+    CurrentUser current,
+    IRecordFileStorage storage,
+    IOptions<StorageOptions> storageOptions,
+    TimeProvider clock)
 {
     private const decimal MaxAmountEgp = 9_999_999_999.99m;
+
+    /// <summary>A receipt is a photo or a scan of a paper: the same 10 MB the patient files allow.</summary>
+    public const int MaxReceiptBytes = 10 * 1024 * 1024;
 
     /// <summary>What every clinic starts with, in the owner's words (decision 14). Only salaries is the system one.</summary>
     private static readonly (string Name, bool IsSystem)[] DefaultCategories =
@@ -400,6 +412,143 @@ public sealed class ExpenseService(MoonlightDbContext db, DashboardScope scope, 
             ?? throw ApiException.NotFound();
     }
 
+    /// <summary>
+    /// Attach the receipt of an expense (pdf, jpg or png, at most 10 MB), replacing the previous one. The file goes into
+    /// the private bucket the patient files use and is only ever read back through the API, so it is never public.
+    /// </summary>
+    public async Task<ExpenseReceiptDto> UploadReceiptAsync(Guid id, IFormFile? file, CancellationToken ct)
+    {
+        await scope.RequireClinicAdminAsync(ct);
+        var expense = await RequireExpenseAsync(id, ct);
+        if (expense.Status != ExpenseStatus.Recorded)
+        {
+            throw new ApiException(ErrorCodes.InvalidTransition, "This expense is voided: its receipt is not changed.");
+        }
+
+        if (expense.PayslipId is not null)
+        {
+            throw new ApiException(ErrorCodes.InvalidTransition, "This expense belongs to a payslip: its receipt is not attached here.");
+        }
+
+        if (file is null || file.Length == 0)
+        {
+            throw ApiException.Validation("file", "A pdf, jpg or png file is required.");
+        }
+
+        if (file.Length > MaxReceiptBytes)
+        {
+            throw ApiException.Validation("file", "The file must be 10 MB or smaller.");
+        }
+
+        await using var stream = file.OpenReadStream();
+        var header = new byte[8];
+        var read = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, ct);
+        var extension = DetectReceipt(header.AsSpan(0, read))
+            ?? throw ApiException.Validation("file", "Only pdf, jpg and png files are accepted.");
+        stream.Position = 0;
+
+        var previous = expense.ReceiptFile is null
+            ? null
+            : new { Key = expense.ReceiptFile, FileName = expense.ReceiptFileName, Bytes = expense.ReceiptBytes };
+        var key = await storage.SaveAsync($"expense-{expense.Id:N}-{Guid.NewGuid():N}.{extension}", stream, ct);
+        var now = clock.GetUtcNow().UtcDateTime;
+        expense.ReceiptFile = key;
+        expense.ReceiptContentType = ReceiptContentTypeOf(extension);
+        expense.ReceiptFileName = ReceiptFileName(file.FileName);
+        expense.ReceiptBytes = file.Length;
+        expense.ReceiptUploadedAt = now;
+        expense.UpdatedAt = now;
+
+        // A receipt is a money document: attaching one, or swapping it for another, is written down. The old file stays in
+        // the private bucket, and its key lives in this row: nothing is deleted, so the swapped-out receipt is still there.
+        db.ClinicAuditLog.Add(ClinicAudit.Record(
+            expense.ClinicId,
+            current.Id,
+            ClinicAudit.ExpenseEntity,
+            expense.Id,
+            previous is null ? "receiptAttached" : "receiptReplaced",
+            now,
+            previous,
+            new { Key = key, FileName = expense.ReceiptFileName, expense.ReceiptBytes }));
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            // Only the file this call wrote is removed: the one the row still points at is untouched.
+            await TryDeleteReceiptAsync(key);
+            throw;
+        }
+
+        return ReceiptOf(expense);
+    }
+
+    /// <summary>The receipt of an expense. An expense of another clinic, or one with no receipt, is not found.</summary>
+    public async Task<AttachmentFileResult> OpenReceiptAsync(Guid id, CancellationToken ct)
+    {
+        await scope.RequireClinicAdminAsync(ct);
+        var expense = await RequireExpenseAsync(id, ct);
+        var stream = expense.ReceiptFile is null ? null : await storage.OpenAsync(expense.ReceiptFile, ct);
+        return stream is null
+            ? throw ApiException.NotFound()
+            : new AttachmentFileResult(stream, expense.ReceiptContentType ?? "application/octet-stream", expense.ReceiptFileName ?? "receipt");
+    }
+
+    private ExpenseReceiptDto ReceiptOf(ClinicExpense expense) => new(
+        storageOptions.Value.PublicBaseUrl.TrimEnd('/') + $"/api/v1/dashboard/expenses/{expense.Id}/receipt",
+        expense.ReceiptFileName ?? "receipt",
+        expense.ReceiptBytes ?? 0);
+
+    private static string? DetectReceipt(ReadOnlySpan<byte> header)
+    {
+        if (header.Length >= 4 && header[0] == 0x25 && header[1] == 0x50 && header[2] == 0x44 && header[3] == 0x46)
+        {
+            return "pdf";
+        }
+
+        if (header.Length >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF)
+        {
+            return "jpg";
+        }
+
+        return header.Length >= 8 && header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47
+            ? "png"
+            : null;
+    }
+
+    private static string ReceiptContentTypeOf(string extension) => extension switch
+    {
+        "pdf" => "application/pdf",
+        "jpg" => "image/jpeg",
+        _ => "image/png",
+    };
+
+    // What the admin called the file, kept for the download name and nothing else.
+    private static string ReceiptFileName(string? name)
+    {
+        var trimmed = Path.GetFileName(name ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            return "receipt";
+        }
+
+        return trimmed.Length <= 120 ? trimmed : trimmed[^120..];
+    }
+
+    private async Task TryDeleteReceiptAsync(string key)
+    {
+        try
+        {
+            await storage.DeleteAsync(key, CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            // An orphaned file in the bucket is better than a failed upload or a row that points at nothing.
+        }
+    }
+
     private async Task<IReadOnlyList<ExpenseDto>> ToDtosAsync(IReadOnlyList<ClinicExpense> rows, CancellationToken ct)
     {
         if (rows.Count == 0)
@@ -455,5 +604,9 @@ public sealed class ExpenseService(MoonlightDbContext db, DashboardScope scope, 
         expense.VoidedAt,
         expense.VoidedReason,
         expense.CreatedByUserId,
-        expense.CreatedAt);
+        expense.CreatedAt,
+        expense.ReceiptFile is not null,
+        expense.ReceiptFileName,
+        expense.ReceiptBytes,
+        expense.ReceiptUploadedAt);
 }

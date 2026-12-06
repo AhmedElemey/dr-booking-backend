@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
@@ -263,6 +264,61 @@ public class ExpenseTests(PostgresFixture db) : AppointmentTestBase(db)
 
         var fine = await ClinicAdmin.GetAsync($"{Route}/money-out?from={today.AddMonths(-23):yyyy-MM-dd}&to={today:yyyy-MM-dd}");
         Assert.Equal(200, fine.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_receipt_is_uploaded_privately_and_read_back_through_the_route()
+    {
+        FinanceOn();
+        var id = await RecordAsync("إيجار", 250m, Today());
+
+        async Task<HttpResponseMessage> UploadAsync(string name, string type, byte[] bytes)
+        {
+            using var form = new MultipartFormDataContent();
+            var file = new ByteArrayContent(bytes);
+            file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(type);
+            form.Add(file, "file", name);
+            return await ClinicAdmin.Client.PutAsync($"{Route}/{id}/receipt", form);
+        }
+
+        var pdf = "%PDF-1.4\n%test\n"u8.ToArray();
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await UploadAsync("receipt.pdf", "application/pdf", pdf)).StatusCode);
+
+        var row = await ClinicAdmin.GetAsync($"{Route}/{id}");
+        Assert.True(row.Body.GetProperty("hasReceipt").GetBoolean());
+        Assert.Equal("receipt.pdf", row.Body.GetProperty("receiptFileName").GetString());
+        Assert.Equal(pdf.Length, row.Body.GetProperty("receiptBytes").GetInt32());
+
+        // Attaching a money document is written down.
+        var attached = Assert.Single(await World.WithDbAsync(d => d.ClinicAuditLog.Where(a => a.EntityId == id && a.Action == "receiptAttached").ToListAsync()));
+        Assert.Equal("clinicExpense", attached.Entity);
+        Assert.Contains("receipt.pdf", attached.AfterJson);
+
+        // The bucket stays private: the file comes back through the authorized route, with the bearer token.
+        var download = await ClinicAdmin.Client.GetAsync($"{Route}/{id}/receipt");
+        Assert.Equal(System.Net.HttpStatusCode.OK, download.StatusCode);
+        Assert.Equal(pdf, await download.Content.ReadAsByteArrayAsync());
+
+        // A type the clinic cannot hand in is refused, and the receipt it already has stays.
+        var refused = await UploadAsync("run.exe", "application/octet-stream", [1, 2, 3]);
+        Assert.True((int)refused.StatusCode is 400 or 415 or 422);
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await ClinicAdmin.Client.GetAsync($"{Route}/{id}/receipt")).StatusCode);
+
+        // A second upload replaces the first file rather than stacking a second one, and the swap is written down with the
+        // key of the file it replaced: nothing is deleted, so the audit is where the old receipt still lives.
+        var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0 };
+        Assert.Equal(System.Net.HttpStatusCode.OK, (await UploadAsync("receipt.png", "image/png", png)).StatusCode);
+        var replaced = await ClinicAdmin.GetAsync($"{Route}/{id}");
+        Assert.Equal("receipt.png", replaced.Body.GetProperty("receiptFileName").GetString());
+        Assert.Equal(png.Length, replaced.Body.GetProperty("receiptBytes").GetInt32());
+        var swap = Assert.Single(await World.WithDbAsync(d => d.ClinicAuditLog.Where(a => a.EntityId == id && a.Action == "receiptReplaced").ToListAsync()));
+        Assert.Contains("receipt.pdf", swap.BeforeJson);
+        Assert.Contains("receipt.png", swap.AfterJson);
+
+        // A voided expense keeps the receipt it had: the row is the record, and a receipt is not attached to it after that.
+        Assert.Equal(200, (await ClinicAdmin.PostAsync($"{Route}/{id}/void", new { reason = "recorded twice" })).StatusCode);
+        var afterVoid = await UploadAsync("receipt.jpg", "image/jpeg", [0xFF, 0xD8, 0xFF, 0xE0, 0, 0]);
+        Assert.Equal(409, (int)afterVoid.StatusCode);
     }
 
     [Fact]
