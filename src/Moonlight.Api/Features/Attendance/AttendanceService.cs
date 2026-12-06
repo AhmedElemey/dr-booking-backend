@@ -57,13 +57,13 @@ public sealed class AttendanceService(
         return await ReportAsync(start, end, staffMemberId, ct);
     }
 
-    public async Task<AttendanceEntryDto> CheckInForAsync(Guid staffMemberId, string? note, DateTime? at, string? reason, CancellationToken ct)
+    public async Task<AttendanceEntryDto> CheckInForAsync(Guid staffMemberId, string? note, DateTimeOffset? at, string? reason, CancellationToken ct)
     {
         await scope.RequireClinicAdminAsync(ct);
         return await CheckInAsync(await RequireStaffAsync(staffMemberId, ct), note, at, reason, ct);
     }
 
-    public async Task<AttendanceEntryDto> CheckOutForAsync(Guid staffMemberId, DateTime? at, string? reason, CancellationToken ct)
+    public async Task<AttendanceEntryDto> CheckOutForAsync(Guid staffMemberId, DateTimeOffset? at, string? reason, CancellationToken ct)
     {
         await scope.RequireClinicAdminAsync(ct);
         return await CheckOutAsync(await RequireStaffAsync(staffMemberId, ct), at, reason, ct);
@@ -178,7 +178,7 @@ public sealed class AttendanceService(
     }
 
     /// <summary>A correction sets its own instant and has to say why; a plain check-in or check-out is now.</summary>
-    private static DateTime CorrectedTime(DateTime? at, string? reason, DateTime now)
+    private static DateTime CorrectedTime(DateTimeOffset? at, string? reason, DateTime now)
     {
         if (at is null)
         {
@@ -190,7 +190,8 @@ public sealed class AttendanceService(
             throw new ApiException(ErrorCodes.ValidationFailed, "A correction needs a reason.");
         }
 
-        var when = DateTime.SpecifyKind(at.Value, DateTimeKind.Utc);
+        // The offset is part of the correction: an instant without one is a guess at which wall clock was meant.
+        var when = at.Value.UtcDateTime;
         if (when > now)
         {
             throw new ApiException(ErrorCodes.ValidationFailed, "A correction cannot be in the future.");
@@ -199,7 +200,7 @@ public sealed class AttendanceService(
         return when;
     }
 
-    private async Task<AttendanceEntryDto> CheckInAsync(StaffMember staff, string? note, DateTime? at, string? reason, CancellationToken ct)
+    private async Task<AttendanceEntryDto> CheckInAsync(StaffMember staff, string? note, DateTimeOffset? at, string? reason, CancellationToken ct)
     {
         RequireActive(staff);
         var open = await db.AttendanceEntries.FirstOrDefaultAsync(a => a.StaffMemberId == staff.Id && a.CheckedOutAt == null, ct);
@@ -210,6 +211,21 @@ public sealed class AttendanceService(
 
         var now = clock.GetUtcNow().UtcDateTime;
         var when = CorrectedTime(at, reason, now);
+
+        // A correction that lands inside an entry this person already has would make the day's hours double-count.
+        if (at is not null)
+        {
+            var inside = await db.AttendanceEntries
+                .Where(a => a.StaffMemberId == staff.Id
+                    && a.CheckedInAt <= when
+                    && (a.CheckedOutAt == null || when <= a.CheckedOutAt.Value))
+                .AnyAsync(ct);
+            if (inside)
+            {
+                throw new ApiException(ErrorCodes.InvalidTransition, "The correction falls inside an entry that is already recorded.");
+            }
+        }
+
         var entry = new AttendanceEntry
         {
             ClinicId = staff.ClinicId,
@@ -240,9 +256,9 @@ public sealed class AttendanceService(
         return ToDto(entry);
     }
 
-    private async Task<AttendanceEntryDto> CheckOutAsync(StaffMember staff, DateTime? at, string? reason, CancellationToken ct)
+    private async Task<AttendanceEntryDto> CheckOutAsync(StaffMember staff, DateTimeOffset? at, string? reason, CancellationToken ct)
     {
-        RequireActive(staff);
+        // No Active check here: somebody who has left keeps their last entry open otherwise, and closing it is the fix.
         var open = await db.AttendanceEntries
             .Where(a => a.StaffMemberId == staff.Id && a.CheckedOutAt == null)
             .OrderByDescending(a => a.CheckedInAt)

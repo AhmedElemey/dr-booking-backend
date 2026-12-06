@@ -32,7 +32,8 @@ public class AttendanceController(AttendanceService attendance) : ControllerBase
         attendance.ReportForClinicAsync(from, to, staffMemberId, ct);
 
     /// <summary>
-    /// Clock someone in. A second check-in while one is still open answers 409. With <c>at</c> and <c>reason</c> this is a
+    /// Clock someone in. A second check-in while one is still open answers 409, and so does a correction whose instant
+    /// falls inside an entry already recorded. With <c>at</c>, which carries its offset, and <c>reason</c> this is a
     /// correction for a day that was not recorded when it happened, and it is written to the clinic audit.
     /// </summary>
     [HttpPost("check-in")]
@@ -45,8 +46,9 @@ public class AttendanceController(AttendanceService attendance) : ControllerBase
     }
 
     /// <summary>
-    /// Clock someone out: closes the entry that is open. Nothing open answers 409. With <c>at</c> and <c>reason</c> this is
-    /// a correction, and it is written to the clinic audit.
+    /// Clock someone out: closes the entry that is open. Nothing open answers 409. This still works for somebody who has
+    /// left, so their last entry does not stay open. With <c>at</c>, which carries its offset, and <c>reason</c> this is a
+    /// correction, and it is written to the clinic audit.
     /// </summary>
     [HttpPost("check-out")]
     [ProducesResponseType(typeof(AttendanceEntryDto), StatusCodes.Status200OK)]

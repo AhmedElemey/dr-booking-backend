@@ -117,6 +117,87 @@ public class AttendanceTests(PostgresFixture db) : AppointmentTestBase(db)
     }
 
     [Fact]
+    public async Task An_admin_can_close_the_entry_of_somebody_who_has_left_but_nobody_clocks_them_in_again()
+    {
+        TeamManagement();
+        Factory.Clock.Set(CairoAt("2026-03-02", 9, 0));
+        var id = await NewStaffMemberAsync();
+        Assert.Equal(201, (await ClinicAdmin.PostAsync($"{Route}/check-in", new { staffMemberId = id })).StatusCode);
+
+        // They left the same day with the entry still open. Closing it is the fix, not a refusal.
+        Assert.Equal(200, (await ClinicAdmin.PostAsync($"{StaffRoute}/{id}/end", new { endedOn = "2026-03-02", reason = "left" })).StatusCode);
+        Factory.Clock.Set(CairoAt("2026-03-02", 17, 0));
+        Assert.Equal(200, (await ClinicAdmin.PostAsync($"{Route}/check-out", new { staffMemberId = id })).StatusCode);
+
+        var entries = await World.WithDbAsync(d => d.AttendanceEntries.Where(a => a.StaffMemberId == id).ToListAsync());
+        var entry = Assert.Single(entries);
+        Assert.NotNull(entry.CheckedOutAt);
+        Assert.Equal(480, (entry.CheckedOutAt!.Value - entry.CheckedInAt).TotalMinutes);
+
+        // Coming back in is still refused: they are not on the team any more.
+        Assert.Equal(409, (await ClinicAdmin.PostAsync($"{Route}/check-in", new { staffMemberId = id })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_correction_that_lands_inside_an_entry_already_recorded_is_refused()
+    {
+        TeamManagement();
+        Factory.Clock.Set(CairoAt("2026-03-02", 9, 0));
+        var id = await NewStaffMemberAsync();
+        Assert.Equal(201, (await ClinicAdmin.PostAsync($"{Route}/check-in", new { staffMemberId = id })).StatusCode);
+        Factory.Clock.Set(CairoAt("2026-03-02", 15, 0));
+        Assert.Equal(200, (await ClinicAdmin.PostAsync($"{Route}/check-out", new { staffMemberId = id })).StatusCode);
+
+        // 10:00 sits inside the 09:00-15:00 entry, so a correction there would count the same hour twice.
+        var inside = await ClinicAdmin.PostAsync($"{Route}/check-in", new
+        {
+            staffMemberId = id,
+            at = CairoAt("2026-03-02", 10).ToString("O"),
+            reason = "forgot to clock in",
+        });
+        Assert.Equal(409, inside.StatusCode);
+        Assert.Equal("INVALID_TRANSITION", inside.Body.GetProperty("code").GetString());
+
+        // 16:00 is after it, so the same correction goes through.
+        Factory.Clock.Set(CairoAt("2026-03-02", 18, 0));
+        var after = await ClinicAdmin.PostAsync($"{Route}/check-in", new
+        {
+            staffMemberId = id,
+            at = CairoAt("2026-03-02", 16).ToString("O"),
+            reason = "forgot to clock in again",
+        });
+        Assert.Equal(201, after.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_correction_keeps_the_offset_it_was_sent_with_and_a_bare_clock_is_refused()
+    {
+        TeamManagement();
+        Factory.Clock.Set(CairoAt("2026-03-03", 9, 0));
+        var id = await NewStaffMemberAsync();
+
+        // 10:00 in Cairo, written with its +02:00 offset. Stored as that instant, which is 08:00 UTC, not 10:00 UTC.
+        var created = await ClinicAdmin.PostAsync($"{Route}/check-in", new
+        {
+            staffMemberId = id,
+            at = "2026-03-02T10:00:00+02:00",
+            reason = "forgot to clock in",
+        });
+        Assert.Equal(201, created.StatusCode);
+        var stored = created.Body.GetProperty("checkedInAt").GetDateTime().ToUniversalTime();
+        Assert.Equal(new DateTime(2026, 3, 2, 8, 0, 0, DateTimeKind.Utc), stored);
+
+        // A clock with no offset is a guess at which one was meant, so the request is refused rather than assumed.
+        var bare = await ClinicAdmin.PostAsync($"{Route}/check-in", new
+        {
+            staffMemberId = id,
+            at = "2026-03-02T18:00:00",
+            reason = "forgot to clock in",
+        });
+        Assert.Equal(400, bare.StatusCode);
+    }
+
+    [Fact]
     public async Task An_absence_counts_only_for_days_before_today_that_the_schedule_expects_and_the_hire_dates_cover()
     {
         TeamManagement();
