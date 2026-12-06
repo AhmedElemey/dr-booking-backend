@@ -57,6 +57,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // The clinic's logo and cover are an admin's call: the admin may change them, reception and the doctor are refused.
     private static readonly HashSet<string> ClinicAdminOnlyRoutes =
     [
+        "POST /api/v1/dashboard/expenses/categories",
         "PUT /api/v1/dashboard/clinic/logo",
         "DELETE /api/v1/dashboard/clinic/logo",
         "PUT /api/v1/dashboard/clinic/cover",
@@ -76,6 +77,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // The staff routes that take an id: the clinic admin gets 404 for clinic B's id, everyone else is refused by role.
     private static readonly HashSet<string> ClinicAdminOnlyByIdRoutes =
     [
+        "POST /api/v1/dashboard/expenses",
+        "POST /api/v1/dashboard/expenses/{id}/void",
         "GET /api/v1/dashboard/staff/{id}",
         "PUT /api/v1/dashboard/staff/{id}",
         "POST /api/v1/dashboard/staff/{id}/end",
