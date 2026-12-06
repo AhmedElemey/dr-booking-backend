@@ -57,6 +57,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // The clinic's logo and cover are an admin's call: the admin may change them, reception and the doctor are refused.
     private static readonly HashSet<string> ClinicAdminOnlyRoutes =
     [
+        "POST /api/v1/dashboard/expenses/categories",
         "PUT /api/v1/dashboard/clinic/logo",
         "DELETE /api/v1/dashboard/clinic/logo",
         "PUT /api/v1/dashboard/clinic/cover",
@@ -68,11 +69,16 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/advances",
         "GET /api/v1/dashboard/advances/balances",
         "GET /api/v1/dashboard/payslips",
+        "GET /api/v1/dashboard/expenses",
+        "GET /api/v1/dashboard/expenses/categories",
+        "GET /api/v1/dashboard/expenses/money-out",
     ];
 
     // The staff routes that take an id: the clinic admin gets 404 for clinic B's id, everyone else is refused by role.
     private static readonly HashSet<string> ClinicAdminOnlyByIdRoutes =
     [
+        "POST /api/v1/dashboard/expenses",
+        "POST /api/v1/dashboard/expenses/{id}/void",
         "GET /api/v1/dashboard/staff/{id}",
         "PUT /api/v1/dashboard/staff/{id}",
         "POST /api/v1/dashboard/staff/{id}/end",
@@ -98,6 +104,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/payslips/{id}/mark-paid",
         "POST /api/v1/dashboard/payslips/{id}/reopen",
         "GET /api/v1/dashboard/payslips/{id}/print",
+        "GET /api/v1/dashboard/expenses/{id}",
     ];
 
     // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.
@@ -138,6 +145,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private Guid _advanceB;
     private Guid _payslipB;
     private Guid _payslipLineB;
+    private Guid _expenseCategoryB;
+    private Guid _expenseB;
 
     public async Task InitializeAsync()
     {
@@ -217,6 +226,34 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             await d.SaveChangesAsync();
             _payslipB = payslip.Id;
             _payslipLineB = line.Id;
+
+            // Clinic B's own expenses: a category of its own and a row it spent.
+            var category = new ClinicExpenseCategory
+            {
+                ClinicId = _clinicB.Id,
+                Name = "Clinic B supplies",
+                IsSystem = false,
+                CreatedByUserId = row.Id,
+                CreatedAt = _factory.Clock.UtcNow,
+            };
+            d.ClinicExpenseCategories.Add(category);
+            await d.SaveChangesAsync();
+            var expense = new ClinicExpense
+            {
+                ClinicId = _clinicB.Id,
+                CategoryId = category.Id,
+                AmountEgp = 250m,
+                SpentOn = DateOnly.FromDateTime(_factory.Clock.UtcNow),
+                Note = "clinic B spending",
+                Status = ExpenseStatus.Recorded,
+                CreatedByUserId = row.Id,
+                CreatedAt = _factory.Clock.UtcNow,
+                UpdatedAt = _factory.Clock.UtcNow,
+            };
+            d.ClinicExpenses.Add(expense);
+            await d.SaveChangesAsync();
+            _expenseCategoryB = category.Id;
+            _expenseB = expense.Id;
             return row.Id;
         });
         _patientB = await _world.NewPatientAsync();
@@ -508,6 +545,15 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["POST /api/v1/dashboard/payslips/{id}/reopen"] = s => s.PostAsync($"/api/v1/dashboard/payslips/{_payslipB}/reopen", new { reason = "clinic A was here" }),
             ["GET /api/v1/dashboard/payslips/{id}/print"] = s => s.GetAsync($"/api/v1/dashboard/payslips/{_payslipB}/print"),
 
+            // expenses: the money clinic B spent
+            ["GET /api/v1/dashboard/expenses"] = s => s.GetAsync("/api/v1/dashboard/expenses"),
+            ["GET /api/v1/dashboard/expenses/categories"] = s => s.GetAsync("/api/v1/dashboard/expenses/categories"),
+            ["GET /api/v1/dashboard/expenses/money-out"] = s => s.GetAsync($"/api/v1/dashboard/expenses/money-out?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
+            ["GET /api/v1/dashboard/expenses/{id}"] = s => s.GetAsync($"/api/v1/dashboard/expenses/{_expenseB}"),
+            ["POST /api/v1/dashboard/expenses"] = s => s.PostAsync("/api/v1/dashboard/expenses", new { categoryId = _expenseCategoryB, amountEgp = 100m, spentOn = DateOnly.FromDateTime(_factory.Clock.UtcNow).ToString("yyyy-MM-dd") }),
+            ["POST /api/v1/dashboard/expenses/categories"] = s => s.PostAsync("/api/v1/dashboard/expenses/categories", new { name = $"clinic A {run}" }),
+            ["POST /api/v1/dashboard/expenses/{id}/void"] = s => s.PostAsync($"/api/v1/dashboard/expenses/{_expenseB}/void", new { reason = "clinic A was here" }),
+
             // attendance
             ["GET /api/v1/dashboard/attendance"] = s => s.GetAsync($"/api/v1/dashboard/attendance?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
             ["POST /api/v1/dashboard/attendance/check-in"] = s => s.PostAsync("/api/v1/dashboard/attendance/check-in", new { staffMemberId = _staffB }),
@@ -548,6 +594,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         yield return ("campaign", _campaignB);
         yield return ("waiting", _waitingB);
         yield return ("payslip", _payslipB);
+        yield return ("expense", _expenseB);
         yield return ("patient", _patientB.User!.Id);
     }
 
@@ -638,6 +685,10 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             (await d.Coupons.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.ClinicHolidays.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.WorkingHoursTemplates.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.ClinicExpenses.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.ClinicExpenses.AsNoTracking().FirstAsync(x => x.Id == _expenseB)).Status.ToString(),
+            (await d.ClinicExpenses.AsNoTracking().FirstAsync(x => x.Id == _expenseB)).AmountEgp.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            (await d.ClinicExpenseCategories.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.RecallCampaigns.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.WaitingListEntries.CountAsync(x => x.DoctorId == _doctorB.Id)).ToString(),
             (await d.Payslips.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
@@ -761,6 +812,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // blanket "403 is fine for a doctor": every other route must reach the clinic check and answer 404.
     private static readonly HashSet<string> DoctorRejectedByRole =
     [
+        "POST /api/v1/dashboard/expenses",
+        "POST /api/v1/dashboard/expenses/categories",
+        "POST /api/v1/dashboard/expenses/{id}/void",
         "DELETE /api/v1/dashboard/coupons/{id}",
         "DELETE /api/v1/dashboard/holidays/{id}",
         "DELETE /api/v1/dashboard/insurance-providers/{id}",
@@ -769,6 +823,10 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/coupons",
         "GET /api/v1/dashboard/coupons/{id}",
         "GET /api/v1/dashboard/coupons/{id}/redemptions",
+        "GET /api/v1/dashboard/expenses",
+        "GET /api/v1/dashboard/expenses/categories",
+        "GET /api/v1/dashboard/expenses/money-out",
+        "GET /api/v1/dashboard/expenses/{id}",
         "GET /api/v1/dashboard/insurance-providers",
         "GET /api/v1/dashboard/messages",
         "GET /api/v1/dashboard/recall-campaigns",

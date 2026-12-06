@@ -68,6 +68,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<ClinicAuditEntry> ClinicAuditLog => Set<ClinicAuditEntry>();
 
+    public DbSet<ClinicExpenseCategory> ClinicExpenseCategories => Set<ClinicExpenseCategory>();
+
+    public DbSet<ClinicExpense> ClinicExpenses => Set<ClinicExpense>();
+
     public DbSet<WorkingHoursTemplate> WorkingHoursTemplates => Set<WorkingHoursTemplate>();
 
     public DbSet<WaitingListEntry> WaitingListEntries => Set<WaitingListEntry>();
@@ -414,6 +418,29 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.ToTable(t => t.HasCheckConstraint("ck_payslip_lines_amount", "amount_egp > 0"));
         });
 
+        modelBuilder.Entity<ClinicExpenseCategory>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(60).IsRequired();
+            // One name per clinic: the same kind of spending twice would split a report nobody asked to split.
+            e.HasIndex(x => new { x.ClinicId, x.Name }).IsUnique();
+        });
+
+        modelBuilder.Entity<ClinicExpense>(e =>
+        {
+            e.Property(x => x.AmountEgp).HasPrecision(12, 2);
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.Property(x => x.VoidedReason).HasMaxLength(500);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => new { x.ClinicId, x.SpentOn });
+            e.HasIndex(x => new { x.CategoryId, x.SpentOn });
+            // The automatic salaries row is found from its payslip, so a reopened month can void it.
+            e.HasIndex(x => x.PayslipId);
+            // Money rows are never removed by a delete: a category or a payslip going away must not take an expense with it.
+            e.HasOne<ClinicExpenseCategory>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Payslip>().WithMany().HasForeignKey(x => x.PayslipId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("ck_clinic_expenses_amount", "amount_egp > 0"));
+        });
+
         modelBuilder.Entity<ClinicAuditEntry>(e =>
         {
             e.Property(a => a.Entity).HasMaxLength(50);
@@ -690,5 +717,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<StaffMember>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<StaffSalaryHistory>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicAuditEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<ClinicExpenseCategory>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<ClinicExpense>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
     }
 }

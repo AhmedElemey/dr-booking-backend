@@ -530,6 +530,127 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("clinic_audit_log", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicExpense", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountEgp")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)")
+                        .HasColumnName("amount_egp");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid?>("PayslipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payslip_id");
+
+                    b.Property<DateOnly>("SpentOn")
+                        .HasColumnType("date")
+                        .HasColumnName("spent_on");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<DateTime?>("VoidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("voided_at");
+
+                    b.Property<Guid?>("VoidedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voided_by_user_id");
+
+                    b.Property<string>("VoidedReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("voided_reason");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_expenses");
+
+                    b.HasIndex("PayslipId")
+                        .HasDatabaseName("ix_clinic_expenses_payslip_id");
+
+                    b.HasIndex("CategoryId", "SpentOn")
+                        .HasDatabaseName("ix_clinic_expenses_category_id_spent_on");
+
+                    b.HasIndex("ClinicId", "SpentOn")
+                        .HasDatabaseName("ix_clinic_expenses_clinic_id_spent_on");
+
+                    b.ToTable("clinic_expenses", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_clinic_expenses_amount", "amount_egp > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicExpenseCategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<bool>("IsSystem")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_system");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_expense_categories");
+
+                    b.HasIndex("ClinicId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ix_clinic_expense_categories_clinic_id_name");
+
+                    b.ToTable("clinic_expense_categories", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicFeatureOverride", b =>
                 {
                     b.Property<Guid>("ClinicId")
@@ -2947,6 +3068,22 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_clinic_audit_log_clinics_clinic_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicExpense", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.ClinicExpenseCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_expenses_clinic_expense_categories_category_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Payslip", null)
+                        .WithMany()
+                        .HasForeignKey("PayslipId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_clinic_expenses_payslips_payslip_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicFeatureOverride", b =>

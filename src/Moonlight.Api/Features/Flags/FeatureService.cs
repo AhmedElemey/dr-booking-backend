@@ -31,6 +31,9 @@ public static class FeatureKeys
     public const string PublicPrices = "publicPrices";
     public const string TeamManagement = "teamManagement";
 
+    // The clinic's own money: expenses and the money-out view. A clinic's books are its own, so this is not a platform key.
+    public const string ClinicFinance = "clinicFinance";
+
     // Platform keys answer for the whole deployment: a clinic override cannot change them. The family list belongs to
     // the patient's account, so it is a platform key; booking for a family member still uses the booking clinic's value.
     // onlinePayments is a platform key because a single Paymob account cannot sit behind several clinics: it is one
@@ -82,6 +85,7 @@ public static class FeatureKeys
         ManualReview,
         PublicPrices,
         TeamManagement,
+        ClinicFinance,
     ];
 }
 

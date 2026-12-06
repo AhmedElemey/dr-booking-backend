@@ -53,6 +53,7 @@
     "liveQueue": true,
     "manualReview": false,
     "publicPrices": true,
-    "teamManagement": false
+    "teamManagement": false,
+    "clinicFinance": false
   }
 }

@@ -65,6 +65,7 @@ public static class ErrorCodes
     public const string PayslipExists = "PAYSLIP_EXISTS";
     public const string PayslipNotDraft = "PAYSLIP_NOT_DRAFT";
     public const string PayslipNotFinalized = "PAYSLIP_NOT_FINALIZED";
+    public const string ExpenseCategoryExists = "EXPENSE_CATEGORY_EXISTS";
 
     private sealed record Entry(int Status, string TitleEn, string TitleAr, string DetailEn, string DetailAr);
 
@@ -103,6 +104,7 @@ public static class ErrorCodes
         [PayslipExists] = new(409, "Payslip already exists", "كشف المرتب موجود بالفعل", "This person already has a payslip for that month.", "يوجد كشف مرتب لهذا الشخص عن نفس الشهر بالفعل."),
         [PayslipNotDraft] = new(409, "Payslip is not a draft", "كشف المرتب ليس مسودة", "Only a draft can be changed or finalized. Reopen it first.", "المسودة فقط هي التي تتعدل أو تتثبت. أعد فتح الكشف أولا."),
         [PayslipNotFinalized] = new(409, "Payslip is not finalized", "كشف المرتب غير مثبت", "Only a finalized payslip can be marked paid or reopened.", "الكشف المثبت فقط هو الذي يتعلم مدفوعا أو يعاد فتحه."),
+        [ExpenseCategoryExists] = new(409, "Category already exists", "الفئة موجودة بالفعل", "This clinic already has an expense category with that name.", "توجد فئة مصاريف بنفس الاسم في هذه العيادة بالفعل."),
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
         [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),
     };
