@@ -29,7 +29,13 @@ public sealed class OffsetInstantConverter : JsonConverter<DateTimeOffset?>
             throw new JsonException("at must carry its offset, for example 2026-03-02T10:00:00Z or 2026-03-02T10:00:00+02:00.");
         }
 
-        return DateTimeOffset.Parse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+        // TryParse, not Parse: a client sending an impossible date with an offset is a bad request, not a server fault.
+        if (!DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed))
+        {
+            throw new JsonException("at is not a date-time the clinic can read.");
+        }
+
+        return parsed;
     }
 
     public override void Write(Utf8JsonWriter writer, DateTimeOffset? value, JsonSerializerOptions options)

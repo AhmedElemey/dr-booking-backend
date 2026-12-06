@@ -235,6 +235,15 @@ public class AttendanceTests(PostgresFixture db) : AppointmentTestBase(db)
             reason = "forgot to clock in",
         });
         Assert.Equal(400, bare.StatusCode);
+
+        // An offset does not make an impossible date readable: it is still the client's mistake, not a server fault.
+        var impossible = await ClinicAdmin.PostAsync($"{Route}/check-in", new
+        {
+            staffMemberId = id,
+            at = "2026-13-45T10:00:00Z",
+            reason = "forgot to clock in",
+        });
+        Assert.Equal(400, impossible.StatusCode);
     }
 
     [Fact]
