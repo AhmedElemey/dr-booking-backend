@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
@@ -205,6 +206,147 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         var note = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Note", title = "Note", familyMemberId = child.Id });
         Assert.False(note["signedByGuardian"].GetBoolean());
     }
+
+    /// <summary>Turns one switch on or off for one clinic, the way the platform admin's console does.</summary>
+    private async Task OverrideAsync(Guid clinicId, string key, bool enabled)
+    {
+        await SetAsync(async d =>
+        {
+            var row = await d.ClinicFeatureOverrides.FirstOrDefaultAsync(o => o.ClinicId == clinicId && o.Key == key);
+            if (row is null)
+            {
+                d.ClinicFeatureOverrides.Add(new ClinicFeatureOverride { ClinicId = clinicId, Key = key, Enabled = enabled, UpdatedAt = DateTime.UtcNow });
+            }
+            else
+            {
+                row.Enabled = enabled;
+            }
+
+            await d.SaveChangesAsync();
+        });
+        await Factory.Services.GetRequiredService<ClinicFeatureOverrides>().RefreshAsync();
+    }
+
+    // The switch belongs to the clinic that wrote the record. A patient belongs to no clinic, so asking for the caller's
+    // clinic fell back to the deployment default, where patient records are off, and shut the patient out of records
+    // their own clinic had shared.
+    [Fact]
+    public async Task Patient_reads_records_against_the_clinic_that_wrote_them()
+    {
+        Disable(FeatureKeys.PatientRecords);
+        await OverrideAsync(Clinic.Id, FeatureKeys.PatientRecords, true);
+        var (patient, userId) = await PatientWithVisitAsync();
+
+        // Nothing shared yet, but the visit puts them in the clinic that has the switch on: an empty list, not a 403.
+        var nothingYet = await patient.GetAsync("/api/v1/me/records");
+        Assert.Equal(200, nothingYet.StatusCode);
+        Assert.Empty(nothingYet.Body.GetProperty("entries").EnumerateArray());
+
+        var shared = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true });
+        Assert.Equal(201, shared.StatusCode);
+
+        var mine = await patient.GetAsync("/api/v1/me/records");
+        Assert.Equal(200, mine.StatusCode);
+        Assert.Equal("Amoxicillin", Assert.Single(mine.Body.GetProperty("entries").EnumerateArray()).GetProperty("title").GetString());
+    }
+
+    // A clinic that keeps patient records off shares nothing with the patient, and the file behind an entry it wrote
+    // earlier is refused for that clinic, not for the patient's missing one.
+    [Fact]
+    public async Task A_clinic_that_keeps_patient_records_off_shares_nothing()
+    {
+        Enable(FeatureKeys.PatientRecords);
+        var (patient, userId) = await PatientWithVisitAsync();
+        var shared = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true });
+        Assert.Equal(201, shared.StatusCode);
+
+        await OverrideAsync(Clinic.Id, FeatureKeys.PatientRecords, false);
+
+        var mine = await patient.GetAsync("/api/v1/me/records");
+        Assert.Equal(200, mine.StatusCode);
+        Assert.Empty(mine.Body.GetProperty("entries").EnumerateArray());
+        var refused = await patient.GetAsync($"/api/v1/me/records/{shared.Id}/attachment");
+        Assert.Equal(403, refused.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", refused.Code);
+    }
+    // Two clinics, one switch each: what the patient sees is the clinic that wrote the entry, not the deployment and not
+    // the other clinic.
+    [Fact]
+    public async Task Records_follow_the_switch_of_the_clinic_that_wrote_them()
+    {
+        Enable(FeatureKeys.PatientRecords);
+        var other = await World.NewClinicAsync("Other");
+        var otherDoctor = await World.NewDoctorAsync(other);
+        var otherStaff = await World.LoginAsync(await World.NewStaffAsync(other));
+
+        var patient = await World.NewPatientAsync();
+        await patient.PutAsync("/api/v1/me", new { fullName = "Hala Samir" });
+        var userId = patient.User!.Id;
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(3), otherDoctor));
+
+        Assert.Equal(201, (await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true })).StatusCode);
+        Assert.Equal(201, (await otherStaff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Other clinic note", visibleToPatient = true })).StatusCode);
+
+        // The deployment default goes off and only this clinic keeps it on.
+        Disable(FeatureKeys.PatientRecords);
+        await OverrideAsync(Clinic.Id, FeatureKeys.PatientRecords, true);
+        await OverrideAsync(other.Id, FeatureKeys.PatientRecords, false);
+
+        var mine = await patient.GetAsync("/api/v1/me/records");
+        Assert.Equal(200, mine.StatusCode);
+        Assert.Equal("Amoxicillin", Assert.Single(mine.Body.GetProperty("entries").EnumerateArray()).GetProperty("title").GetString());
+    }
+
+    // Nothing shared and the patient's own clinic keeps the switch off: refused, and the message follows the language asked for.
+    [Fact]
+    public async Task Nothing_shared_and_the_clinic_off_is_refused_in_the_language_asked_for()
+    {
+        Disable(FeatureKeys.PatientRecords);
+        await OverrideAsync(Clinic.Id, FeatureKeys.PatientRecords, false);
+        var (patient, _) = await PatientWithVisitAsync();
+
+        var arabic = await patient.GetAsync("/api/v1/me/records");
+        Assert.Equal(403, arabic.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", arabic.Code);
+
+        var english = await patient.GetAsync("/api/v1/me/records", language: "en");
+        Assert.Equal(403, english.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", english.Code);
+        Assert.NotEqual(arabic.Body.GetProperty("title").GetString(), english.Body.GetProperty("title").GetString());
+    }
+
+    // The record door is the patient's own: staff and doctors have the dashboard, never /me/records.
+    [Fact]
+    public async Task Only_the_patient_reads_me_records()
+    {
+        Enable(FeatureKeys.PatientRecords);
+        var (patient, _) = await PatientWithVisitAsync();
+
+        Assert.Equal(403, (await Staff.GetAsync("/api/v1/me/records")).StatusCode);
+        Assert.Equal(403, (await DoctorSession.GetAsync("/api/v1/me/records")).StatusCode);
+        Assert.Equal(200, (await patient.GetAsync("/api/v1/me/records")).StatusCode);
+    }
+
+    // A family member's entries answer to the same rule: the clinic that wrote them, with the switch on.
+    [Fact]
+    public async Task A_family_member_reads_records_against_the_clinic_too()
+    {
+        Enable(FeatureKeys.FamilyAccounts);
+        Disable(FeatureKeys.PatientRecords);
+        await OverrideAsync(Clinic.Id, FeatureKeys.PatientRecords, true);
+        var (patient, userId) = await PatientWithVisitAsync();
+        var omar = await NewMemberAsync(patient);
+        var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(3))).Id, serviceId = Service.Id, familyMemberId = omar.Id });
+        Assert.Equal(201, booked.StatusCode);
+
+        var posted = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { familyMemberId = omar.Id, kind = "Note", title = "Omar note", visibleToPatient = true });
+        Assert.Equal(201, posted.StatusCode);
+
+        var mine = await patient.GetAsync($"/api/v1/me/records?familyMemberId={omar.Id}");
+        Assert.Equal(200, mine.StatusCode);
+        Assert.Equal("Omar note", Assert.Single(mine.Body.GetProperty("entries").EnumerateArray()).GetProperty("title").GetString());
+    }
 }
 
 public class MessagingTests(PostgresFixture db) : Phase2TestBase(db)
@@ -269,3 +411,4 @@ public class MessagingTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(403, (await patient.GetAsync("/api/v1/dashboard/messages")).StatusCode);
     }
 }
+
