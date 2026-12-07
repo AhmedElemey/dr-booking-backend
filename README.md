@@ -129,7 +129,7 @@ It sets the clinic name (Arabic and English), tagline, colours, logo, support ph
 
 Public endpoints (anonymous):
 
-- `GET /api/v1/features` returns `{ features: { ... }, source, updatedAt }`, cacheable for 60 s. `source` is `console` (pulled live), `cache` (last copy of a console pull, used after a restart while the console is unreachable) or `defaults` (`clinic.config.json`).
+- `GET /api/v1/features` returns `{ features: { ... }, source, updatedAt }`, never cached (`Cache-Control: no-store`). `source` is `override` (the platform admin set switches for the clinic that was asked about), `console` (pulled live), `cache` (last copy of a console pull, used after a restart while the console is unreachable) or `defaults` (`clinic.config.json`). `?clinicId=` answers for that clinic; a signed-in patient gets the switches of the clinic that last saw them, because a patient's token carries no clinic and the deployment value would hide a switch their own clinic turned on.
 - `GET /api/v1/branding` returns `{ slug, name, tagline, colors, supportPhone, logoUrl }`; `GET /api/v1/branding/logo` serves the logo file.
 
 | Feature | When off |
