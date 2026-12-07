@@ -400,6 +400,28 @@ public class PayslipTests(PostgresFixture db) : AppointmentTestBase(db)
     }
 
     [Fact]
+    public async Task Opening_the_same_month_at_once_makes_one_payslip_and_answers_the_rest_409()
+    {
+        Set(FeatureKeys.TeamManagement, true);
+        var staffId = await NewStaffAsync(salary: 3000m);
+        var today = ClinicToday(Now);
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ =>
+            ClinicAdmin.PostAsync(Route, new { staffMemberId = staffId, year = today.Year, month = today.Month })));
+
+        Assert.Single(results, r => r.StatusCode == 201);
+        Assert.All(results.Where(r => r.StatusCode != 201), r =>
+        {
+            Assert.Equal(409, r.StatusCode);
+            Assert.Equal("PAYSLIP_EXISTS", r.Code);
+        });
+        var rows = await World.WithDbAsync(d => d.Payslips
+            .Where(p => p.StaffMemberId == staffId && p.PeriodYear == today.Year && p.PeriodMonth == today.Month)
+            .ToListAsync());
+        Assert.Single(rows);
+    }
+
+    [Fact]
     public async Task The_switch_off_and_every_role_below_a_clinic_admin_are_refused()
     {
         Set(FeatureKeys.TeamManagement, false);
