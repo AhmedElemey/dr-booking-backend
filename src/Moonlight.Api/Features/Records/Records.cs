@@ -359,7 +359,7 @@ public sealed partial class RecordsService(
 
     // The audit trail of one patient's record, newest first. Clinic admins only, and only for a patient the
     // caller's clinic already has in scope.
-    public async Task<List<MedicalRecordAccessDto>> ListAccessAsync(Guid userId, CancellationToken ct)
+    public async Task<PagedResult<MedicalRecordAccessDto>> ListAccessAsync(Guid userId, PageRequest page, CancellationToken ct)
     {
         var isAdmin = current.Role == UserRole.ClinicStaff && await db.IsClinicAdminAsync(current.Id, scope.ClinicId, ct);
         if (!isAdmin)
@@ -369,11 +369,17 @@ public sealed partial class RecordsService(
 
         await RequirePatientAsync(userId, ct);
         var clinicId = scope.ClinicId;
-        return await db.MedicalRecordAccesses.AsNoTracking()
-            .Where(a => a.ClinicId == clinicId && a.PatientUserId == userId)
+        // Paged: the trail grows with every open of the record, so a patient seen for years can have
+        // thousands of rows. Newest first, with the id as the tie-break so two pages never overlap.
+        var query = db.MedicalRecordAccesses.AsNoTracking()
+            .Where(a => a.ClinicId == clinicId && a.PatientUserId == userId);
+        var total = await query.CountAsync(ct);
+        var rows = await query
             .OrderByDescending(a => a.CreatedAt).ThenBy(a => a.Id)
+            .Skip(page.Skip).Take(page.PageSize)
             .Select(a => new MedicalRecordAccessDto(a.Id, a.Resource, a.ResourceId, a.ActorUserId, a.Actor!.FullName, a.Action, a.CreatedAt))
             .ToListAsync(ct);
+        return new PagedResult<MedicalRecordAccessDto>(rows, page.Page, page.PageSize, total);
     }
 
     // Append-only audit row: who touched what in this patient's record, in which clinic, when.
@@ -668,12 +674,18 @@ public class DashboardPatientsController(RecordsService records) : ControllerBas
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DownloadAttachment(Guid id, CancellationToken ct) => AttachmentResponse.Create(this, await records.OpenDashboardAttachmentAsync(id, ct));
 
-    /// <summary>Who opened or changed a patient's medical record, newest first. Clinic admins only.</summary>
+    /// <summary>Who opened or changed a patient's medical record, newest first, one page at a time. Clinic admins only.</summary>
     [HttpGet("api/v1/dashboard/patients/{userId:guid}/access-log")]
     [ProducesResponseType(typeof(List<MedicalRecordAccessDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
-    public Task<List<MedicalRecordAccessDto>> ListAccess(Guid userId, CancellationToken ct) => records.ListAccessAsync(userId, ct);
+    public async Task<ActionResult<List<MedicalRecordAccessDto>>> ListAccess(Guid userId, int? page, int? pageSize, CancellationToken ct)
+    {
+        var result = await records.ListAccessAsync(userId, PageRequest.Create(page, pageSize), ct);
+        Response.Headers["X-Total-Count"] = result.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Ok(result.Items.ToList());
+    }
 }
 
 [ApiController]
