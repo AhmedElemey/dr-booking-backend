@@ -129,17 +129,45 @@ jobs:
             exit 1
           fi
 
+          # What this dump is supposed to contain: every table that has data in it, with its row count at
+          # dump time. The restore test checks the restored database against this file instead of against
+          # live production, so a migration that lands after the dump cannot fail the restore test, and a
+          # dump that restores short of what it held still fails.
+          manifest="$workdir/manifest.json"
+          pg_restore --list "$plain" | awk '/ TABLE DATA / { print $(NF-1) }' | sort -u > "$workdir/tables.txt"
+          {
+            printf '{"takenAt":"%s","tables":{' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            first=1
+            while IFS= read -r table; do
+              [ -z "$table" ] && continue
+              if ! count="$(psql --no-psqlrc -tAc "select count(*) from \"$table\"" 2> "$workdir/err.txt")"; then
+                redact "$workdir/err.txt"
+                echo "::error::Could not count the rows of $table for the manifest."
+                exit 1
+              fi
+              [ "$first" -eq 1 ] || printf ','
+              printf '"%s":%s' "$table" "${count:-0}"
+              first=0
+            done < "$workdir/tables.txt"
+            printf '}}\n'
+          } > "$manifest"
+
           # Encrypt before the file leaves the runner. The bucket only ever holds ciphertext.
           age --encrypt --recipient "$AGE_RECIPIENT" --output "$encrypted" "$plain"
           rm -f "$plain"
+          age --encrypt --recipient "$AGE_RECIPIENT" --output "$workdir/manifest.age" "$manifest"
+          rm -f "$manifest"
 
           {
             echo "DUMP_FILE=$encrypted"
             echo "DUMP_NAME=$stamp.dump.age"
+            echo "MANIFEST_FILE=$workdir/manifest.age"
+            echo "MANIFEST_NAME=$stamp.manifest.age"
           } >> "$GITHUB_ENV"
 
           echo "Dump: $bytes bytes, $tables tables with data."
           echo "Encrypted: $(wc -c < "$encrypted") bytes, sha256 $(sha256sum "$encrypted" | cut -d' ' -f1)"
+          echo "Manifest: $(wc -c < "$workdir/manifest.age") bytes of ciphertext."
 
       - name: Upload the encrypted dump
         env:
@@ -150,11 +178,21 @@ jobs:
           AWS_DEFAULT_REGION: eu-central-003  # the B2 region; "auto" is R2-only
           DUMP_FILE: ${{ env.DUMP_FILE }}
           DUMP_NAME: ${{ env.DUMP_NAME }}
+          MANIFEST_FILE: ${{ env.MANIFEST_FILE }}
+          MANIFEST_NAME: ${{ env.MANIFEST_NAME }}
         run: |
           set -euo pipefail
           aws s3 cp "$DUMP_FILE" "s3://$S3_BUCKET/daily/$DUMP_NAME" \
             --endpoint-url "$S3_ENDPOINT" --only-show-errors
           echo "Uploaded daily/$DUMP_NAME to the private bucket."
+
+          # The manifest travels with its dump and gets the same fixed pointer, so the restore test can
+          # check what the dump held without reading production and without a list call.
+          aws s3 cp "$MANIFEST_FILE" "s3://$S3_BUCKET/daily/$MANIFEST_NAME" \
+            --endpoint-url "$S3_ENDPOINT" --only-show-errors
+          aws s3 cp "s3://$S3_BUCKET/daily/$MANIFEST_NAME" "s3://$S3_BUCKET/daily/latest.manifest.age" \
+            --endpoint-url "$S3_ENDPOINT" --only-show-errors
+          echo "Uploaded daily/$MANIFEST_NAME and refreshed daily/latest.manifest.age."
 
           # A fixed pointer object lets the restore test fetch the newest dump without any list call:
           # every key is scoped to one bucket, so nothing may enumerate buckets or objects.
@@ -165,7 +203,9 @@ jobs:
           if [ "$(date -u +%d)" = "01" ]; then
             aws s3 cp "s3://$S3_BUCKET/daily/$DUMP_NAME" "s3://$S3_BUCKET/monthly/$DUMP_NAME" \
               --endpoint-url "$S3_ENDPOINT" --only-show-errors
-            echo "Copied it to monthly/$DUMP_NAME."
+            aws s3 cp "s3://$S3_BUCKET/daily/$MANIFEST_NAME" "s3://$S3_BUCKET/monthly/$MANIFEST_NAME" \
+              --endpoint-url "$S3_ENDPOINT" --only-show-errors
+            echo "Copied it to monthly/$DUMP_NAME with its manifest."
           fi
 
       - name: Delete the local ciphertext
