@@ -53,6 +53,40 @@ public class FeaturesForPatientTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(FeatureSources.Defaults, body["source"].GetString());
     }
 
+    // Found on the deployed test build: a patient whose completed visit left no
+    // slot behind looked like a patient with no visit at all, so the switches
+    // answered with the deployment value while /me/records served the entries
+    // that same clinic had shared. The mobile app gates the records row on the
+    // switch, so the patient could not reach records the API was giving them.
+    [Fact]
+    public async Task A_patient_with_no_visit_left_gets_the_clinic_that_wrote_their_record()
+    {
+        await OverrideAsync(Clinic, FeatureKeys.PatientRecords, true);
+        var patient = await PatientAsync();
+        await World.WithDbAsync(async db =>
+        {
+            var now = Factory.Clock.UtcNow;
+            db.PatientRecordEntries.Add(new PatientRecordEntry
+            {
+                PatientUserId = patient.User!.Id,
+                ClinicId = Clinic.Id,
+                AuthorUserId = patient.User!.Id,
+                Kind = RecordKind.Note,
+                Title = "Shared note",
+                VisibleToPatient = true,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var body = await patient.GetAsync("/api/v1/features");
+
+        Assert.True(PatientRecordsOn(body));
+        Assert.Equal(FeatureSources.Override, body["source"].GetString());
+    }
+
     [Fact]
     public async Task The_clinic_that_last_saw_them_decides()
     {
