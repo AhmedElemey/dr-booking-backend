@@ -32,6 +32,7 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
 
     /// <summary>Recent account-deletion cancellations for this clinic (or the doctor's own appointments).</summary>
     [HttpGet("deletion-notices")]
+    [ProducesResponseType(typeof(List<AppointmentDeletionNoticeDto>), StatusCodes.Status200OK)]
     public Task<List<AppointmentDeletionNoticeDto>> DeletionNotices(CancellationToken ct) =>
         (from notice in db.ClinicAuditLog.AsNoTracking()
          join appointment in scope.Appointments().AsNoTracking() on notice.EntityId equals appointment.Id
