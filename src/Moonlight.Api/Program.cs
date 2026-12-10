@@ -31,9 +31,9 @@ if (builder.Configuration.GetValue("Demo:SeedSyntheticData", false))
     }
 
     // Demo website requests may share a server-side proxy bucket. Phone limits stay unchanged.
-    if (builder.Configuration.GetValue("RateLimits:OtpPerIpPerHour", 20) < 200)
+    if (builder.Configuration.GetValue("RateLimits:OtpPerIpPerHour", 20) < 60)
     {
-        builder.Configuration["RateLimits:OtpPerIpPerHour"] = "200";
+        builder.Configuration["RateLimits:OtpPerIpPerHour"] = "60";
     }
     builder.Configuration["Jobs:Enabled"] = "false";
     builder.Configuration["Reminders:Enabled"] = "false";

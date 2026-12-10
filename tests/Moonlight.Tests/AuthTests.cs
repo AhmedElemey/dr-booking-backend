@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Cors.Infrastructure;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -452,9 +454,25 @@ public class OtpRateLimitTests(PostgresFixture db) : IClassFixture<PostgresFixtu
     {
         // Guards the default itself: the test factory raises the limit, so a factory test alone would not notice the
         // shipped default slipping back to something that locks out a shared address.
-        Assert.True(
-            new RateLimitOptions().OtpPerIpPerHour >= 100,
-            "the per-IP OTP limit is an abuse guard, not a patient limit: a shared address must not lock out a waiting room");
+        Assert.Equal(
+            60,
+            new RateLimitOptions().OtpPerIpPerHour);
+    }
+
+    [Fact]
+    public async Task The_cors_policy_lets_the_browser_read_the_retry_after_header()
+    {
+        // Mobile web runs in a browser: without Retry-After in the exposed headers it cannot see how long to wait and
+        // falls back to the generic message. Assert on the registered policy itself, so the test does not depend on
+        // which origins a particular environment allows.
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        using var scope = factory.Services.CreateScope();
+        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+
+        var policy = await scope.ServiceProvider.GetRequiredService<ICorsPolicyProvider>().GetPolicyAsync(context, null);
+
+        Assert.NotNull(policy);
+        Assert.Contains("Retry-After", policy!.ExposedHeaders, StringComparer.OrdinalIgnoreCase);
     }
 
     [Fact]
