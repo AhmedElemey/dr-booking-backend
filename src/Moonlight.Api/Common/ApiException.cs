@@ -47,6 +47,7 @@ public static class ErrorCodes
     public const string MembershipExists = "MEMBERSHIP_EXISTS";
     public const string BookingLimit = "BOOKING_LIMIT";
     public const string FeatureDisabled = "FEATURE_DISABLED";
+    public const string WhatsappOtpDailyCap = "WHATSAPP_OTP_DAILY_CAP";
     public const string RateLimited = "RATE_LIMITED";
     public const string InternalError = "INTERNAL_ERROR";
     public const string ClinicClosed = "CLINIC_CLOSED";
@@ -88,6 +89,7 @@ public static class ErrorCodes
         [MembershipExists] = new(409, "Already on this clinic", "موجود في هذه العيادة بالفعل", "This person is already on this clinic's team.", "هذا الشخص موجود في فريق هذه العيادة بالفعل."),
         [BookingLimit] = new(409, "Booking limit reached", "تم الوصول للحد الأقصى للحجوزات", "You have reached the booking limit. Cancel an upcoming booking or pick another day.", "وصلت للحد الأقصى للحجوزات. ألغِ حجزا قادما أو اختر يوما آخر."),
         [FeatureDisabled] = new(403, "Feature unavailable", "الخدمة غير متاحة", "This feature is turned off for this clinic. Please call the clinic.", "هذه الخدمة غير مفعلة لدى العيادة. من فضلك اتصل بالعيادة."),
+        [WhatsappOtpDailyCap] = new(429, "WhatsApp test limit reached", "تم بلوغ حد اختبار واتساب", "The WhatsApp test limit for today has been reached. Try again tomorrow.", "تم بلوغ حد اختبار واتساب اليوم. حاول مرة أخرى غدًا."),
         [RateLimited] = new(429, "Too many requests", "طلبات كثيرة", "Too many requests. Please try again later.", "طلبات كثيرة جدا. حاول مرة أخرى لاحقا."),
         [ClinicClosed] = new(409, "Clinic closed", "العيادة مغلقة", "The clinic is closed on this date. Please pick another day.", "العيادة مغلقة في هذا اليوم. من فضلك اختر يوما آخر."),
         [CouponInvalid] = new(422, "Coupon not valid", "الكوبون غير صالح", "This coupon cannot be applied to the booking.", "لا يمكن تطبيق هذا الكوبون على الحجز."),

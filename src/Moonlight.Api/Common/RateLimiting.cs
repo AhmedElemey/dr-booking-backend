@@ -6,7 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace Moonlight.Api.Common;
 
-// OTP request limits (spec section 4): 1/min and 5/hour per phone, 20/hour per IP, using the built-in ASP.NET rate limiter.
+// Per-process OTP request limits using the built-in ASP.NET fixed-window rate limiter.
 public static class RateLimiting
 {
     private const string OtpRequestPath = "/api/v1/auth/otp/request";
@@ -30,12 +30,12 @@ public static class RateLimiting
                 await Problems.WriteAsync(context.HttpContext, ErrorCodes.RateLimited);
             };
             options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+                PhoneLimiter("cooldown", 1, TimeSpan.FromSeconds(l.OtpResendCooldownSeconds)),
                 PhoneLimiter("min", l.OtpPerPhonePerMinute, TimeSpan.FromMinutes(1)),
                 PhoneLimiter("hour", l.OtpPerPhonePerHour, TimeSpan.FromHours(1)),
-                PartitionedRateLimiter.Create<HttpContext, string>(context =>
-                    IsOtpRequest(context.Request)
-                        ? RateLimitPartition.GetFixedWindowLimiter($"ip:{context.Connection.RemoteIpAddress}", _ => Window(l.OtpPerIpPerHour, TimeSpan.FromHours(1)))
-                        : RateLimitPartition.GetNoLimiter("none")),
+                PhoneLimiter("day", l.OtpPerPhonePerDay, TimeSpan.FromDays(1)),
+                IpLimiter("hour", l.OtpPerIpPerHour, TimeSpan.FromHours(1)),
+                IpLimiter("day", l.OtpPerIpPerDay, TimeSpan.FromDays(1)),
                 PartitionedRateLimiter.Create<HttpContext, string>(context =>
                     IsConsoleSignIn(context.Request)
                         ? RateLimitPartition.GetFixedWindowLimiter($"console-ip:{context.Connection.RemoteIpAddress}", _ => Window(l.ConsoleSignInPerIpPerHour, TimeSpan.FromHours(1)))
@@ -43,6 +43,12 @@ public static class RateLimiting
         });
         return services;
     }
+
+    private static PartitionedRateLimiter<HttpContext> IpLimiter(string name, int permits, TimeSpan window) =>
+        PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            IsOtpRequest(context.Request)
+                ? RateLimitPartition.GetFixedWindowLimiter($"otp-ip-{name}:{context.Connection.RemoteIpAddress}", _ => Window(permits, window))
+                : RateLimitPartition.GetNoLimiter("none"));
 
     // Reads the phone out of the OTP request body (and rewinds it) so the limiter can partition by phone.
     public static IApplicationBuilder UseOtpPhoneCapture(this IApplicationBuilder app) =>
@@ -79,7 +85,7 @@ public static class RateLimiting
 
     private static PartitionedRateLimiter<HttpContext> PhoneLimiter(string name, int permits, TimeSpan window) =>
         PartitionedRateLimiter.Create<HttpContext, string>(context =>
-            IsOtpRequest(context.Request) && context.Items[PhoneItemKey] is string phone
+            window > TimeSpan.Zero && IsOtpRequest(context.Request) && context.Items[PhoneItemKey] is string phone
                 ? RateLimitPartition.GetFixedWindowLimiter($"phone-{name}:{phone}", _ => Window(permits, window))
                 : RateLimitPartition.GetNoLimiter("none"));
 

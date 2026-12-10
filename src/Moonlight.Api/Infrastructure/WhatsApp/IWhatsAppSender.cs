@@ -14,6 +14,9 @@ public interface IWhatsAppSender
 {
     /// <summary>Sends an approved template message. Throws when the provider rejects it; callers log the failure.</summary>
     Task<WhatsAppResult> SendAsync(string phone, string templateName, string language, IReadOnlyList<string> parameters, CancellationToken ct = default);
+
+    Task<WhatsAppResult> SendOtpAsync(string phone, string templateName, string language, string code, CancellationToken ct = default) =>
+        SendAsync(phone, templateName, language, [code], ct);
 }
 
 // Development / staging-demo stub: nothing is delivered. Only a masked number and the template name are logged, never the content.
@@ -36,7 +39,13 @@ public sealed class UnconfiguredWhatsAppSender : IWhatsAppSender
 // WhatsApp Business Cloud API: POST {ApiBaseUrl}/{PhoneNumberId}/messages with a template message.
 public sealed class MetaWhatsAppSender(HttpClient http, IOptions<WhatsAppOptions> options, ILogger<MetaWhatsAppSender> logger) : IWhatsAppSender
 {
-    public async Task<WhatsAppResult> SendAsync(string phone, string templateName, string language, IReadOnlyList<string> parameters, CancellationToken ct = default)
+    public Task<WhatsAppResult> SendAsync(string phone, string templateName, string language, IReadOnlyList<string> parameters, CancellationToken ct = default) =>
+        SendTemplateAsync(phone, templateName, language, parameters, false, ct);
+
+    public Task<WhatsAppResult> SendOtpAsync(string phone, string templateName, string language, string code, CancellationToken ct = default) =>
+        SendTemplateAsync(phone, templateName, language, [code], true, ct);
+
+    private async Task<WhatsAppResult> SendTemplateAsync(string phone, string templateName, string language, IReadOnlyList<string> parameters, bool copyCode, CancellationToken ct)
     {
         var settings = options.Value;
         if (string.IsNullOrWhiteSpace(settings.PhoneNumberId) || string.IsNullOrWhiteSpace(settings.AccessToken))
@@ -46,7 +55,7 @@ public sealed class MetaWhatsAppSender(HttpClient http, IOptions<WhatsAppOptions
 
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{settings.ApiBaseUrl.TrimEnd('/')}/{Uri.EscapeDataString(settings.PhoneNumberId)}/messages")
         {
-            Content = JsonContent.Create(BuildPayload(settings, phone, templateName, language, parameters)),
+            Content = JsonContent.Create(BuildPayload(settings, phone, templateName, language, parameters, copyCode)),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.AccessToken);
 
@@ -73,7 +82,7 @@ public sealed class MetaWhatsAppSender(HttpClient http, IOptions<WhatsAppOptions
     }
 
     // Meta wants the number in international format without the "+".
-    public static object BuildPayload(WhatsAppOptions settings, string phone, string templateName, string language, IReadOnlyList<string> parameters) => new
+    public static object BuildPayload(WhatsAppOptions settings, string phone, string templateName, string language, IReadOnlyList<string> parameters, bool copyCode = false) => new
     {
         messaging_product = "whatsapp",
         to = phone.TrimStart('+'),
@@ -84,7 +93,12 @@ public sealed class MetaWhatsAppSender(HttpClient http, IOptions<WhatsAppOptions
             language = new { code = language == "en" ? settings.LanguageCodeEn : settings.LanguageCodeAr },
             components = parameters.Count == 0
                 ? Array.Empty<object>()
-                : [new { type = "body", parameters = parameters.Select(p => new { type = "text", text = p }).ToArray() }],
+                : copyCode
+                    ? [
+                        new { type = "body", parameters = parameters.Select(p => new { type = "text", text = p }).ToArray() },
+                        new { type = "button", sub_type = "url", index = "0", parameters = new[] { new { type = "text", text = parameters.Single() } } },
+                    ]
+                    : [new { type = "body", parameters = parameters.Select(p => new { type = "text", text = p }).ToArray() }],
         },
     };
 

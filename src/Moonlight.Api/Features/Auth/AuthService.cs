@@ -33,6 +33,24 @@ public sealed class AuthService(
     {
         var phone = PhoneNumber.Normalize(phoneInput);
         var now = clock.GetUtcNow().UtcDateTime;
+        var settings = whatsAppOptions.Value;
+        RequireSandboxRecipient(phone, settings);
+        if (settings.SandboxOtpEnabled)
+        {
+            // Reserve before touching the existing code or sending. PostgreSQL serializes the increment for this
+            // UTC day across workers and restarts. Do not return failed or uncertain provider attempts to the budget.
+            var day = DateOnly.FromDateTime(now);
+            var reserved = await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO sandbox_whatsapp_otp_daily (utc_day, attempts) VALUES ({day}, 1)
+                ON CONFLICT (utc_day) DO UPDATE SET attempts = sandbox_whatsapp_otp_daily.attempts + 1
+                WHERE sandbox_whatsapp_otp_daily.attempts < {settings.SandboxOtpDailyCap}
+                """, ct);
+            if (reserved == 0)
+            {
+                throw new ApiException(ErrorCodes.WhatsappOtpDailyCap);
+            }
+        }
+
         var code = TokenService.NewOtpCode();
 
         // Only the newest code for a phone is ever valid.
@@ -47,17 +65,23 @@ public sealed class AuthService(
         await db.SaveChangesAsync(ct);
 
         // With whatsappOtp on, the code goes out on WhatsApp (decision 3: no SMS). If WhatsApp fails, SMS is the fallback so login never breaks.
-        if (features.IsEnabled(FeatureKeys.WhatsappOtp))
+        if (settings.SandboxOtpEnabled || features.IsEnabled(FeatureKeys.WhatsappOtp))
         {
-            var settings = whatsAppOptions.Value;
             var template = string.IsNullOrWhiteSpace(settings.OtpTemplate) ? "otp_code" : settings.OtpTemplate;
             try
             {
-                await whatsApp.SendAsync(phone, template, settings.LanguageCodeAr, [code], ct);
+                await whatsApp.SendOtpAsync(phone, template, settings.SandboxOtpEnabled ? settings.SandboxOtpLanguage : "ar", code, ct);
                 return;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                if (settings.SandboxOtpEnabled)
+                {
+                    // Do not log the Meta response or fall back to the SMS stub, which logs the code.
+                    logger.LogWarning("Sandbox WhatsApp login code failed for {Phone}.", PhoneNumber.Mask(phone));
+                    throw new ApiException(ErrorCodes.ProviderError);
+                }
+
                 logger.LogWarning(ex, "WhatsApp login code failed for {Phone}; falling back to SMS.", PhoneNumber.Mask(phone));
             }
         }
@@ -68,6 +92,7 @@ public sealed class AuthService(
     public async Task<(User User, bool IsNew)> VerifySignInCodeAsync(string? phoneInput, string? code, CancellationToken ct)
     {
         var phone = PhoneNumber.Normalize(phoneInput);
+        RequireSandboxRecipient(phone, whatsAppOptions.Value);
         new ValidationErrors()
             .Require(code is { Length: 6 } && code.All(char.IsAsciiDigit), "code", "code must be 6 digits.")
             .ThrowIfAny();
@@ -247,6 +272,14 @@ public sealed class AuthService(
     private Task<int> RevokeFamilyAsync(Guid familyId, DateTime now, CancellationToken ct) =>
         db.RefreshTokens.Where(t => t.FamilyId == familyId && t.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
+
+    private static void RequireSandboxRecipient(string phone, WhatsAppOptions settings)
+    {
+        if (settings.SandboxOtpEnabled && phone != PhoneNumber.Normalize(settings.SandboxOtpRecipient))
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+    }
 
     // Returns whether the fixed development code answered, so the caller can refuse it for the accounts it must never open.
     private async Task<bool> CheckOtpAsync(string phone, string code, CancellationToken ct)

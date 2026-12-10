@@ -391,6 +391,36 @@ public class OtpRateLimitTests(PostgresFixture db) : IClassFixture<PostgresFixtu
     }
 
     [Fact]
+    public async Task Configured_cooldown_limits_resend_even_when_minute_budget_has_room()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new() { ["RateLimits:OtpResendCooldownSeconds"] = "30" });
+        var anon = new TestWorld(factory).Anonymous();
+        var body = new { phone = TestWorld.NewPhone() };
+        Assert.Equal(204, (await anon.PostAsync("/api/v1/auth/otp/request", body)).StatusCode);
+        Assert.Equal(429, (await anon.PostAsync("/api/v1/auth/otp/request", body)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Phone_daily_cap_applies_across_number_spellings()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new() { ["RateLimits:OtpPerPhonePerDay"] = "1" });
+        var anon = new TestWorld(factory).Anonymous();
+        var phone = TestWorld.NewPhone();
+        Assert.Equal(204, (await anon.PostAsync("/api/v1/auth/otp/request", new { phone })).StatusCode);
+        Assert.Equal(429, (await anon.PostAsync("/api/v1/auth/otp/request", new { phone = phone.Replace("+20", "0") })).StatusCode);
+        Assert.Equal(204, (await anon.PostAsync("/api/v1/auth/otp/request", new { phone = TestWorld.NewPhone() })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Ip_daily_cap_applies_across_numbers()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new() { ["RateLimits:OtpPerIpPerDay"] = "1" });
+        var anon = new TestWorld(factory).Anonymous();
+        Assert.Equal(204, (await anon.PostAsync("/api/v1/auth/otp/request", new { phone = TestWorld.NewPhone() })).StatusCode);
+        Assert.Equal(429, (await anon.PostAsync("/api/v1/auth/otp/request", new { phone = TestWorld.NewPhone() })).StatusCode);
+    }
+
+    [Fact]
     public async Task Ip_is_limited_across_phones()
     {
         await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new() { ["RateLimits:OtpPerIpPerHour"] = "3" });

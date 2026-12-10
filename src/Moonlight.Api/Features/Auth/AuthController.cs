@@ -10,8 +10,8 @@ namespace Moonlight.Api.Features.Auth;
 [Produces("application/json")]
 public class AuthController(AuthService auth, CurrentUser current) : ControllerBase
 {
-    /// <summary>Send a 6-digit OTP by SMS to a phone number.</summary>
-    /// <remarks>Rate limited: 1 per minute and 5 per hour per phone, 20 per hour per IP.</remarks>
+    /// <summary>Send a 6-digit OTP to a phone number.</summary>
+    /// <remarks>Subject to configurable per-phone and per-IP request limits.</remarks>
     [HttpPost("otp/request")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

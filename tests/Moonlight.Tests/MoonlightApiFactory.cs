@@ -60,9 +60,12 @@ public sealed class MoonlightApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Jobs:Enabled", "false");
         builder.UseSetting("Payments:AllowMock", "true");
         builder.UseSetting("WhatsApp:AllowMock", "true");
+        builder.UseSetting("RateLimits:OtpResendCooldownSeconds", "0");
         builder.UseSetting("RateLimits:OtpPerPhonePerMinute", "1000");
         builder.UseSetting("RateLimits:OtpPerPhonePerHour", "1000");
         builder.UseSetting("RateLimits:OtpPerIpPerHour", "100000");
+        builder.UseSetting("RateLimits:OtpPerIpPerDay", "100000");
+        builder.UseSetting("RateLimits:OtpPerPhonePerDay", "1000");
         builder.UseSetting("Storage:Path", Path.Combine(Path.GetTempPath(), "moonlight-test-uploads"));
         builder.UseSetting("Storage:RecordsPath", Path.Combine(Path.GetTempPath(), "moonlight-test-records"));
         if (_environment != "Production")

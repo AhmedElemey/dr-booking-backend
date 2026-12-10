@@ -176,6 +176,30 @@ public class PaymobProviderTests
 public class MetaWhatsAppTests
 {
     [Fact]
+    public async Task Authentication_template_repeats_code_in_body_and_copy_button()
+    {
+        var handler = new FakeHandler((_, _) => (HttpStatusCode.OK, """{"messages":[{"id":"wamid.test"}]}"""));
+        var options = Options.Create(new WhatsAppOptions { Provider = "Meta", PhoneNumberId = "1555", AccessToken = "test-token", LanguageCodeEn = "en_US" });
+        IWhatsAppSender sender = new MetaWhatsAppSender(new HttpClient(handler), options, NullLogger<MetaWhatsAppSender>.Instance);
+        await sender.SendOtpAsync("+201012345678", "sandbox_auth", "en", "731492");
+
+        using var json = JsonDocument.Parse(Assert.Single(handler.Calls).Body);
+        var template = json.RootElement.GetProperty("template");
+        Assert.Equal("sandbox_auth", template.GetProperty("name").GetString());
+        Assert.Equal("en_US", template.GetProperty("language").GetProperty("code").GetString());
+        var components = template.GetProperty("components");
+        Assert.Equal(2, components.GetArrayLength());
+        Assert.Equal("body", components[0].GetProperty("type").GetString());
+        Assert.Equal("button", components[1].GetProperty("type").GetString());
+        Assert.Equal("url", components[1].GetProperty("sub_type").GetString());
+        Assert.Equal("0", components[1].GetProperty("index").GetString());
+        foreach (var component in components.EnumerateArray())
+        {
+            Assert.Equal("731492", component.GetProperty("parameters")[0].GetProperty("text").GetString());
+        }
+    }
+
+    [Fact]
     public async Task Send_posts_a_template_message_with_a_bearer_token()
     {
         HttpRequestMessage? seen = null;

@@ -126,6 +126,25 @@ public static class ServiceRegistration
 
         // The fixed OTP is a development convenience. Gate it on the hosting environment, not just on a flag.
         var fixedOtp = configuration[$"{AuthOptions.Section}:{nameof(AuthOptions.FixedOtp)}"];
+        if (configuration.GetValue<bool>("WhatsApp:SandboxOtpEnabled"))
+        {
+            var sandbox = configuration.GetSection(WhatsAppOptions.Section).Get<WhatsAppOptions>()!;
+            if (!environment.IsDevelopment()
+                || !string.Equals(sandbox.Provider, "Meta", StringComparison.OrdinalIgnoreCase)
+                || !PhoneNumber.TryNormalize(sandbox.SandboxOtpRecipient, out _)
+                || sandbox.SandboxOtpDailyCap is < 1 or > 1000
+                || sandbox.SandboxOtpLanguage is not ("ar" or "en")
+                || string.IsNullOrWhiteSpace(sandbox.OtpTemplate)
+                || !Uri.TryCreate(sandbox.ApiBaseUrl, UriKind.Absolute, out var meta)
+                || meta.Scheme != "https" || meta.Host != "graph.facebook.com")
+            {
+                throw new InvalidOperationException("WhatsApp sandbox OTP requires Development, Meta Cloud API, a test recipient, ar/en, an approved template and a daily cap between 1 and 1000.");
+            }
+
+            // The sandbox must actually prove receipt of the code from Meta, not use the development bypass.
+            fixedOtp = null;
+        }
+
         if (environment.IsProduction() && !string.IsNullOrEmpty(fixedOtp))
         {
             throw new InvalidOperationException("Auth:FixedOtp must not be set in Production.");

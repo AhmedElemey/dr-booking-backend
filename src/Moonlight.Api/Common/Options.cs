@@ -98,9 +98,15 @@ public sealed class RateLimitOptions
 
     public int OtpPerPhonePerMinute { get; set; } = 1;
 
+    public int OtpResendCooldownSeconds { get; set; } = 60;
+
     public int OtpPerPhonePerHour { get; set; } = 5;
 
+    public int OtpPerPhonePerDay { get; set; } = 10;
+
     public int OtpPerIpPerHour { get; set; } = 20;
+
+    public int OtpPerIpPerDay { get; set; } = 100;
 
     // The console's sign-in is a password plus an authenticator code, and the account locks itself after a few wrong
     // attempts. The per-IP limit is what stops one address from working through many accounts.
@@ -241,8 +247,16 @@ public sealed class WhatsAppOptions
     // Approved template name per message kind (keys confirmed, cancelled, reminder, waitlist, review, recall; empty keeps the built-in default name).
     public Dictionary<string, string> Templates { get; set; } = [];
 
-    // Approved authentication template for login codes, used only while the whatsappOtp feature is on. Its single body parameter is the code.
+    // Approved authentication template for login codes, used only while the whatsappOtp feature is on. The code is used in the body and copy-code button.
     public string OtpTemplate { get; set; } = "otp_code";
+
+    public bool SandboxOtpEnabled { get; set; }
+
+    public string SandboxOtpRecipient { get; set; } = "";
+
+    public string SandboxOtpLanguage { get; set; } = "ar";
+
+    public int SandboxOtpDailyCap { get; set; } = 10;
 }
 
 public sealed class JitsiOptions
