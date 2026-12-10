@@ -273,6 +273,98 @@ public class ConsoleAdminManagementTests(PostgresFixture db) : IClassFixture<Pos
         Assert.Equal("enrol", (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("nextStep").GetString());
     }
 
+    // Every one of these changes is a change to who can open the console, so each leaves a row in the console's own
+    // audit trail, written by the account that made it.
+    [Fact]
+    public async Task Every_change_writes_its_audit_row()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var phone = NewPhone();
+        await AddAdminAsync(factory, phone);
+        var (client, secret) = await SignInAsync(factory, phone);
+        var actor = EmailFor(phone);
+
+        var secondPhone = NewPhone();
+        var created = await client.PostAsJsonAsync("/api/v1/console/admins", new
+        {
+            email = EmailFor(secondPhone),
+            phone = secondPhone,
+            fullName = "Second admin",
+            password = "a-second-console-password",
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var secondId = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/console/admins/{secondId}/deactivate", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/console/admins/{secondId}/activate", null)).StatusCode);
+
+        factory.Clock.Advance(TimeSpan.FromSeconds(31));
+        var replaced = await client.PostAsJsonAsync("/api/v1/console/security/recovery-codes", new
+        {
+            currentPassword = Password,
+            totpCode = CodeAt(factory, secret),
+        });
+        Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
+
+        var audit = await client.GetAsync("/api/v1/console/audit?pageSize=100");
+        Assert.Equal(HttpStatusCode.OK, audit.StatusCode);
+        var rows = (await audit.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray()
+            .Where(r => r.GetProperty("actor").GetString() == actor)
+            .Select(r => r.GetProperty("action").GetString())
+            .ToList();
+        Assert.Contains("admin.created", rows);
+        Assert.Contains("admin.deactivated", rows);
+        Assert.Contains("admin.activated", rows);
+        Assert.Contains("admin.recovery-codes.regenerated", rows);
+
+        // The reset ends this session, so its row is read straight from the table it was written to.
+        factory.Clock.Advance(TimeSpan.FromSeconds(31));
+        var reset = await client.PostAsJsonAsync("/api/v1/console/security/authenticator/reset", new
+        {
+            currentPassword = Password,
+            totpCode = CodeAt(factory, secret),
+        });
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
+        var resets = await context.ConsoleAuditEntries.AsNoTracking()
+            .Where(e => e.Action == "admin.authenticator.reset" && e.Actor == actor)
+            .CountAsync();
+        Assert.Equal(1, resets);
+    }
+
+    // The console can never be left with no way in: once the other admin is switched off, the one that is left cannot
+    // switch itself off either. (The last-active clause in the service also covers a future route that deactivates
+    // someone else on behalf of an account that is already inactive, which a console session cannot be.)
+    [Fact]
+    public async Task The_last_active_admin_cannot_be_switched_off()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var mine = NewPhone();
+        var theirs = NewPhone();
+        await AddAdminAsync(factory, mine);
+        await AddAdminAsync(factory, theirs);
+        var (client, _) = await SignInAsync(factory, mine);
+
+        var body = await (await client.GetAsync("/api/v1/console/admins")).Content.ReadFromJsonAsync<JsonElement>();
+        var meId = body.GetProperty("currentAdminId").GetGuid();
+        var theirId = body.GetProperty("admins").EnumerateArray()
+            .Single(a => a.GetProperty("email").GetString() == EmailFor(theirs)).GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync($"/api/v1/console/admins/{theirId}/deactivate", null)).StatusCode);
+
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
+        var active = await context.Users.AsNoTracking()
+            .CountAsync(u => u.Role == UserRole.PlatformAdmin && u.IsActive && (u.Id == meId || u.Id == theirId));
+        Assert.Equal(1, active);
+
+        var self = await client.PostAsync($"/api/v1/console/admins/{meId}/deactivate", null);
+        Assert.Equal(HttpStatusCode.Conflict, self.StatusCode);
+        Assert.Equal("LAST_ADMIN", (await self.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+    }
+
     [Fact]
     public async Task The_security_settings_are_the_callers_own()
     {
