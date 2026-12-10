@@ -12,6 +12,18 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
     }
 
     [Fact]
+    public async Task Patient_self_delete_preserves_existing_visits_and_is_not_for_staff()
+    {
+        var (id, slot, patient) = await BookedAsync(TimeSpan.FromDays(1));
+        Assert.Equal(403, (await Staff.DeleteAsync("/api/v1/me")).StatusCode);
+        var refused = await patient.DeleteAsync("/api/v1/me");
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("ACCOUNT_DELETE_REQUIRES_SUPPORT", refused.Code);
+        Assert.Equal(200, (await patient.GetAsync($"/api/v1/appointments/{id}")).StatusCode);
+        Assert.Equal(SlotStatus.Reserved, await World.SlotStatusAsync(slot.Id));
+    }
+
+    [Fact]
     public async Task Staff_book_on_behalf_creating_the_patient_by_phone()
     {
         var slot = await SlotAsync(TimeSpan.FromDays(1));

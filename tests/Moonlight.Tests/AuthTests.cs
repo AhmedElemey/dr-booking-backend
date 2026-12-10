@@ -101,6 +101,41 @@ public class AuthTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IAs
     }
 
     [Fact]
+    public async Task Fresh_patient_can_delete_account_and_close_every_session()
+    {
+        SetWhatsappOtp(false);
+        var anon = _world.Anonymous();
+        var phone = TestWorld.NewPhone();
+        Assert.Equal(204, (await anon.PostAsync("/api/v1/auth/otp/request", new { phone })).StatusCode);
+        var created = await anon.PostAsync("/api/v1/auth/otp/verify", new { phone, code = CodeFrom(_factory.Sms, phone) });
+        Assert.Equal(200, created.StatusCode);
+        Assert.True(created["isNewUser"].GetBoolean());
+        var id = created["user"].GetProperty("id").GetGuid();
+        var patient = new Session(_factory.CreateClient());
+        patient.Client.DefaultRequestHeaders.Authorization = new("Bearer", created["accessToken"].GetString());
+        Assert.Equal(200, (await patient.PutAsync("/api/v1/me", new { fullName = "REG Delete Test" })).StatusCode);
+        var secondDevice = await _world.LoginAsync(phone);
+        Assert.Equal(200, (await patient.PutAsync("/api/v1/me/device-tokens", new { token = Guid.NewGuid().ToString(), platform = "Android" })).StatusCode);
+        var other = await _world.NewPatientAsync();
+
+        Assert.Equal(401, (await anon.DeleteAsync("/api/v1/me")).StatusCode);
+        Assert.Equal(204, (await patient.DeleteAsync("/api/v1/me")).StatusCode);
+        Assert.Equal(401, (await patient.GetAsync("/api/v1/me")).StatusCode);
+        Assert.Equal(401, (await secondDevice.GetAsync("/api/v1/appointments")).StatusCode);
+        Assert.Equal(401, (await anon.PostAsync("/api/v1/auth/refresh", new { refreshToken = secondDevice.RefreshToken })).StatusCode);
+        Assert.Equal(200, (await other.GetAsync("/api/v1/me")).StatusCode);
+        Assert.False(await _world.WithDbAsync(d => d.Users.AnyAsync(u => u.Id == id || u.Phone == phone)));
+        Assert.False(await _world.WithDbAsync(d => d.DeviceTokens.AnyAsync(t => t.UserId == id)));
+        Assert.False(await _world.WithDbAsync(d => d.RefreshTokens.AnyAsync(t => t.UserId == id)));
+        Assert.False(await _world.WithDbAsync(d => d.OtpCodes.AnyAsync(o => o.Phone == phone)));
+
+        // Choosing to register this number again must never recover the deleted account or its data.
+        var registeredAgain = await anon.PostAsync("/api/v1/auth/otp/verify", new { phone, code = MoonlightApiFactory.FixedOtp });
+        Assert.True(registeredAgain["isNewUser"].GetBoolean());
+        Assert.NotEqual(id, registeredAgain["user"].GetProperty("id").GetGuid());
+    }
+
+    [Fact]
     public async Task Otp_is_hashed_at_rest()
     {
         var phone = TestWorld.NewPhone();

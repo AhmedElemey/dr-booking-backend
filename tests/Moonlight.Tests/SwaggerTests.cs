@@ -16,6 +16,7 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/auth/clinic",
         "GET /api/v1/me",
         "PUT /api/v1/me",
+        "DELETE /api/v1/me",
         "PUT /api/v1/me/device-tokens",
         "DELETE /api/v1/me/device-tokens/{id}",
         "GET /api/v1/specialties",

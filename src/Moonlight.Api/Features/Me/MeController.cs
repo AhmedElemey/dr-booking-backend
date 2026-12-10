@@ -10,6 +10,8 @@ using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Infrastructure;
 
+using Npgsql;
+
 namespace Moonlight.Api.Features.Me;
 
 public sealed record UpdateMeDto(string? FullName, string? PreferredLanguage, bool? WhatsAppOptIn = null, bool? MarketingOptIn = null);
@@ -58,6 +60,56 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
         user.MarketingOptIn = request.MarketingOptIn ?? user.MarketingOptIn;
         await db.SaveChangesAsync(ct);
         return await db.ToDtoAsync(user, ct);
+    }
+
+    /// <summary>Delete the caller's patient account and sessions if there is no history that a clinic needs to retain.</summary>
+    [HttpDelete]
+    [Authorize(Roles = Roles.Patient)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeleteAccount(CancellationToken ct)
+    {
+        var id = current.Id;
+        try
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+            // Lock the account before checking for history so a concurrent booking/record write cannot attach to it
+            // between the check and the delete. The restricted foreign keys are a second line of defence.
+            var locked = await db.Users.FromSql($"SELECT * FROM users WHERE id = {id} FOR UPDATE").ToListAsync(ct);
+            var user = locked.SingleOrDefault();
+            if (user is null || !user.IsActive || user.Role != UserRole.Patient)
+            {
+                throw new ApiException(ErrorCodes.Unauthorized);
+            }
+
+            if (await db.Appointments.IgnoreQueryFilters().AnyAsync(a => a.PatientUserId == id || a.CreatedByUserId == id, ct)
+                || await db.PatientMedicalInfos.AnyAsync(m => m.PatientUserId == id, ct)
+                || await db.PatientRecordEntries.IgnoreQueryFilters().AnyAsync(r => r.PatientUserId == id || r.AuthorUserId == id, ct)
+                || await db.ToothEntries.IgnoreQueryFilters().AnyAsync(r => r.PatientUserId == id || r.AuthorUserId == id, ct)
+                || await db.MedicalRecordAccesses.IgnoreQueryFilters().AnyAsync(a => a.PatientUserId == id || a.ActorUserId == id, ct)
+                || await db.OutboundMessages.IgnoreQueryFilters().AnyAsync(m => m.UserId == id || m.To == user.Phone, ct)
+                || await db.RecallSends.AnyAsync(r => r.PatientUserId == id, ct)
+                || await db.Memberships.AnyAsync(m => m.UserId == id, ct))
+            {
+                throw new ApiException(ErrorCodes.AccountDeleteRequiresSupport);
+            }
+
+            await db.OtpCodes.Where(o => o.Phone == user.Phone).ExecuteDeleteAsync(ct);
+            db.Users.Remove(user); // Cascades to refresh tokens, devices, family profiles and waiting-list entries.
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return NoContent();
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+        {
+            // Retain any dependent clinical or financial row not anticipated by the preflight checks.
+            throw new ApiException(ErrorCodes.AccountDeleteRequiresSupport);
+        }
+        catch (Exception ex) when (ex.IsRetryableConflict())
+        {
+            throw new ApiException(ErrorCodes.AccountDeleteRetry);
+        }
     }
 
     /// <summary>
