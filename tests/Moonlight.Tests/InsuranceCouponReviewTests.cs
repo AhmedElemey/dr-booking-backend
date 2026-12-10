@@ -252,6 +252,12 @@ public class CouponTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Contains("PUBLIC1", codes);
         Assert.DoesNotContain("PRIVATE1", codes);
         Assert.DoesNotContain("INACTIVE1", codes);
+
+        // The card has to say which clinic the code belongs to, and link there.
+        var offer = list.Body.EnumerateArray().Single(p => p.GetProperty("code").GetString() == "PUBLIC1");
+        Assert.Equal(Clinic.Id, offer.GetProperty("clinicId").GetGuid());
+        Assert.Equal(Clinic.Slug, offer.GetProperty("clinicSlug").GetString());
+        Assert.Equal(Clinic.NameEn, offer.GetProperty("clinicName").GetString());
         var duplicate = await Staff.PostAsync("/api/v1/dashboard/coupons", new { code = "PUBLIC1", titleAr = "a", titleEn = "b", discountType = "Percent", value = 5, validFrom = "2026-01-01", validTo = "2030-01-01" });
         Assert.True(duplicate.StatusCode is 409 or 400);
         var badCode = await Staff.PostAsync("/api/v1/dashboard/coupons", new { code = "a!", titleAr = "a", titleEn = "b", discountType = "Percent", value = 5, validFrom = "2026-01-01", validTo = "2030-01-01" });
@@ -295,6 +301,14 @@ public class CouponTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.True(atOther["valid"].GetBoolean());
         Assert.Equal(10m, atFirst["discountEgp"].GetDecimal());
         Assert.Equal(20m, atOther["discountEgp"].GetDecimal());
+
+        // Both offers are public, and each names its own clinic, so the home page never shows a code as if it
+        // worked at every clinic.
+        var offers = await World.Anonymous().GetAsync("/api/v1/promotions", "en");
+        var shared = offers.Body.EnumerateArray().Where(p => p.GetProperty("code").GetString() == "SHARED").ToList();
+        Assert.Equal(2, shared.Count);
+        Assert.Contains(shared, p => p.GetProperty("clinicId").GetGuid() == Clinic.Id && p.GetProperty("clinicSlug").GetString() == Clinic.Slug);
+        Assert.Contains(shared, p => p.GetProperty("clinicId").GetGuid() == otherClinic.Id && p.GetProperty("clinicSlug").GetString() == otherClinic.Slug);
     }
 }
 
