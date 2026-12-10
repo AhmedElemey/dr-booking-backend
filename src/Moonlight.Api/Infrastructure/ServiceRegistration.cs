@@ -251,6 +251,24 @@ public static class ServiceRegistration
                 RoleClaimType = "role",
                 ClockSkew = TimeSpan.FromSeconds(30),
             };
+            // A deleted patient's access token must stop working now, not when its signed lifetime expires.
+            options.Events = new JwtBearerEvents
+            {
+                OnTokenValidated = async context =>
+                {
+                    if (context.Principal?.FindFirst("role")?.Value != Roles.Patient)
+                    {
+                        return;
+                    }
+
+                    var db = context.HttpContext.RequestServices.GetRequiredService<MoonlightDbContext>();
+                    if (!Guid.TryParse(context.Principal.FindFirst("sub")?.Value, out var id)
+                        || !await db.Users.AnyAsync(u => u.Id == id && u.IsActive && u.Role == UserRole.Patient, context.HttpContext.RequestAborted))
+                    {
+                        context.Fail("This patient session is no longer valid.");
+                    }
+                },
+            };
         });
         services.AddAuthorization(options => options.AddPolicy(ConsoleRegistration.AdminPolicy, policy => policy
             .AddAuthenticationSchemes(ConsoleOptions.Scheme)

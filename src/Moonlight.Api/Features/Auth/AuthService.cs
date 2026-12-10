@@ -169,7 +169,8 @@ public sealed class AuthService(
             throw new ApiException(ErrorCodes.Unauthorized);
         }
 
-        var user = await db.Users.FirstAsync(u => u.Id == stored.UserId, ct);
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == stored.UserId, ct)
+            ?? throw new ApiException(ErrorCodes.Unauthorized);
         if (!user.IsActive)
         {
             await RevokeFamilyAsync(stored.FamilyId, now, ct);
