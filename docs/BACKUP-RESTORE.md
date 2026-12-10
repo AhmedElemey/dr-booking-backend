@@ -1,7 +1,7 @@
 # Backup and restore
 
-The clinic database is backed up every night as an encrypted dump that you own, and a monthly
-workflow proves the stored backup can actually be restored. Neither job keeps a copy in GitHub.
+The clinic database is backed up on two daily scheduled slots, 02:00 and 12:00 UTC, as an encrypted
+dump that you own, and a monthly workflow proves the stored backup can actually be restored. Neither job keeps a copy in GitHub.
 
 ## The short version
 
@@ -110,6 +110,30 @@ ones, instead of failing somewhere confusing. The workflows also mask the databa
 in the log, set `AWS_REQUEST_CHECKSUM_CALCULATION` and `AWS_RESPONSE_CHECKSUM_VALIDATION` to
 `when_required` so R2 and other S3-compatible stores accept the upload, and use Postgres 16 (Neon's
 major version, read from the project's Overview page).
+
+## A stale dump turns the run red
+
+A scheduled workflow on a quiet repository is not a reliable clock. This one's 02:00 UTC slot has
+landed anywhere between 10:10 and 14:37 UTC, and a run can be skipped entirely. Left alone, that
+means a day with no dump while every run in the Actions tab is green, which reads as "the backup is
+fine".
+
+Two things now guard against that:
+
+- **A second slot**, `0 12 * * *`, ten hours after the first, so a delayed or skipped run has another
+  chance the same day. With both slots working, the usual gap between dumps is around 12 hours
+  instead of 20 to 26.
+- **A staleness guard.** The job reads the age of `daily/latest.dump.age` *before* it takes the new
+  dump, and its last step fails the run when that age is past the limit. The fresh dump is stored
+  first, so the alert never costs you the copy it just made.
+
+The limit defaults to 24 hours and can be changed without touching the workflow: set the repository
+variable `BACKUP_MAX_AGE_HOURS` (Settings -> Secrets and variables -> Actions -> Variables). The
+check itself lives in `.github/scripts/dump-age-guard.sh`, and `.github/scripts/test-dump-age-guard.sh`
+proves it red on a stale dump and green on a fresh one; CI runs that test on every change.
+
+The first run after this change may legitimately be red if the previous day's slot never landed. A
+red run means "the newest copy you have is older than a day", not "this run failed to make one".
 
 ## Restoring
 
