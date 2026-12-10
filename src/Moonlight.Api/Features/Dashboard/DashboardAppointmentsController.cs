@@ -2,11 +2,14 @@ using System.Net.Mime;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Me;
+using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Dashboard;
 
@@ -16,7 +19,7 @@ namespace Moonlight.Api.Features.Dashboard;
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
-public class DashboardAppointmentsController(AppointmentService appointments) : ControllerBase
+public class DashboardAppointmentsController(AppointmentService appointments, DashboardScope scope, MoonlightDbContext db) : ControllerBase
 {
     /// <summary>List appointments in scope (doctor: own; staff: whole clinic), ordered by slot start. <c>from</c>/<c>to</c> are clinic-local dates, inclusive.</summary>
     [HttpGet]
@@ -26,6 +29,17 @@ public class DashboardAppointmentsController(AppointmentService appointments) : 
     public Task<PagedResult<DashboardAppointmentDto>> List(
         Guid? doctorId, AppointmentStatus? status, DateOnly? from, DateOnly? to, int? page, int? pageSize, CancellationToken ct) =>
         appointments.DashboardListAsync(doctorId, status, from, to, PageRequest.Create(page, pageSize), ct);
+
+    /// <summary>Recent account-deletion cancellations for this clinic (or the doctor's own appointments).</summary>
+    [HttpGet("deletion-notices")]
+    public Task<List<AppointmentDeletionNoticeDto>> DeletionNotices(CancellationToken ct) =>
+        (from notice in db.ClinicAuditLog.AsNoTracking()
+         join appointment in scope.Appointments().AsNoTracking() on notice.EntityId equals appointment.Id
+         where notice.ClinicId == appointment.ClinicId && notice.Entity == DeletedPatientHistory.NoticeEntity
+               && notice.Action == DeletedPatientHistory.NoticeAction
+         orderby notice.CreatedAt descending, notice.Id
+         select new AppointmentDeletionNoticeDto(appointment.Id, appointment.Slot!.StartsAt, notice.CreatedAt))
+        .Take(20).ToListAsync(ct);
 
     /// <summary>Appointment detail including the patient's name and phone.</summary>
     [HttpGet("{id:guid}")]

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Family;
+using Moonlight.Api.Features.Me;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Insurance;
 using Moonlight.Api.Features.Payments;
@@ -72,7 +73,7 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             local,
             zone,
             new DashboardDoctorRefDto(doctor.Id, lang.Pick(doctor.NameAr, doctor.NameEn)),
-            new PatientRefDto(a.Patient!.Id, a.Patient.FullName, a.Patient.Phone),
+            ToPatientRef(a.Patient!),
             ToService(a.Service),
             a.PatientNote,
             a.CancelledBy,
@@ -90,6 +91,10 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             a.CheckedInAt,
             a.StartedAt);
     }
+
+    public PatientRefDto ToPatientRef(User user) => DeletedPatientHistory.IsAnonymous(user)
+        ? new(user.Id, lang.Pick("مريض مجهول", "Anonymous patient"), "")
+        : new(user.Id, user.FullName, user.Phone);
 
     // The fixed deposit the clinic asks for at booking (0 when deposits are off), capped at the appointment total.
     private decimal DepositRequiredOf(Appointment a, decimal price) =>

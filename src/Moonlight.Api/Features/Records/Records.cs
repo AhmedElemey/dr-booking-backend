@@ -105,6 +105,7 @@ public sealed partial class RecordsService(
                 u.Id,
                 u.FullName,
                 u.Phone,
+                u.IsActive,
                 LastVisitAt = appointments.Where(a => a.PatientUserId == u.Id && a.Status == AppointmentStatus.Completed).Max(a => (DateTime?)a.Slot!.StartsAt),
                 Count = appointments.Count(a => a.PatientUserId == u.Id && a.Status != AppointmentStatus.Cancelled),
                 NoShows = appointments.Count(a => a.PatientUserId == u.Id && a.Status == AppointmentStatus.NoShow),
@@ -112,7 +113,7 @@ public sealed partial class RecordsService(
             .OrderByDescending(x => x.LastVisitAt).ThenBy(x => x.FullName).ThenBy(x => x.Id)
             .Skip(page.Skip).Take(page.PageSize)
             .ToListAsync(ct);
-        return (rows.Select(x => new PatientListItemDto(x.Id, x.FullName, x.Phone, x.LastVisitAt, x.Count, x.NoShows)).ToList(), total);
+        return (rows.Select(x => new PatientListItemDto(x.Id, x.FullName, !x.IsActive && x.Phone.StartsWith('~') ? "" : x.Phone, x.LastVisitAt, x.Count, x.NoShows)).ToList(), total);
     }
 
     public async Task<PatientDetailDto> GetPatientAsync(Guid userId, Guid? familyMemberId, CancellationToken ct)
@@ -148,7 +149,7 @@ public sealed partial class RecordsService(
         var noShows = await scope.Appointments().AsNoTracking().CountAsync(a => a.PatientUserId == userId && a.Status == AppointmentStatus.NoShow, ct);
 
         return new PatientDetailDto(
-            new PatientRefDto(patient.Id, patient.FullName, patient.Phone),
+            mapper.ToPatientRef(patient),
             noShows,
             members.Select(m => new FamilyMemberDto(m.Id, m.FullName, m.Relation, m.DateOfBirth, m.Gender, m.CreatedAt)).ToList(),
             info is null ? null : ToDto(info),

@@ -63,6 +63,11 @@ public sealed class MessageDispatcher(
     /// </summary>
     public async Task SendAsync(User patient, Guid? clinicId, OutboundContent content, bool pushEnabled, CancellationToken ct)
     {
+        if (!patient.IsActive)
+        {
+            return;
+        }
+
         var tokens = pushEnabled
             ? await db.DeviceTokens.Where(t => t.UserId == patient.Id).Select(t => t.FcmToken).ToListAsync(ct)
             : [];
