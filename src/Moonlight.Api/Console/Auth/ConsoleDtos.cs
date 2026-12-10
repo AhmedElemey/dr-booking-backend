@@ -9,6 +9,12 @@ public sealed record ConsoleVerifyRequest(string? ChallengeToken, string? Code, 
 /// <summary>A password change: what the account has now, a code from its authenticator, and what it should have instead.</summary>
 public sealed record ConsoleChangePasswordRequest(string? CurrentPassword, string? TotpCode, string? NewPassword);
 
+/// <summary>A change to the second factor: the account's password and a live code from the authenticator it has now.</summary>
+public sealed record ConsoleSecretRequest(string? CurrentPassword, string? TotpCode);
+
+/// <summary>A fresh set of recovery codes, in the clear for the one response that mints them: only their hashes are stored.</summary>
+public sealed record ConsoleRecoveryCodesDto(IReadOnlyList<string> RecoveryCodes);
+
 /// <summary>What the sign-in needs next: "enrol" for a first authenticator, "verify" for the usual code.</summary>
 public sealed record ConsoleChallengeDto(string ChallengeToken, string NextStep);
 
