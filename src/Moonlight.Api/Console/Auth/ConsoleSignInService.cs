@@ -310,6 +310,152 @@ public sealed class ConsoleSignInService(
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Replaces the recovery codes with a fresh set and hands the plain list back once: only their hashes are stored, so
+    /// this response is the only time anyone can read them. The password and a live code are both required, so a stolen
+    /// session alone cannot mint a new way in.
+    /// </summary>
+    public async Task<ConsoleRecoveryCodesDto> RegenerateRecoveryCodesAsync(
+        Guid userId,
+        string? currentPassword,
+        string? totpCode,
+        CancellationToken ct)
+    {
+        RequireConfigured();
+        var user = await SignedInAdminAsync(userId, ct);
+        var now = clock.GetUtcNow();
+        var step = await VerifyPasswordAndCodeAsync(user, currentPassword, totpCode, now, ct);
+
+        var codes = await ReplaceRecoveryCodesAsync(user, now, ct);
+        user.TotpLastStep = step;
+        user.TotpFailedAttempts = 0;
+        user.TotpLockedUntil = null;
+        audit.Add(user.Email ?? user.Id.ToString(), "admin.recovery-codes.regenerated", null, new { user.Id });
+        await db.SaveChangesAsync(ct);
+        return new ConsoleRecoveryCodesDto(codes);
+    }
+
+    /// <summary>
+    /// Switches the authenticator off for the signed-in admin, so a new one can be set up at the next sign-in. The
+    /// session this was called from is dead from the next request on, because a console session needs an enrolled
+    /// authenticator; the admin signs in again and meets the enrolment step.
+    /// </summary>
+    public async Task ResetAuthenticatorAsync(Guid userId, string? currentPassword, string? totpCode, CancellationToken ct)
+    {
+        RequireConfigured();
+        var user = await SignedInAdminAsync(userId, ct);
+        var now = clock.GetUtcNow();
+        await VerifyPasswordAndCodeAsync(user, currentPassword, totpCode, now, ct);
+
+        user.TotpSecret = null;
+        user.TotpEnabledAt = null;
+        user.TotpLastStep = null;
+        user.TotpPendingChallengeId = null;
+        user.TotpFailedAttempts = 0;
+        user.TotpLockedUntil = null;
+        foreach (var code in await db.ConsoleRecoveryCodes.Where(c => c.UserId == user.Id).ToListAsync(ct))
+        {
+            db.ConsoleRecoveryCodes.Remove(code);
+        }
+
+        audit.Add(user.Email ?? user.Id.ToString(), "admin.authenticator.reset", null, new { user.Id });
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task<User> SignedInAdminAsync(Guid userId, CancellationToken ct)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
+        return user is null || user.Role != UserRole.PlatformAdmin
+            ? throw new ApiException(ErrorCodes.Unauthorized)
+            : user;
+    }
+
+    /// <summary>
+    /// The two factors a change to the second factor costs: the password, then a code from the authenticator that is
+    /// enrolled now. A wrong answer counts against the account exactly as a wrong sign-in does, so these routes cannot
+    /// be used to guess what the sign-in page would refuse to guess. The accepted step is returned for the caller to
+    /// record, so the same code cannot be spent twice.
+    /// </summary>
+    private async Task<long> VerifyPasswordAndCodeAsync(User user, string? currentPassword, string? totpCode, DateTimeOffset now, CancellationToken ct)
+    {
+        if (user.PasswordLockedUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
+        {
+            throw new ApiException(ErrorCodes.RateLimited, "Too many wrong passwords. This account is locked for a few minutes.");
+        }
+
+        if (!PasswordHash.Verify(currentPassword, user.PasswordHash))
+        {
+            user.PasswordFailedAttempts++;
+            if (user.PasswordFailedAttempts >= _options.MaxPasswordAttempts)
+            {
+                user.PasswordFailedAttempts = 0;
+                user.PasswordLockedUntil = now.UtcDateTime.AddMinutes(_options.LockoutMinutes);
+            }
+
+            await db.SaveChangesAsync(ct);
+            throw new ApiException(ErrorCodes.Unauthorized, "Wrong current password.");
+        }
+
+        if (user.TotpSecret is null || user.TotpEnabledAt is null)
+        {
+            throw new ApiException(ErrorCodes.ValidationFailed, "The authenticator has to be set up before this can be changed.");
+        }
+
+        if (user.TotpLockedUntil is { } totpLocked && totpLocked > now.UtcDateTime)
+        {
+            throw new ApiException(ErrorCodes.RateLimited, "Too many wrong codes. This account is locked for a few minutes.");
+        }
+
+        long? acceptedStep = null;
+        if (protector.TryUnprotect(user.TotpSecret, out var secret) &&
+            Totp.MatchStep(Totp.Base32Decode(secret), totpCode, now) is { } step &&
+            !(user.TotpLastStep is { } lastUsed && step <= lastUsed))
+        {
+            acceptedStep = step;
+        }
+
+        if (acceptedStep is null)
+        {
+            user.TotpFailedAttempts++;
+            if (user.TotpFailedAttempts >= _options.MaxTotpAttempts)
+            {
+                user.TotpFailedAttempts = 0;
+                user.TotpLockedUntil = now.UtcDateTime.AddMinutes(_options.LockoutMinutes);
+            }
+
+            await db.SaveChangesAsync(ct);
+            throw new ApiException(ErrorCodes.OtpInvalid);
+        }
+
+        user.PasswordFailedAttempts = 0;
+        user.PasswordLockedUntil = null;
+        return acceptedStep.Value;
+    }
+
+    /// <summary>Deletes every recovery code the account has and mints a fresh set, returning the plain codes once.</summary>
+    private async Task<IReadOnlyList<string>> ReplaceRecoveryCodesAsync(User user, DateTimeOffset now, CancellationToken ct)
+    {
+        foreach (var old in await db.ConsoleRecoveryCodes.Where(c => c.UserId == user.Id).ToListAsync(ct))
+        {
+            db.ConsoleRecoveryCodes.Remove(old);
+        }
+
+        var codes = new List<string>(_options.RecoveryCodeCount);
+        for (var i = 0; i < _options.RecoveryCodeCount; i++)
+        {
+            var plain = NewRecoveryCode();
+            codes.Add(plain);
+            db.ConsoleRecoveryCodes.Add(new ConsoleRecoveryCode
+            {
+                UserId = user.Id,
+                CodeHash = HashRecoveryCode(plain),
+                CreatedAt = now.UtcDateTime,
+            });
+        }
+
+        return codes;
+    }
+
     private async Task<(User User, Guid ChallengeId)> ChallengeUserAsync(string? challengeToken, CancellationToken ct)
     {
         var challenge = await tokens.ReadChallengeAsync(challengeToken);

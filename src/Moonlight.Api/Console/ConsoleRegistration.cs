@@ -1,3 +1,4 @@
+using Moonlight.Api.Console.Features.Admins;
 using Moonlight.Api.Console.Features.Audit;
 using Moonlight.Api.Console.Features.Catalog;
 using Moonlight.Api.Console.Features.Clinics;
@@ -26,6 +27,8 @@ public static class ConsoleRegistration
             .RequireAuthorization(AdminPolicy)
             .ExcludeFromDescription();
         api.MapPlatform();
+        api.MapPlatformAdmins();
+        api.MapConsoleSecurity();
         api.MapCatalog();
         api.MapClinics();
         api.MapAudit();

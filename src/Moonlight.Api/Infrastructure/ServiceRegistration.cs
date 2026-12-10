@@ -12,6 +12,7 @@ using Microsoft.OpenApi.Models;
 using Moonlight.Api.Common;
 using Moonlight.Api.Console;
 using Moonlight.Api.Console.Auth;
+using Moonlight.Api.Console.Features.Admins;
 using Moonlight.Api.Console.Features.Audit;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Admin;
@@ -280,6 +281,7 @@ public static class ServiceRegistration
         services.AddSingleton<ConsoleSecretProtector>();
         services.AddSingleton<ConsoleTokenService>();
         services.AddScoped<ConsoleSignInService>();
+        services.AddScoped<PlatformAdminService>();
         services.AddScoped<AuditLog>();
         services.AddAuthentication().AddJwtBearer(ConsoleOptions.Scheme);
         services.AddOptions<JwtBearerOptions>(ConsoleOptions.Scheme).Configure<IOptions<ConsoleOptions>, TimeProvider>((options, consoleOptions, clock) =>
