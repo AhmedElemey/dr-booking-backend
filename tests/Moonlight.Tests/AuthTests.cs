@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
+using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Infrastructure.Auth;
 
@@ -423,6 +424,37 @@ public class OtpRateLimitTests(PostgresFixture db) : IClassFixture<PostgresFixtu
         }
 
         Assert.Equal("RATE_LIMITED", (await anon.PostAsync("/api/v1/auth/otp/request", new { phone })).Code);
+    }
+
+    [Fact]
+    public async Task A_waiting_room_of_patients_behind_one_address_is_not_locked_out()
+    {
+        // A clinic waiting room, an office or a carrier's shared address is one IP for many patients who each ask once.
+        // The shipped defaults have to let that through; the per-phone limits stay the thing that stops spam.
+        var defaults = new RateLimitOptions();
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new()
+        {
+            ["RateLimits:OtpPerPhonePerMinute"] = defaults.OtpPerPhonePerMinute.ToString(),
+            ["RateLimits:OtpPerPhonePerHour"] = defaults.OtpPerPhonePerHour.ToString(),
+            ["RateLimits:OtpPerIpPerHour"] = defaults.OtpPerIpPerHour.ToString(),
+        });
+        var anon = new TestWorld(factory).Anonymous();
+
+        for (var i = 0; i < 25; i++)
+        {
+            var response = await anon.PostAsync("/api/v1/auth/otp/request", new { phone = TestWorld.NewPhone() });
+            Assert.Equal(204, response.StatusCode);
+        }
+    }
+
+    [Fact]
+    public void The_shipped_per_ip_limit_is_loose_enough_for_a_waiting_room()
+    {
+        // Guards the default itself: the test factory raises the limit, so a factory test alone would not notice the
+        // shipped default slipping back to something that locks out a shared address.
+        Assert.True(
+            new RateLimitOptions().OtpPerIpPerHour >= 100,
+            "the per-IP OTP limit is an abuse guard, not a patient limit: a shared address must not lock out a waiting room");
     }
 
     [Fact]

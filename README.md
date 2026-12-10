@@ -50,7 +50,7 @@ Environment variables use `__` for nesting (`Jwt__Key`).
 | `Booking__MaxUpcomingPerAccount` | 6 | upcoming Confirmed appointments one account may hold across every clinic, family members included |
 | `Booking__PatientCancelWindowHours` | 2 | patients may cancel / reschedule until this long before the visit |
 | `Booking__MinLeadMinutes` | 60 | patients cannot book slots starting sooner than this |
-| `RateLimits__OtpPerPhonePerMinute` / `PerHour`, `OtpPerIpPerHour` | 1 / 5 / 20 | OTP request limits |
+| `RateLimits__OtpPerPhonePerMinute` / `PerHour`, `OtpPerIpPerHour` | 1 / 5 / 200 | OTP request limits. The two per-phone numbers are the real protection against a number being spammed; the per-IP one is only an abuse guard, kept loose because a waiting room, an office or a carrier's shared address is one IP for many patients |
 | `RateLimits__ConsoleSignInPerIpPerHour` | 30 | console sign-in attempts from one IP per hour, across `/api/v1/console/session*` |
 | `Sms__NotificationsEnabled` | false | SMS confirmations/reminders for patients without a device token (OTP SMS is always sent) |
 | `Sms__Provider` | `Log` | only the logging stub exists until M6 |

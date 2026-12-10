@@ -100,7 +100,11 @@ public sealed class RateLimitOptions
 
     public int OtpPerPhonePerHour { get; set; } = 5;
 
-    public int OtpPerIpPerHour { get; set; } = 20;
+    // The per-phone limits above are what protects a number from being spammed. The per-IP limit is only an abuse
+    // guard: a clinic waiting room, an office or a family on one router all share one address, and mobile carriers in
+    // Egypt put many subscribers behind the same one, so a tight per-IP cap locks out patients who each asked once.
+    // 200 an hour still stops a single address from working through the numbers in bulk.
+    public int OtpPerIpPerHour { get; set; } = 200;
 
     // The console's sign-in is a password plus an authenticator code, and the account locks itself after a few wrong
     // attempts. The per-IP limit is what stops one address from working through many accounts.
