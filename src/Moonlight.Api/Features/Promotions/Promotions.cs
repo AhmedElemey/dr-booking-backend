@@ -29,6 +29,8 @@ public sealed record ValidateCouponDto(string? Code, Guid? DoctorId, Guid? Servi
 // TotalEgp is null while the clinic's prices are hidden (clinic switch off or publicPrices off), like every other price a patient reads.
 public sealed record CouponValidationDto(bool Valid, decimal DiscountEgp, decimal? TotalEgp, string? Reason);
 
+// A code belongs to one clinic, so the public list names the clinic it was made for: the app shows that name
+// on the offer card and takes the patient into that clinic, where the code works.
 public sealed record PromotionDto(
     string Code,
     string Title,
@@ -37,7 +39,10 @@ public sealed record PromotionDto(
     decimal Value,
     DateOnly ValidTo,
     Guid? DoctorId,
-    Guid? ServiceId);
+    Guid? ServiceId,
+    Guid? ClinicId,
+    string? ClinicName,
+    string? ClinicSlug);
 
 public sealed record CouponDto(
     Guid Id,
@@ -122,15 +127,26 @@ public sealed partial class CouponService(
             .Where(c => c.ClinicId != null && enabled.Contains(c.ClinicId!.Value))
             .Where(c => c.IsPublic && c.IsActive && c.ValidFrom <= today && c.ValidTo >= today && (c.MaxRedemptions == null || c.RedemptionsCount < c.MaxRedemptions))
             .OrderBy(c => c.ValidTo).ThenBy(c => c.Code).ToListAsync(ct);
-        return rows.Select(c => new PromotionDto(
-            c.Code,
-            lang.Pick(c.TitleAr, c.TitleEn),
-            lang.PickOptional(c.DescriptionAr, c.DescriptionEn),
-            c.DiscountType,
-            c.Value,
-            c.ValidTo,
-            c.DoctorId,
-            c.ServiceId)).ToList();
+        var clinics = await db.Clinics.AsNoTracking()
+            .Where(c => enabled.Contains(c.Id))
+            .Select(c => new { c.Id, c.NameAr, c.NameEn, c.Slug })
+            .ToDictionaryAsync(c => c.Id, ct);
+        return rows.Select(c =>
+        {
+            var clinic = c.ClinicId is { } id && clinics.TryGetValue(id, out var found) ? found : null;
+            return new PromotionDto(
+                c.Code,
+                lang.Pick(c.TitleAr, c.TitleEn),
+                lang.PickOptional(c.DescriptionAr, c.DescriptionEn),
+                c.DiscountType,
+                c.Value,
+                c.ValidTo,
+                c.DoctorId,
+                c.ServiceId,
+                clinic?.Id,
+                clinic is null ? null : lang.Pick(clinic.NameAr, clinic.NameEn),
+                clinic?.Slug);
+        }).ToList();
     }
 
     public async Task<CouponValidationDto> ValidateAsync(ValidateCouponDto request, CancellationToken ct)
