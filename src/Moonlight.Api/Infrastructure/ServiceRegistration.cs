@@ -136,6 +136,12 @@ public static class ServiceRegistration
             services.AddSingleton(new FixedOtpBypass(fixedOtp));
         }
 
+        if (configuration.GetValue("Auth:DemoOtpReveal", false))
+        {
+            DemoOtpReveal.RequireIsolatedConfiguration(builder, connectionString);
+            services.AddSingleton<DemoOtpReveal>();
+        }
+
         // Persistence
         services.AddDbContext<MoonlightDbContext>(options => options.UseNpgsql(connectionString).UseSnakeCaseNamingConvention());
         // The clinic every query filter answers for (staff and doctor requests set it; jobs and the console say CrossClinic).

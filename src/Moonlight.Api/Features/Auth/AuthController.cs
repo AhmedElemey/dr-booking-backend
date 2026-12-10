@@ -14,13 +14,15 @@ public class AuthController(AuthService auth, CurrentUser current) : ControllerB
     /// <remarks>Rate limited: 1 per minute and 5 per hour per phone, 20 per hour per IP.</remarks>
     [HttpPost("otp/request")]
     [AllowAnonymous]
+    [ProducesResponseType(typeof(DemoOtpDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> RequestOtp(OtpRequestDto request, CancellationToken ct)
     {
-        await auth.RequestOtpAsync(request.Phone, ct);
-        return NoContent();
+        Response.Headers.CacheControl = "no-store";
+        var demoCode = await auth.RequestOtpAsync(request.Phone, ct);
+        return demoCode is null ? NoContent() : Ok(new DemoOtpDto(demoCode));
     }
 
     /// <summary>Verify an OTP and obtain an access/refresh token pair. Unknown phones become Patient users.</summary>

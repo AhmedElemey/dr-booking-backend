@@ -2,6 +2,8 @@ using Moonlight.Api.Domain;
 
 namespace Moonlight.Api.Features.Auth;
 
+public sealed record DemoOtpDto(string DemoCode);
+
 public sealed record OtpRequestDto(string? Phone);
 
 public sealed record OtpVerifyDto(string? Phone, string? Code);

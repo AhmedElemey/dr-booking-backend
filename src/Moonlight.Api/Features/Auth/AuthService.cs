@@ -24,14 +24,16 @@ public sealed class AuthService(
     ClinicConfig clinic,
     TimeProvider clock,
     ILogger<AuthService> logger,
-    FixedOtpBypass? fixedOtp = null)
+    FixedOtpBypass? fixedOtp = null,
+    DemoOtpReveal? demoOtp = null)
 {
     public const int OtpTtlMinutes = 5;
     public const int MaxOtpAttempts = 5;
 
-    public async Task RequestOtpAsync(string? phoneInput, CancellationToken ct)
+    public async Task<string?> RequestOtpAsync(string? phoneInput, CancellationToken ct)
     {
         var phone = PhoneNumber.Normalize(phoneInput);
+        await RequireSyntheticPhoneAsync(phone, ct);
         var now = clock.GetUtcNow().UtcDateTime;
         var code = TokenService.NewOtpCode();
 
@@ -46,6 +48,11 @@ public sealed class AuthService(
         });
         await db.SaveChangesAsync(ct);
 
+        if (demoOtp is not null)
+        {
+            return code;
+        }
+
         // With whatsappOtp on, the code goes out on WhatsApp (decision 3: no SMS). If WhatsApp fails, SMS is the fallback so login never breaks.
         if (features.IsEnabled(FeatureKeys.WhatsappOtp))
         {
@@ -54,7 +61,7 @@ public sealed class AuthService(
             try
             {
                 await whatsApp.SendAsync(phone, template, settings.LanguageCodeAr, [code], ct);
-                return;
+                return null;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -63,11 +70,21 @@ public sealed class AuthService(
         }
 
         await sms.SendAsync(phone, $"رمز التحقق الخاص بك في {clinic.Name.Ar}: {code} / Your {clinic.Name.En} code: {code}", ct);
+        return null;
+    }
+
+    private async Task RequireSyntheticPhoneAsync(string phone, CancellationToken ct)
+    {
+        if (demoOtp is not null && (phone != DemoOtpReveal.Phone || await db.Users.AnyAsync(u => u.Phone == phone && u.Role != UserRole.Patient, ct)))
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
     }
 
     public async Task<(User User, bool IsNew)> VerifySignInCodeAsync(string? phoneInput, string? code, CancellationToken ct)
     {
         var phone = PhoneNumber.Normalize(phoneInput);
+        await RequireSyntheticPhoneAsync(phone, ct);
         new ValidationErrors()
             .Require(code is { Length: 6 } && code.All(char.IsAsciiDigit), "code", "code must be 6 digits.")
             .ThrowIfAny();
