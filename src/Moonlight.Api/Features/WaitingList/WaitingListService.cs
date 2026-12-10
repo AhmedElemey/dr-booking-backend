@@ -64,6 +64,11 @@ public sealed class WaitingListService(
             .Where(d => d.IsPublished && d.Clinic!.IsActive && d.User!.IsActive)
             .FirstOrDefaultAsync(d => d.Id == request.DoctorId, ct) ?? throw ApiException.NotFound();
 
+        // The switch answers for the clinic of the doctor being joined. A patient token carries no clinic of its own,
+        // so the attribute on the controller only sees the deployment-wide value: without this a super admin turning
+        // the waiting list off for one clinic would still accept joins there.
+        features.Require(FeatureKeys.WaitingList, doctor.ClinicId);
+
         var zone = ClinicTime.FindZone(doctor.Clinic!.Timezone);
         if (request.Date < ClinicTime.LocalDate(Now, zone))
         {
