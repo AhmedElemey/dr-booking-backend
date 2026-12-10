@@ -386,6 +386,25 @@ public class AuthTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IAs
 public class OtpRateLimitTests(PostgresFixture db) : IClassFixture<PostgresFixture>
 {
     [Fact]
+    public async Task The_platform_daily_ceiling_refuses_codes_once_it_is_spent()
+    {
+        // The per-phone and per-IP limits stop one source. This ceiling bounds the whole day if a real SMS or WhatsApp
+        // provider is ever switched on.
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new()
+        {
+            ["RateLimits:OtpDailyTotal"] = "2",
+        });
+        var anon = new TestWorld(factory).Anonymous();
+
+        Assert.Equal(204, (await anon.PostAsync("/api/v1/auth/otp/request", new { phone = TestWorld.NewPhone() })).StatusCode);
+        Assert.Equal(204, (await anon.PostAsync("/api/v1/auth/otp/request", new { phone = TestWorld.NewPhone() })).StatusCode);
+
+        var refused = await anon.PostAsync("/api/v1/auth/otp/request", new { phone = TestWorld.NewPhone() });
+        Assert.Equal(429, refused.StatusCode);
+        Assert.Equal("RATE_LIMITED", refused.Code);
+    }
+
+    [Fact]
     public async Task Second_request_for_a_phone_within_a_minute_is_rate_limited()
     {
         await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new()

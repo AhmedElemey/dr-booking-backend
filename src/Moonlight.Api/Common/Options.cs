@@ -105,6 +105,10 @@ public sealed class RateLimitOptions
     // The console's sign-in is a password plus an authenticator code, and the account locks itself after a few wrong
     // attempts. The per-IP limit is what stops one address from working through many accounts.
     public int ConsoleSignInPerIpPerHour { get; set; } = 30;
+
+    // The ceiling for the whole platform per UTC day, whatever the phone or address. Per-phone and per-IP limits stop one
+    // source; this bounds the day if a real SMS or WhatsApp provider is switched on. 0 turns the ceiling off.
+    public int OtpDailyTotal { get; set; } = 2000;
 }
 
 public sealed class SmsOptions

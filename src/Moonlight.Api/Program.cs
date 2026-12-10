@@ -45,6 +45,7 @@ builder.AddMoonlight();
 
 // One counter per host: /health reads it and the error-counting middleware writes to it.
 builder.Services.AddSingleton<RequestErrors>();
+builder.Services.AddSingleton<OtpSendBudget>();
 
 var app = builder.Build();
 

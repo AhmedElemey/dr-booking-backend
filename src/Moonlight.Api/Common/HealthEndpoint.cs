@@ -8,13 +8,14 @@ public static class HealthEndpoint
     // server-side error counter, so the hourly monitor can report how many requests have failed, not only that the API
     // still answers, and the commit and build time this process is running, so a deploy can be named instead of guessed.
     public static void MapHealthEndpoint(this WebApplication app) =>
-        app.MapGet("/health", async (HealthCheckService health, RequestErrors errors, CancellationToken ct) =>
+        app.MapGet("/health", async (HealthCheckService health, RequestErrors errors, OtpSendBudget otpBudget, CancellationToken ct) =>
             {
                 var report = await health.CheckHealthAsync(ct);
                 var body = new HealthBody(
                     report.Status.ToString(),
                     report.Entries.ToDictionary(e => e.Key, e => e.Value.Status.ToString()),
                     errors.Snapshot(DateTime.UtcNow),
+                    otpBudget.Snapshot(),
                     Build.Commit,
                     Build.BuiltAt);
                 return Results.Json(body, statusCode: report.Status == HealthStatus.Unhealthy ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status200OK);
@@ -22,7 +23,7 @@ public static class HealthEndpoint
             .AllowAnonymous()
             .WithTags("Ops")
             .WithSummary("Liveness and database check")
-            .WithDescription("200 with status Healthy when the API and database are reachable, 503 otherwise. errors.sinceStart and errors.lastHour count 5xx responses. commit and builtAt name the build this process is running (RENDER_GIT_COMMIT, BUILD_COMMIT, BUILD_TIME).")
+            .WithDescription("200 with status Healthy when the API and database are reachable, 503 otherwise. errors.sinceStart and errors.lastHour count 5xx responses, and otp reports the day's login-code budget (limit, used, remaining, exhausted). commit and builtAt name the build this process is running (RENDER_GIT_COMMIT, BUILD_COMMIT, BUILD_TIME).")
             .Produces<HealthBody>(StatusCodes.Status200OK)
             .Produces<HealthBody>(StatusCodes.Status503ServiceUnavailable);
 
@@ -50,7 +51,7 @@ public static class HealthEndpoint
             }
         });
 
-    public sealed record HealthBody(string Status, Dictionary<string, string> Checks, ErrorCounts Errors, string Commit, DateTimeOffset? BuiltAt);
+    public sealed record HealthBody(string Status, Dictionary<string, string> Checks, ErrorCounts Errors, OtpSendCounts Otp, string Commit, DateTimeOffset? BuiltAt);
 }
 
 // One slot per minute for the last hour; a slot is reused once its minute has passed, so the window needs no timers.
