@@ -16,6 +16,17 @@ public class DoctorUpdateAdminOnlyTests(PostgresFixture db) : Phase2TestBase(db)
         consultationFeeEgp = 250,
     };
 
+    // What the clinic admin would have set on the doctor's row.
+    private Task SetClinicTermsAsync(decimal fee, int years) =>
+        World.WithDbAsync(async d =>
+        {
+            var row = await d.Doctors.FirstAsync(x => x.Id == Doctor.Id);
+            row.ConsultationFeeEgp = fee;
+            row.YearsExperience = years;
+            await d.SaveChangesAsync();
+            return 0;
+        });
+
     private Task<string> NameEnAsync() => World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == Doctor.Id).Select(x => x.NameEn).FirstAsync());
 
     [Fact]
@@ -41,14 +52,15 @@ public class DoctorUpdateAdminOnlyTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task A_doctor_edits_his_bio_and_specialty_but_not_his_fee()
     {
+        await SetClinicTermsAsync(250, 8);
         var bio = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
         {
             nameAr = Doctor.NameAr,
             nameEn = Doctor.NameEn,
             bioEn = "Fifteen years of endodontics",
             specialtyId = Moonlight.Api.Infrastructure.ReferenceData.GeneralDentistryId,
-            consultationFeeEgp = Doctor.ConsultationFeeEgp,
-            yearsExperience = Doctor.YearsExperience,
+            consultationFeeEgp = 250,
+            yearsExperience = 8,
         });
         Assert.Equal(200, bio.StatusCode);
         Assert.Equal("Fifteen years of endodontics",
@@ -61,7 +73,7 @@ public class DoctorUpdateAdminOnlyTests(PostgresFixture db) : Phase2TestBase(db)
             nameEn = Doctor.NameEn,
             specialtyId = Moonlight.Api.Infrastructure.ReferenceData.GeneralDentistryId,
             consultationFeeEgp = 900,
-            yearsExperience = Doctor.YearsExperience,
+            yearsExperience = 8,
         });
         Assert.Equal(403, raised.StatusCode);
         Assert.NotEqual(900m, await World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == Doctor.Id).Select(x => x.ConsultationFeeEgp).FirstAsync()));
@@ -75,6 +87,9 @@ public class DoctorUpdateAdminOnlyTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task A_doctor_who_leaves_his_fee_out_is_refused_and_the_fee_stays()
     {
+        // The seeded doctor has no fee and no years, so leaving them out would not be a change. The clinic sets both
+        // first, the way a real clinic admin would, and then the doctor's omission is a change attempt.
+        await SetClinicTermsAsync(250, 8);
         var before = await World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == Doctor.Id).Select(x => x.ConsultationFeeEgp).FirstAsync());
 
         // No fee in the body: that would clear it, so it is a change attempt like any other.
@@ -87,14 +102,14 @@ public class DoctorUpdateAdminOnlyTests(PostgresFixture db) : Phase2TestBase(db)
         });
         Assert.Equal(403, omitted.StatusCode);
 
-        // The same with the fee sent as null, and with the years left out.
+        // The same with the fee sent as null.
         var nulled = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
         {
             nameAr = Doctor.NameAr,
             nameEn = Doctor.NameEn,
             specialtyId = Moonlight.Api.Infrastructure.ReferenceData.GeneralDentistryId,
             consultationFeeEgp = (decimal?)null,
-            yearsExperience = Doctor.YearsExperience,
+            yearsExperience = 8,
         });
         Assert.Equal(403, nulled.StatusCode);
 
