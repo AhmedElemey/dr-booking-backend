@@ -11,16 +11,22 @@ namespace Moonlight.Api.Features.Auth;
 public class AuthController(AuthService auth, CurrentUser current) : ControllerBase
 {
     /// <summary>Send a 6-digit OTP by SMS to a phone number.</summary>
-    /// <remarks>Rate limited: 1 per minute and 5 per hour per phone, 20 per hour per IP.</remarks>
+    /// <remarks>
+    /// Rate limited: 1 per minute and 5 per hour per phone, 60 per hour per IP. On a host with
+    /// <c>Auth:ShowOtpInResponse</c> on (development and staging only) the response also carries the code in
+    /// <c>devOtp</c>, so a test phone can sign in before a real SMS provider is wired.
+    /// </remarks>
     [HttpPost("otp/request")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(OtpRequestedDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> RequestOtp(OtpRequestDto request, CancellationToken ct)
     {
-        await auth.RequestOtpAsync(request.Phone, ct);
-        return NoContent();
+        var devOtp = await auth.RequestOtpAsync(request.Phone, ct);
+        // No reveal: the response stays bodyless, exactly as every client already expects.
+        return devOtp is null ? NoContent() : Ok(new OtpRequestedDto(devOtp));
     }
 
     /// <summary>Verify an OTP and obtain an access/refresh token pair. Unknown phones become Patient users.</summary>
