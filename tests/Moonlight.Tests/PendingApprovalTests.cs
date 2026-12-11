@@ -180,18 +180,22 @@ public class PendingApprovalTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
-    public async Task A_pending_booking_cannot_be_rescheduled_completed_cancelled_or_no_showed()
+    public async Task A_pending_booking_cannot_be_completed_cancelled_or_no_showed()
     {
         var (id, slot, patient) = await BookPendingAsync(TimeSpan.FromDays(1));
         var other = await SlotAsync(TimeSpan.FromDays(2));
 
-        Assert.Equal("INVALID_TRANSITION", (await patient.PostAsync($"{Patient(id)}/reschedule", new { slotId = other.Id })).Code);
+        // A pending booking holds its slot, so it can move to another one; it stays Pending and the clinic still decides.
+        Assert.Equal(200, (await patient.PostAsync($"{Patient(id)}/reschedule", new { slotId = other.Id })).StatusCode);
+        Assert.Equal(AppointmentStatus.Pending, (await AppointmentAsync(id)).Status);
+        Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(slot.Id));
+        Assert.Equal(SlotStatus.Reserved, await World.SlotStatusAsync(other.Id));
+
+        // Everything that would end it is still refused until the clinic answers.
         Assert.Equal("INVALID_TRANSITION", (await Staff.PostAsync($"{Dash(id)}/cancel", new { reason = "x" })).Code);
-        Assert.Equal("INVALID_TRANSITION", (await Staff.PostAsync($"{Dash(id)}/reschedule", new { slotId = other.Id })).Code);
         Assert.Equal("INVALID_TRANSITION", (await Staff.PostAsync($"{Dash(id)}/complete")).Code);
         Assert.Equal("INVALID_TRANSITION", (await Staff.PostAsync($"{Dash(id)}/no-show")).Code);
         Assert.Equal(AppointmentStatus.Pending, (await AppointmentAsync(id)).Status);
-        Assert.Equal(SlotStatus.Reserved, await World.SlotStatusAsync(slot.Id));
     }
 
     [Fact]
