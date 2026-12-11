@@ -13,6 +13,7 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
     private Doctor _doctorA2 = null!;
     private Doctor _doctorB = null!;
     private Session _staffA = null!;
+    private Session _adminA = null!;
     private Session _doctorA1Session = null!;
     private Slot _slotA2 = null!;
     private Slot _slotB = null!;
@@ -26,6 +27,7 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
         _doctorA2 = await _world.NewDoctorAsync(_clinicA, "Doc A2");
         _doctorB = await _world.NewDoctorAsync(_clinicB, "Doc B");
         _staffA = await _world.LoginAsync(await _world.NewStaffAsync(_clinicA));
+        _adminA = await _world.LoginAsync(await _world.NewStaffAsync(_clinicA, isAdmin: true));
         _doctorA1Session = await _world.LoginAsync((await _world.WithDbAsync(d => d.Users.FindAsync(_doctorA1.UserId).AsTask()))!);
         _slotA2 = await _world.NewSlotAsync(_doctorA2, TimeSpan.FromHours(5));
         _slotB = await _world.NewSlotAsync(_doctorB, TimeSpan.FromHours(5));
@@ -75,17 +77,21 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
     }
 
     [Fact]
-    public async Task Doctor_cannot_update_clinic_info_but_staff_can_and_cross_clinic_data_is_untouched()
+    public async Task Only_the_clinic_admin_updates_clinic_info_and_cross_clinic_data_is_untouched()
     {
         var update = new { nameAr = "جديد", nameEn = "New Name", addressAr = "ع", addressEn = "Addr", city = "giza", phone = "+20221111111", latitude = 30.0, longitude = 31.0 };
 
+        // The clinic page is the clinic admin's: a doctor and reception are both refused, and nothing changes.
         Assert.Equal(403, (await _doctorA1Session.PutAsync("/api/v1/dashboard/clinic", update)).StatusCode);
-        var ok = await _staffA.PutAsync("/api/v1/dashboard/clinic", update);
+        Assert.Equal(403, (await _staffA.PutAsync("/api/v1/dashboard/clinic", update)).StatusCode);
+        Assert.Equal("A", (await _doctorA1Session.GetAsync("/api/v1/dashboard/clinic"))["nameEn"].GetString());
+
+        var ok = await _adminA.PutAsync("/api/v1/dashboard/clinic", update);
         Assert.Equal(200, ok.StatusCode);
         Assert.Equal("Giza", ok["city"].GetString());
         Assert.Equal("New Name", (await _doctorA1Session.GetAsync("/api/v1/dashboard/clinic"))["nameEn"].GetString());
 
-        var bad = await _staffA.PutAsync("/api/v1/dashboard/clinic", update with { city = "Atlantis" });
+        var bad = await _adminA.PutAsync("/api/v1/dashboard/clinic", update with { city = "Atlantis" });
         Assert.Equal("VALIDATION_FAILED", bad.Code);
         Assert.Equal("B", await _world.WithDbAsync(async d => (await d.Clinics.FindAsync(_clinicB.Id))!.NameEn));
     }
