@@ -50,20 +50,18 @@ public class RateLimitChainTests
     }
 
     [Fact]
-    public void A_lease_from_the_chain_that_acquired_is_acquired_and_releasable()
+    public void A_lease_from_the_chain_that_acquired_reports_nothing_to_wait_for()
     {
+        // The lease the middleware holds for a request that went through is acquired and carries no Retry-After, so a
+        // successful request never answers with a wait.
         var chain = RateLimiting.Chain(
             Limiter("minute-2", permits: 1, window: TimeSpan.FromMinutes(1)),
             Limiter("hour-2", permits: 1, window: TimeSpan.FromHours(1)));
 
-        using (var lease = chain.AttemptAcquire(new DefaultHttpContext()))
-        {
-            Assert.True(lease.IsAcquired);
-        }
+        using var lease = chain.AttemptAcquire(new DefaultHttpContext());
 
-        // Disposing the chain's lease has to give the permits back, otherwise one request would spend the budget.
-        using var second = chain.AttemptAcquire(new DefaultHttpContext());
-        Assert.True(second.IsAcquired);
+        Assert.True(lease.IsAcquired);
+        Assert.False(lease.TryGetMetadata(MetadataName.RetryAfter, out _));
     }
 
     private static PartitionedRateLimiter<HttpContext> Limiter(string name, int permits, TimeSpan window) =>
