@@ -81,6 +81,29 @@ public class PendingApprovalTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_pending_booking_can_move_to_another_slot_and_stays_pending()
+    {
+        Enable(FeatureKeys.PatientSelfService);
+        var (id, first, patient) = await BookPendingAsync(TimeSpan.FromDays(2));
+        var target = await SlotAsync(TimeSpan.FromDays(3));
+
+        var moved = await patient.PostAsync($"{Patient(id)}/reschedule", new { slotId = target.Id });
+
+        Assert.Equal(200, moved.StatusCode);
+        Assert.Equal("Pending", moved["status"].GetString());
+        Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(first.Id));
+        Assert.Equal(SlotStatus.Reserved, await World.SlotStatusAsync(target.Id));
+
+        // The clinic can move it too, and it is still the clinic's to decide, not a confirmation.
+        var other = await SlotAsync(TimeSpan.FromDays(4));
+        var byClinic = await Staff.PostAsync($"{Dash(id)}/reschedule", new { slotId = other.Id });
+        Assert.Equal(200, byClinic.StatusCode);
+        Assert.Equal("Pending", byClinic["status"].GetString());
+        Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(target.Id));
+        Assert.Equal(SlotStatus.Reserved, await World.SlotStatusAsync(other.Id));
+    }
+
+    [Fact]
     public async Task A_patient_booking_starts_pending_holds_the_slot_and_shows_in_upcoming()
     {
         var (id, slot, patient) = await BookPendingAsync(TimeSpan.FromDays(1));
