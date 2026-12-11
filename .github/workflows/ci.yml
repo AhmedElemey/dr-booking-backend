@@ -48,6 +48,32 @@ jobs:
           name: openapi
           path: openapi.json
 
+  workflows:
+    # Workflow files are code, and a broken one fails silently instead of at build time: a single-brace expression
+    # leaves the token as the literal text of the expression and the step misbehaves with a green build. This job is
+    # the gate for that, and for everything else actionlint knows about.
+    name: Workflow lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint the workflows with actionlint
+        run: |
+          set -euo pipefail
+          curl -sSL -o actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          tar xzf actionlint.tar.gz actionlint
+          ./actionlint -no-color -oneline .github/workflows/*.yml
+      - name: Reject single-brace expressions
+        run: |
+          set -euo pipefail
+          # GitHub only expands an expression written with double braces. A single-brace one is a literal string, so
+          # the step keeps running and quietly does the wrong thing. Shell parameter expansion never has a space after
+          # the opening brace, so this pattern catches the mistake and nothing else.
+          if grep -rn --include='*.yml' -E '\$\{[[:space:]]' .github/workflows; then
+            echo '::error::A workflow uses a single-brace expression where GitHub needs double braces.'
+            exit 1
+          fi
+
   docker:
     if: github.event_name == 'push'
     needs: build-test

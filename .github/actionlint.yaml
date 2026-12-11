@@ -1,0 +1,9 @@
+# actionlint runs shellcheck over the scripts embedded in the workflows, and two of its findings are intentional here:
+#   SC2016 - a jq program written in single quotes, so the "$name" inside belongs to jq and must not expand in the shell.
+#   SC1007 - "PGSSLROOTCERT= PGHOST=..." on a command line, which deliberately clears a variable for that one command.
+# Everything else actionlint and shellcheck report still fails the Workflow lint job.
+paths:
+  .github/workflows/**/*.yml:
+    ignore:
+      - 'shellcheck reported issue in this script: SC2016'
+      - 'shellcheck reported issue in this script: SC1007'
