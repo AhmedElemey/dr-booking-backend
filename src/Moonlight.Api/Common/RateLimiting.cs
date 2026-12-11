@@ -30,7 +30,7 @@ public static class RateLimiting
 
                 await Problems.WriteAsync(context.HttpContext, ErrorCodes.RateLimited);
             };
-            options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+            options.GlobalLimiter = Chain(
                 PhoneLimiter("min", l.OtpPerPhonePerMinute, TimeSpan.FromMinutes(1), IsOtpRequest),
                 PhoneLimiter("hour", l.OtpPerPhonePerHour, TimeSpan.FromHours(1), IsOtpRequest),
                 PhoneLimiter("verify-min", l.OtpVerifyPerPhonePerMinute, TimeSpan.FromMinutes(1), IsOtpVerify),
@@ -49,6 +49,14 @@ public static class RateLimiting
         });
         return services;
     }
+
+    // PartitionedRateLimiter.CreateChained answers with a lease that carries the metadata of a link that did not refuse:
+    // with the 1-minute limit first, a refusal by the hour limit still reported Retry-After: 60, so a client that
+    // honours the header retried every minute and kept failing for up to an hour. This chain hands back the lease that
+    // actually refused, so Retry-After is the window that has to pass. The order is unchanged: the first link that
+    // refuses ends the attempt, and every link that did acquire is released.
+    public static PartitionedRateLimiter<HttpContext> Chain(params PartitionedRateLimiter<HttpContext>[] links) =>
+        new FirstRefusalChain(links);
 
     // Reads the phone out of the OTP request body (and rewinds it) so the limiter can partition by phone.
     public static IApplicationBuilder UseOtpPhoneCapture(this IApplicationBuilder app) =>
@@ -103,4 +111,103 @@ public static class RateLimiting
 
     private static bool IsOtpVerify(HttpRequest request) =>
         HttpMethods.IsPost(request.Method) && request.Path.Equals(OtpVerifyPath, StringComparison.OrdinalIgnoreCase);
+
+    private sealed class FirstRefusalChain(IReadOnlyList<PartitionedRateLimiter<HttpContext>> links) : PartitionedRateLimiter<HttpContext>
+    {
+        protected override RateLimitLease AttemptAcquireCore(HttpContext resource, int permitCount)
+        {
+            var acquired = new List<RateLimitLease>(links.Count);
+            foreach (var link in links)
+            {
+                var lease = link.AttemptAcquire(resource, permitCount);
+                if (!lease.IsAcquired)
+                {
+                    Release(acquired);
+                    return lease;
+                }
+
+                acquired.Add(lease);
+            }
+
+            return new HeldLeases(acquired);
+        }
+
+        protected override async ValueTask<RateLimitLease> AcquireAsyncCore(HttpContext resource, int permitCount, CancellationToken cancellationToken)
+        {
+            var acquired = new List<RateLimitLease>(links.Count);
+            foreach (var link in links)
+            {
+                var lease = await link.AcquireAsync(resource, permitCount, cancellationToken);
+                if (!lease.IsAcquired)
+                {
+                    Release(acquired);
+                    return lease;
+                }
+
+                acquired.Add(lease);
+            }
+
+            return new HeldLeases(acquired);
+        }
+
+        public override RateLimiterStatistics? GetStatistics(HttpContext resource) => null;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                foreach (var link in links)
+                {
+                    link.Dispose();
+                }
+            }
+
+            base.Dispose(disposing);
+        }
+
+        private static void Release(List<RateLimitLease> leases)
+        {
+            foreach (var lease in leases)
+            {
+                lease.Dispose();
+            }
+
+            leases.Clear();
+        }
+
+        // Every link acquired, held as one lease so a single dispose gives the whole attempt back.
+        private sealed class HeldLeases(IReadOnlyList<RateLimitLease> leases) : RateLimitLease
+        {
+            public override bool IsAcquired => true;
+
+            public override IEnumerable<string> MetadataNames => leases.SelectMany(lease => lease.MetadataNames);
+
+            public override bool TryGetMetadata(string metadataName, out object? metadata)
+            {
+                foreach (var lease in leases)
+                {
+                    if (lease.TryGetMetadata(metadataName, out metadata))
+                    {
+                        return true;
+                    }
+                }
+
+                metadata = null;
+                return false;
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    foreach (var lease in leases)
+                    {
+                        lease.Dispose();
+                    }
+                }
+
+                base.Dispose(disposing);
+            }
+        }
+    }
 }
