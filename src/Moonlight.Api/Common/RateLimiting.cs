@@ -17,6 +17,7 @@ public static class RateLimiting
     private const string ConsoleSessionPath = "/api/v1/console/session";
     private const string PhoneItemKey = "moonlight.otp.phone";
     private const string RefusedLinkKey = "moonlight.rate.refused";
+    private const string RefusalWaitKey = "moonlight.rate.refusalWait";
     private const string HourWindowPrefix = "moonlight.rate.hour.";
     private const string HourLink = "hour";
     private const string IpLink = "ip";
@@ -229,6 +230,13 @@ public static class RateLimiting
     {
         protected override RateLimitLease AttemptAcquireCore(HttpContext resource, int permitCount)
         {
+            // The middleware can ask twice for one request: once to decide and once to acquire. The decision is made
+            // once, so the second ask replays it instead of spending another link's permit.
+            if (Replay(resource, out var decided))
+            {
+                return decided;
+            }
+
             var acquired = new List<RateLimitLease>(links.Count);
             foreach (var (name, link) in links)
             {
@@ -236,7 +244,7 @@ public static class RateLimiting
                 if (!lease.IsAcquired)
                 {
                     Release(acquired);
-                    resource.Items[RefusedLinkKey] = name;
+                    Remember(resource, name, lease);
                     return lease;
                 }
 
@@ -248,6 +256,11 @@ public static class RateLimiting
 
         protected override async ValueTask<RateLimitLease> AcquireAsyncCore(HttpContext resource, int permitCount, CancellationToken cancellationToken)
         {
+            if (Replay(resource, out var decided))
+            {
+                return decided;
+            }
+
             var acquired = new List<RateLimitLease>(links.Count);
             foreach (var (name, link) in links)
             {
@@ -255,7 +268,7 @@ public static class RateLimiting
                 if (!lease.IsAcquired)
                 {
                     Release(acquired);
-                    resource.Items[RefusedLinkKey] = name;
+                    Remember(resource, name, lease);
                     return lease;
                 }
 
@@ -263,6 +276,49 @@ public static class RateLimiting
             }
 
             return new HeldLeases(acquired);
+        }
+
+        private static void Remember(HttpContext resource, string name, RateLimitLease lease)
+        {
+            resource.Items[RefusedLinkKey] = name;
+            resource.Items[RefusalWaitKey] = lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) ? wait : (TimeSpan?)null;
+        }
+
+        private static bool Replay(HttpContext resource, out RateLimitLease lease)
+        {
+            if (resource.Items.TryGetValue(RefusalWaitKey, out var recorded))
+            {
+                lease = new DecidedRefusal(recorded as TimeSpan?);
+                return true;
+            }
+
+            lease = null!;
+            return false;
+        }
+
+        // The refusal this request already got, carrying the same metadata and spending nothing.
+        private sealed class DecidedRefusal(TimeSpan? retryAfter) : RateLimitLease
+        {
+            public override bool IsAcquired => false;
+
+            public override IEnumerable<string> MetadataNames =>
+                retryAfter is null ? [] : [MetadataName.RetryAfter.Name];
+
+            public override bool TryGetMetadata(string metadataName, out object? metadata)
+            {
+                if (retryAfter is { } wait && metadataName == MetadataName.RetryAfter.Name)
+                {
+                    metadata = wait;
+                    return true;
+                }
+
+                metadata = null;
+                return false;
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+            }
         }
 
         public override RateLimiterStatistics? GetStatistics(HttpContext resource) => null;
