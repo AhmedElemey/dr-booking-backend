@@ -372,11 +372,17 @@ public static class ServiceRegistration
             })
             .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = context =>
             {
+                // Two keys can map to the same field name: an empty body reports one error under "" and one under
+                // "request", and both are named "request". Group them rather than letting ToDictionary throw, which
+                // would turn a caller's bad request into a 500.
                 var errors = context.ModelState
                     .Where(e => e.Value is { Errors.Count: > 0 })
+                    .GroupBy(e => ToFieldName(e.Key))
                     .ToDictionary(
-                        e => ToFieldName(e.Key),
-                        e => e.Value!.Errors.Select(err => ToMessage(e.Key, err.ErrorMessage)).Distinct().ToArray());
+                        g => g.Key,
+                        g => g.SelectMany(e => e.Value!.Errors.Select(err => ToMessage(e.Key, err.ErrorMessage)))
+                            .Distinct()
+                            .ToArray());
                 return new ProblemResult(ErrorCodes.ValidationFailed, errors);
             });
 
