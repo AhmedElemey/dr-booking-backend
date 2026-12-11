@@ -36,7 +36,9 @@ jobs:
       - run: dotnet tool restore
       - run: dotnet format --verify-no-changes --no-restore
       - run: dotnet build -warnaserror --no-restore
-      - run: dotnet test --no-build
+      # The slow end-to-end rate-limit test runs in the "Rate limit hour window" workflow instead: it needs five real
+      # minutes of spacing, which does not belong on every pull request.
+      - run: dotnet test --no-build --filter "Category!=Slow"
       - name: Export openapi.json
         run: dotnet swagger tofile --output openapi.json src/Moonlight.Api/bin/Debug/net8.0/Moonlight.Api.dll v1
         env:

@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 
 namespace Moonlight.Api.Common;
@@ -13,39 +15,44 @@ public static class RateLimiting
     private const string OtpVerifyPath = "/api/v1/auth/otp/verify";
     private const string ConsoleSessionPath = "/api/v1/console/session";
     private const string PhoneItemKey = "moonlight.otp.phone";
+    private const string RefusedLinkKey = "moonlight.rate.refused";
+    private const string HourWindowPrefix = "moonlight.rate.hour.";
+    private const string HourLink = "hour";
+    private const string IpLink = "ip";
 
     public static IServiceCollection AddMoonlightRateLimiting(this IServiceCollection services)
     {
         services.AddRateLimiter(_ => { });
+        services.AddMemoryCache();
         services.AddOptions<RateLimiterOptions>().Configure<IOptions<RateLimitOptions>>((options, limits) =>
         {
             var l = limits.Value;
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = async (context, _) =>
             {
-                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                if (RetryAfterSeconds(context) is { } seconds)
                 {
-                    context.HttpContext.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    context.HttpContext.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
                 }
 
                 await Problems.WriteAsync(context.HttpContext, ErrorCodes.RateLimited);
             };
             options.GlobalLimiter = Chain(
-                PhoneLimiter("min", l.OtpPerPhonePerMinute, TimeSpan.FromMinutes(1), IsOtpRequest),
-                PhoneLimiter("hour", l.OtpPerPhonePerHour, TimeSpan.FromHours(1), IsOtpRequest),
-                PhoneLimiter("verify-min", l.OtpVerifyPerPhonePerMinute, TimeSpan.FromMinutes(1), IsOtpVerify),
-                PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                ("min", PhoneLimiter("min", l.OtpPerPhonePerMinute, TimeSpan.FromMinutes(1), IsOtpRequest)),
+                (HourLink, PhoneLimiter(HourLink, l.OtpPerPhonePerHour, TimeSpan.FromHours(1), IsOtpRequest)),
+                ("verify-min", PhoneLimiter("verify-min", l.OtpVerifyPerPhonePerMinute, TimeSpan.FromMinutes(1), IsOtpVerify)),
+                ("verify-ip", PartitionedRateLimiter.Create<HttpContext, string>(context =>
                     IsOtpVerify(context.Request)
                         ? RateLimitPartition.GetFixedWindowLimiter($"verify-ip:{context.Connection.RemoteIpAddress}", _ => Window(l.OtpVerifyPerIpPerHour, TimeSpan.FromHours(1)))
-                        : RateLimitPartition.GetNoLimiter("none")),
-                PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                        : RateLimitPartition.GetNoLimiter("none"))),
+                (IpLink, PartitionedRateLimiter.Create<HttpContext, string>(context =>
                     IsOtpRequest(context.Request)
                         ? RateLimitPartition.GetFixedWindowLimiter($"ip:{context.Connection.RemoteIpAddress}", _ => Window(l.OtpPerIpPerHour, TimeSpan.FromHours(1)))
-                        : RateLimitPartition.GetNoLimiter("none")),
-                PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                        : RateLimitPartition.GetNoLimiter("none"))),
+                ("console-ip", PartitionedRateLimiter.Create<HttpContext, string>(context =>
                     IsConsoleSignIn(context.Request)
                         ? RateLimitPartition.GetFixedWindowLimiter($"console-ip:{context.Connection.RemoteIpAddress}", _ => Window(l.ConsoleSignInPerIpPerHour, TimeSpan.FromHours(1)))
-                        : RateLimitPartition.GetNoLimiter("none")));
+                        : RateLimitPartition.GetNoLimiter("none"))));
         });
         return services;
     }
@@ -55,8 +62,85 @@ public static class RateLimiting
     // honours the header retried every minute and kept failing for up to an hour. This chain hands back the lease that
     // actually refused, so Retry-After is the window that has to pass. The order is unchanged: the first link that
     // refuses ends the attempt, and every link that did acquire is released.
-    public static PartitionedRateLimiter<HttpContext> Chain(params PartitionedRateLimiter<HttpContext>[] links) =>
+    public static PartitionedRateLimiter<HttpContext> Chain(params (string Name, PartitionedRateLimiter<HttpContext> Link)[] links) =>
         new FirstRefusalChain(links);
+
+    /// <summary>The link that refused the current request, when one did.</summary>
+    public static string? RefusedLink(HttpContext context) => context.Items[RefusedLinkKey] as string;
+
+    /// <summary>
+    /// Records when the current hour window started for this phone, and for this address, so a refusal by the hour
+    /// limit can answer with the time actually left in that window. The framework's lease reports the window it thinks
+    /// it is in, which on the test service came back as 60 seconds for an hour refusal; this measures the window from
+    /// the first request we let through, which is the same instant the limiter's window opens.
+    /// </summary>
+    public static IApplicationBuilder UseOtpHourWindow(this IApplicationBuilder app) =>
+        app.Use(async (context, next) =>
+        {
+            if (IsOtpRequest(context.Request))
+            {
+                var cache = context.RequestServices.GetRequiredService<IMemoryCache>();
+                var time = context.RequestServices.GetRequiredService<TimeProvider>();
+                var now = time.GetUtcNow();
+                if (context.Items[PhoneItemKey] is string phone)
+                {
+                    StartWindow(cache, HourWindowPrefix + phone, now);
+                }
+
+                StartWindow(cache, HourWindowPrefix + "ip:" + context.Connection.RemoteIpAddress, now);
+            }
+
+            await next();
+        });
+
+    /// <summary>Seconds left in an hour window that started at <paramref name="windowStart"/>.</summary>
+    public static int SecondsLeftInHour(DateTimeOffset windowStart, DateTimeOffset now)
+    {
+        var left = (windowStart + TimeSpan.FromHours(1)) - now;
+        return left <= TimeSpan.Zero ? 0 : (int)Math.Ceiling(left.TotalSeconds);
+    }
+
+    private static void StartWindow(IMemoryCache cache, string key, DateTimeOffset now)
+    {
+        if (!cache.TryGetValue(key, out _))
+        {
+            cache.Set(key, now, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(1) });
+        }
+    }
+
+    // The header the client needs: for a refusal by an hour limit, the time left in that window; otherwise the wait the
+    // limiter itself reported.
+    private static int? RetryAfterSeconds(OnRejectedContext context)
+    {
+        var hasLease = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var leaseWait);
+        var fromLease = hasLease ? (int)Math.Ceiling(leaseWait.TotalSeconds) : (int?)null;
+        var refused = RefusedLink(context.HttpContext);
+        if (refused is not (HourLink or IpLink))
+        {
+            return fromLease;
+        }
+
+        var http = context.HttpContext;
+        var cache = http.RequestServices.GetService<IMemoryCache>();
+        var time = http.RequestServices.GetService<TimeProvider>();
+        if (cache is null || time is null)
+        {
+            return fromLease;
+        }
+
+        var key = refused == HourLink && http.Items[PhoneItemKey] is string phone
+            ? HourWindowPrefix + phone
+            : HourWindowPrefix + "ip:" + http.Connection.RemoteIpAddress;
+        if (!cache.TryGetValue(key, out DateTimeOffset started))
+        {
+            return fromLease;
+        }
+
+        // Our own measurement is the answer when we have it: the lease reported the wrong window, so taking the larger
+        // of the two would keep the wrong one whenever the framework over-reports.
+        var left = SecondsLeftInHour(started, time.GetUtcNow());
+        return left > 0 ? left : fromLease;
+    }
 
     // Reads the phone out of the OTP request body (and rewinds it) so the limiter can partition by phone.
     public static IApplicationBuilder UseOtpPhoneCapture(this IApplicationBuilder app) =>
@@ -112,17 +196,18 @@ public static class RateLimiting
     private static bool IsOtpVerify(HttpRequest request) =>
         HttpMethods.IsPost(request.Method) && request.Path.Equals(OtpVerifyPath, StringComparison.OrdinalIgnoreCase);
 
-    private sealed class FirstRefusalChain(IReadOnlyList<PartitionedRateLimiter<HttpContext>> links) : PartitionedRateLimiter<HttpContext>
+    private sealed class FirstRefusalChain(IReadOnlyList<(string Name, PartitionedRateLimiter<HttpContext> Link)> links) : PartitionedRateLimiter<HttpContext>
     {
         protected override RateLimitLease AttemptAcquireCore(HttpContext resource, int permitCount)
         {
             var acquired = new List<RateLimitLease>(links.Count);
-            foreach (var link in links)
+            foreach (var (name, link) in links)
             {
                 var lease = link.AttemptAcquire(resource, permitCount);
                 if (!lease.IsAcquired)
                 {
                     Release(acquired);
+                    resource.Items[RefusedLinkKey] = name;
                     return lease;
                 }
 
@@ -135,12 +220,13 @@ public static class RateLimiting
         protected override async ValueTask<RateLimitLease> AcquireAsyncCore(HttpContext resource, int permitCount, CancellationToken cancellationToken)
         {
             var acquired = new List<RateLimitLease>(links.Count);
-            foreach (var link in links)
+            foreach (var (name, link) in links)
             {
                 var lease = await link.AcquireAsync(resource, permitCount, cancellationToken);
                 if (!lease.IsAcquired)
                 {
                     Release(acquired);
+                    resource.Items[RefusedLinkKey] = name;
                     return lease;
                 }
 
@@ -156,7 +242,7 @@ public static class RateLimiting
         {
             if (disposing)
             {
-                foreach (var link in links)
+                foreach (var (_, link) in links)
                 {
                     link.Dispose();
                 }

@@ -1,0 +1,39 @@
+using System.Net;
+using System.Net.Http.Json;
+
+namespace Moonlight.Tests;
+
+// The end-to-end shape of the hour limit against the real framework limiter, which keeps its own real-time window and
+// cannot be moved by a test clock. It is here, outside the per-PR run, because it needs five real minutes of spacing:
+// run it from the "Rate limit hour window" workflow when the limiter or the header changes.
+[Trait("Category", "Slow")]
+public class RateLimitHourWindowSlowTests(PostgresFixture db) : IClassFixture<PostgresFixture>
+{
+    [Fact]
+    public async Task The_hour_limit_says_how_long_is_left_in_the_hour()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var client = factory.CreateClient();
+        var phone = TestWorld.NewPhone();
+
+        for (var i = 0; i < 6; i++)
+        {
+            if (i > 0)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(61));
+            }
+
+            using var response = await client.PostAsJsonAsync("/api/v1/auth/otp/request", new { phone });
+            if (i < 5)
+            {
+                Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+                continue;
+            }
+
+            Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+            Assert.True(response.Headers.TryGetValues("Retry-After", out var values), "no Retry-After header");
+            var seconds = int.Parse(values!.Single(), System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(seconds > 600, $"Retry-After was {seconds} seconds, which is the minute window, not the hour");
+        }
+    }
+}

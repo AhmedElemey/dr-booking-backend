@@ -17,7 +17,7 @@ public class RateLimitChainTests
     {
         var minute = Limiter("minute", permits: 2, window: TimeSpan.FromMilliseconds(200));
         var hour = Limiter("hour", permits: 1, window: TimeSpan.FromHours(1));
-        var chain = RateLimiting.Chain(minute, hour);
+        var chain = RateLimiting.Chain(("min", minute), ("hour", hour));
         var context = new DefaultHttpContext();
 
         Assert.True(chain.AttemptAcquire(context).IsAcquired);
@@ -37,7 +37,7 @@ public class RateLimitChainTests
     {
         var minute = Limiter("minute-1", permits: 1, window: TimeSpan.FromMinutes(1));
         var hour = Limiter("hour-1", permits: 5, window: TimeSpan.FromHours(1));
-        var chain = RateLimiting.Chain(minute, hour);
+        var chain = RateLimiting.Chain(("min", minute), ("hour", hour));
         var context = new DefaultHttpContext();
 
         Assert.True(chain.AttemptAcquire(context).IsAcquired);
@@ -55,8 +55,8 @@ public class RateLimitChainTests
         // The lease the middleware holds for a request that went through is acquired and carries no Retry-After, so a
         // successful request never answers with a wait.
         var chain = RateLimiting.Chain(
-            Limiter("minute-2", permits: 1, window: TimeSpan.FromMinutes(1)),
-            Limiter("hour-2", permits: 1, window: TimeSpan.FromHours(1)));
+            ("min", Limiter("minute-2", permits: 1, window: TimeSpan.FromMinutes(1))),
+            ("hour", Limiter("hour-2", permits: 1, window: TimeSpan.FromHours(1))));
 
         using var lease = chain.AttemptAcquire(new DefaultHttpContext());
 
