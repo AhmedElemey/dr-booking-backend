@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Json;
+
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -533,6 +536,37 @@ public class OtpRateLimitTests(PostgresFixture db) : IClassFixture<PostgresFixtu
 
         Assert.NotNull(policy);
         Assert.Contains("Retry-After", policy!.ExposedHeaders, StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task The_hour_limit_says_how_long_is_left_in_the_hour()
+    {
+        // The live run: five requests for one number, each spaced past the 1-minute window so the minute limit allows
+        // it, then a sixth. What refuses that sixth is the hour limit, so Retry-After has to be the time left in the
+        // hour. Every refusal used to answer 60, which sent the client back every minute for up to an hour.
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var client = factory.CreateClient();
+        var phone = TestWorld.NewPhone();
+
+        for (var i = 0; i < 6; i++)
+        {
+            if (i > 0)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(61));
+            }
+
+            using var response = await client.PostAsJsonAsync("/api/v1/auth/otp/request", new { phone });
+            if (i < 5)
+            {
+                Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+                continue;
+            }
+
+            Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+            Assert.True(response.Headers.TryGetValues("Retry-After", out var values), "no Retry-After header");
+            var seconds = int.Parse(values!.Single(), System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(seconds > 600, $"Retry-After was {seconds} seconds, which is the minute window, not the hour");
+        }
     }
 
     [Fact]
