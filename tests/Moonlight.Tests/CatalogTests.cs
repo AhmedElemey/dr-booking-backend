@@ -50,6 +50,7 @@ public class CatalogTests(CatalogFixture fixture) : IClassFixture<CatalogFixture
     private Doctor _sara => fixture.Sara;
     private Doctor _hidden => fixture.Hidden;
     private Doctor _inactiveClinicDoctor => fixture.InactiveClinicDoctor;
+    private Clinic _cairo => fixture.Cairo;
 
     [Fact]
     public async Task Specialties_are_seeded_and_localized()
@@ -130,6 +131,13 @@ public class CatalogTests(CatalogFixture fixture) : IClassFixture<CatalogFixture
         Assert.Equal("Amr Hassan", byId["name"].GetString());
         Assert.Equal("Cairo Clinic", byId["clinic"].GetProperty("name").GetString());
         Assert.Equal("Africa/Cairo", byId["clinic"].GetProperty("timezone").GetString());
+
+        // The website's doctor page links to the clinic by slug. Without it here the link went to /ar/clinics/undefined,
+        // so the profile has to carry the slug the clinic page answers to, and that page has to exist.
+        Assert.Equal(_cairo.Slug, byId["clinic"].GetProperty("slug").GetString());
+        var clinicPage = await anon.GetAsync($"/api/v1/clinics/{byId["clinic"].GetProperty("slug").GetString()}", "en");
+        Assert.Equal(200, clinicPage.StatusCode);
+        Assert.Equal(_cairo.Id, clinicPage["id"].GetGuid());
         Assert.Equal(1, byId["services"].GetArrayLength());
         Assert.Equal("Amr Hassan ar", (await anon.GetAsync($"/api/v1/doctors/{_amr.Id}", "ar"))["name"].GetString());
     }

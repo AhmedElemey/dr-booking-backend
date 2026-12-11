@@ -24,6 +24,7 @@ public sealed record DoctorSummaryDto(
 
 public sealed record ClinicDetailDto(
     Guid Id,
+    string Slug,
     string Name,
     string Address,
     string City,

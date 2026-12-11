@@ -147,6 +147,7 @@ public sealed class CatalogService(
             new SpecialtyDto(doctor.Specialty!.Id, lang.Pick(doctor.Specialty.NameAr, doctor.Specialty.NameEn)),
             new ClinicDetailDto(
                 clinic.Id,
+                clinic.Slug,
                 lang.Pick(clinic.NameAr, clinic.NameEn),
                 lang.Pick(clinic.AddressAr, clinic.AddressEn),
                 clinic.City,
