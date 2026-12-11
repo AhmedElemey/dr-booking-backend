@@ -246,7 +246,7 @@ public sealed class CatalogService(
                 // Slots were published for the day and every one of them is taken or has started.
                 result.Add(new ClosedDayDto(date, ClosedDayReasons.Full, null));
             }
-            else if (!workingDays.Contains(date.DayOfWeek))
+            else if (workingDays.Count > 0 && !workingDays.Contains(date.DayOfWeek))
             {
                 result.Add(new ClosedDayDto(date, ClosedDayReasons.WeeklyClosed, null));
             }
