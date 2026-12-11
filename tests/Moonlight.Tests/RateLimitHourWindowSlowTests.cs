@@ -26,7 +26,10 @@ public class RateLimitHourWindowSlowTests(PostgresFixture db) : IClassFixture<Po
         {
             if (i > 0)
             {
+                // Real time for the limiter's own window, and the test clock for ours: the factory's clock is frozen, so
+                // without this the recorded window would look brand new every time and the answer would be a full hour.
                 await Task.Delay(TimeSpan.FromSeconds(61));
+                factory.Clock.Advance(TimeSpan.FromSeconds(61));
             }
 
             using var response = await client.PostAsJsonAsync("/api/v1/auth/otp/request", new { phone });
