@@ -75,11 +75,13 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
     // published are the clinic's; a form that sends them back unchanged is not a change and passes.
     private static void EnsureDoctorEditsOnlyHisOwnWords(Doctor doctor, UpdateDoctorDto request)
     {
+        // The fee and the years are compared as they arrive, null included: leaving them out would otherwise clear the
+        // value the clinic set, which is a change like any other.
         var refused =
-            (request.ConsultationFeeEgp is { } fee && fee != doctor.ConsultationFeeEgp)
+            request.ConsultationFeeEgp != doctor.ConsultationFeeEgp
+            || request.YearsExperience != doctor.YearsExperience
             || (request.NameAr is { } ar && ar.Trim() != doctor.NameAr)
             || (request.NameEn is { } en && en.Trim() != doctor.NameEn)
-            || (request.YearsExperience is { } years && years != doctor.YearsExperience)
             || (request.IsPublished is { } published && published != doctor.IsPublished)
             || (request.OffersVideo is { } video && video != doctor.OffersVideo);
         if (refused)

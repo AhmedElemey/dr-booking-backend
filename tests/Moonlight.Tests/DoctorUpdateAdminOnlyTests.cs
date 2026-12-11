@@ -48,6 +48,7 @@ public class DoctorUpdateAdminOnlyTests(PostgresFixture db) : Phase2TestBase(db)
             bioEn = "Fifteen years of endodontics",
             specialtyId = Moonlight.Api.Infrastructure.ReferenceData.GeneralDentistryId,
             consultationFeeEgp = Doctor.ConsultationFeeEgp,
+            yearsExperience = Doctor.YearsExperience,
         });
         Assert.Equal(200, bio.StatusCode);
         Assert.Equal("Fifteen years of endodontics",
@@ -60,6 +61,7 @@ public class DoctorUpdateAdminOnlyTests(PostgresFixture db) : Phase2TestBase(db)
             nameEn = Doctor.NameEn,
             specialtyId = Moonlight.Api.Infrastructure.ReferenceData.GeneralDentistryId,
             consultationFeeEgp = 900,
+            yearsExperience = Doctor.YearsExperience,
         });
         Assert.Equal(403, raised.StatusCode);
         Assert.NotEqual(900m, await World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == Doctor.Id).Select(x => x.ConsultationFeeEgp).FirstAsync()));
@@ -68,6 +70,36 @@ public class DoctorUpdateAdminOnlyTests(PostgresFixture db) : Phase2TestBase(db)
         var other = await World.NewDoctorAsync(Clinic, "Other Doctor");
         var foreign = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{other.Id}", Body("Renamed by a colleague"));
         Assert.Equal(404, foreign.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_doctor_who_leaves_his_fee_out_is_refused_and_the_fee_stays()
+    {
+        var before = await World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == Doctor.Id).Select(x => x.ConsultationFeeEgp).FirstAsync());
+
+        // No fee in the body: that would clear it, so it is a change attempt like any other.
+        var omitted = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
+        {
+            nameAr = Doctor.NameAr,
+            nameEn = Doctor.NameEn,
+            bioEn = "Trying to slip past",
+            specialtyId = Moonlight.Api.Infrastructure.ReferenceData.GeneralDentistryId,
+        });
+        Assert.Equal(403, omitted.StatusCode);
+
+        // The same with the fee sent as null, and with the years left out.
+        var nulled = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
+        {
+            nameAr = Doctor.NameAr,
+            nameEn = Doctor.NameEn,
+            specialtyId = Moonlight.Api.Infrastructure.ReferenceData.GeneralDentistryId,
+            consultationFeeEgp = (decimal?)null,
+            yearsExperience = Doctor.YearsExperience,
+        });
+        Assert.Equal(403, nulled.StatusCode);
+
+        var after = await World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == Doctor.Id).Select(x => x.ConsultationFeeEgp).FirstAsync());
+        Assert.Equal(before, after);
     }
 
     [Fact]
