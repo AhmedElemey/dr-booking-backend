@@ -22,6 +22,8 @@ concurrency:
 
 permissions:
   contents: read
+  # Opening the failure alert is the only write this workflow makes; the dump itself goes to object storage.
+  issues: write
 
 env:
   # Cloudflare R2 and some other S3-compatible stores reject the newer default AWS checksums.
@@ -262,3 +264,47 @@ jobs:
         if: always()
         run: |
           rm -rf "$RUNNER_TEMP/backup"
+
+      # A failed backup or restore has to reach a person: a dump that quietly stopped is only discovered when it is
+      # needed. Same shape as the health monitor: one issue per workflow, assigned to the owner so GitHub's assignment
+      # email lands, commented on while it keeps failing, and closed once a run passes.
+      - name: Open or update the failure alert
+        if: failure()
+        env:
+          GH_TOKEN: ${ github.token }
+          GH_REPO: ${ github.repository }
+          ASSIGNEE: ${ vars.ALERT_ASSIGNEE || 'AhmedElemey' }
+          TITLE: Nightly database backup failing
+        run: |
+          set -uo pipefail
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          n="$(gh issue list --state open --limit 100 --json number,title | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -1)"
+          printf 'The %s run failed, so the database backup is not proven for today.\n\n- workflow: `%s`\n- run: %s\n- commit: `%s`\n- checked at: %s\n\nThe failing step and its error are in the run log. See docs/BACKUP-RESTORE.md.\n' \
+            "backup" "$GITHUB_WORKFLOW" "$run_url" "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RUNNER_TEMP/alert.md"
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body-file "$RUNNER_TEMP/alert.md"
+            gh issue edit "$n" --add-assignee "$ASSIGNEE"
+            echo "Still failing: commented on the open alert issue #$n, assigned to $ASSIGNEE."
+          else
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/alert.md" --assignee "$ASSIGNEE"
+            echo "Opened an alert issue assigned to $ASSIGNEE."
+          fi
+
+      - name: Close the failure alert once a run passes
+        if: success()
+        env:
+          GH_TOKEN: ${ github.token }
+          GH_REPO: ${ github.repository }
+          TITLE: Nightly database backup failing
+        run: |
+          set -uo pipefail
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          n="$(gh issue list --state open --limit 100 --json number,title | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -1)"
+          if [ -z "$n" ]; then
+            echo "No open alert issue."
+            exit 0
+          fi
+          printf 'Cleared: a %s run passed at %s.\n\n- run: %s\n' "backup" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$run_url" > "$RUNNER_TEMP/clear.md"
+          gh issue comment "$n" --body-file "$RUNNER_TEMP/clear.md"
+          gh issue close "$n" --reason completed
+          echo "Closed the alert issue #$n."
