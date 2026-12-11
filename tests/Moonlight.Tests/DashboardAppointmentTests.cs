@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
 
 namespace Moonlight.Tests;
 
@@ -51,6 +53,46 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         var newSession = await World.LoginAsync(patient.User.Phone);
         Assert.NotEqual(patient.User.Id, newSession.User!.Id);
         Assert.Equal(0, (await newSession.GetAsync("/api/v1/appointments"))["totalCount"].GetInt32());
+    }
+
+    private void EnableWhatsApp()
+    {
+        var service = Factory.Services.GetRequiredService<FeatureService>();
+        var features = service.Current.Features.ToDictionary(f => f.Key, f => f.Value);
+        features[FeatureKeys.WhatsappReminders] = true;
+        service.Apply(features, FeatureSources.Console, DateTime.UtcNow);
+    }
+
+    [Fact]
+    public async Task Patient_self_delete_keeps_the_message_log_without_the_number()
+    {
+        EnableWhatsApp();
+        var slot = await SlotAsync(TimeSpan.FromDays(1));
+        var patient = await World.NewPatientAsync();
+        await patient.PutAsync("/api/v1/me", new { whatsAppOptIn = true });
+        var id = await World.BookAsync(patient, slot);
+        // The booking really sends its confirmation, so the log holds the number and the visit details.
+        var sent = await World.WithDbAsync(d => d.OutboundMessages.AsNoTracking().FirstAsync(m => m.UserId == patient.User!.Id));
+        Assert.Contains(patient.User!.Phone, sent.To);
+        Assert.False(string.IsNullOrWhiteSpace(sent.Body));
+
+        Assert.Equal(204, (await patient.DeleteAsync("/api/v1/me")).StatusCode);
+
+        var kept = await World.WithDbAsync(d => d.OutboundMessages.AsNoTracking().SingleAsync(m => m.Id == sent.Id));
+        Assert.Equal("", kept.To);
+        Assert.Equal("", kept.Body);
+        Assert.Equal(sent.Kind, kept.Kind);
+        Assert.Equal(sent.Status, kept.Status);
+        Assert.Equal(sent.ClinicId, kept.ClinicId);
+        Assert.Equal(sent.CreatedAt, kept.CreatedAt);
+        var future = await Staff.GetAsync(Dash(id));
+        Assert.Equal("Cancelled", future["status"].GetString());
+        Assert.Equal("Patient", future["cancelledBy"].GetString());
+        // The log now belongs to the same anonymous reference the clinic sees on the appointment.
+        Assert.Equal(future["patient"].GetProperty("id").GetGuid(), kept.UserId);
+        Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(slot.Id));
+        var notices = (await Staff.GetAsync("/api/v1/dashboard/appointments/deletion-notices")).Body.EnumerateArray();
+        Assert.Contains(notices, n => n.GetProperty("appointmentId").GetGuid() == id);
     }
 
     [Fact]

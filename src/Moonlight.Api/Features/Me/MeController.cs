@@ -88,14 +88,12 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
                 || await db.PatientRecordEntries.IgnoreQueryFilters().AnyAsync(r => r.PatientUserId == id || r.AuthorUserId == id, ct)
                 || await db.ToothEntries.IgnoreQueryFilters().AnyAsync(r => r.PatientUserId == id || r.AuthorUserId == id, ct)
                 || await db.MedicalRecordAccesses.IgnoreQueryFilters().AnyAsync(a => a.PatientUserId == id || a.ActorUserId == id, ct)
-                || await db.OutboundMessages.IgnoreQueryFilters().AnyAsync(m => m.UserId == id || m.To == user.Phone, ct)
-                || await db.RecallSends.AnyAsync(r => r.PatientUserId == id, ct)
                 || await db.Memberships.AnyAsync(m => m.UserId == id, ct))
             {
                 throw new ApiException(ErrorCodes.AccountDeleteRequiresSupport);
             }
 
-            await DeletedPatientHistory.DetachAsync(db, coupons, id, clock.GetUtcNow().UtcDateTime, ct);
+            await DeletedPatientHistory.DetachAsync(db, coupons, id, user.Phone, clock.GetUtcNow().UtcDateTime, ct);
             await db.OtpCodes.Where(o => o.Phone == user.Phone).ExecuteDeleteAsync(ct);
             db.Users.Remove(user); // Cascades to refresh tokens, devices, family profiles and waiting-list entries.
             await db.SaveChangesAsync(ct);
