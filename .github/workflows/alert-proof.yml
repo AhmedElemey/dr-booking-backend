@@ -1,0 +1,69 @@
+name: Alert path proof
+
+# Throwaway workflow on a throwaway branch. The two alert steps below are copied verbatim from
+# db-restore-test.yml, so a run here proves the same expressions resolve and the same gh calls work, without
+# needing the "backups" environment that only main may use. Not for merge.
+
+on:
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: "Fail on purpose so the alert opens"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fail on purpose when simulate_failure is set
+        if: inputs.simulate_failure
+        run: |
+          echo "::error::simulate_failure was set, so this run fails on purpose to prove the failure alert."
+          exit 1
+
+      - name: Open or update the failure alert
+        if: failure()
+        env:
+          GH_TOKEN: "${{ github.token }}"
+          GH_REPO: "${{ github.repository }}"
+          ASSIGNEE: "${{ vars.ALERT_ASSIGNEE || 'AhmedElemey' }}"
+          TITLE: "PROOF: restore failure alert path"
+        run: |
+          set -uo pipefail
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          n="$(gh issue list --state open --limit 100 --json number,title | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -1)"
+          printf 'The %s run failed, so the database backup is not proven for today.\n\n- workflow: `%s`\n- run: %s\n- commit: `%s`\n- checked at: %s\n\nThe failing step and its error are in the run log. See docs/BACKUP-RESTORE.md.\n' \
+            "restore" "$GITHUB_WORKFLOW" "$run_url" "$GITHUB_SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$RUNNER_TEMP/alert.md"
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body-file "$RUNNER_TEMP/alert.md"
+            gh issue edit "$n" --add-assignee "$ASSIGNEE"
+            echo "Still failing: commented on the open alert issue #$n, assigned to $ASSIGNEE."
+          else
+            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/alert.md" --assignee "$ASSIGNEE"
+            echo "Opened an alert issue assigned to $ASSIGNEE."
+          fi
+
+      - name: Close the failure alert once a run passes
+        if: success()
+        env:
+          GH_TOKEN: "${{ github.token }}"
+          GH_REPO: "${{ github.repository }}"
+          TITLE: "PROOF: restore failure alert path"
+        run: |
+          set -uo pipefail
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          n="$(gh issue list --state open --limit 100 --json number,title | jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' | head -1)"
+          if [ -z "$n" ]; then
+            echo "No open alert issue."
+            exit 0
+          fi
+          printf 'Cleared: a %s run passed at %s.\n\n- run: %s\n' "restore" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$run_url" > "$RUNNER_TEMP/clear.md"
+          gh issue comment "$n" --body-file "$RUNNER_TEMP/clear.md"
+          gh issue close "$n" --reason completed
+          echo "Closed the alert issue #$n."
