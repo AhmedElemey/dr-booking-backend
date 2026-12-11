@@ -41,6 +41,13 @@ public sealed class AuthOptions
     /// SMS provider is wired. Development and staging only: startup fails when this is on in Production.
     /// </summary>
     public bool ShowOtpInResponse { get; set; }
+
+    /// <summary>
+    /// The staff numbers that may still see their login code in the response. A number holding a staff, doctor, clinic
+    /// admin or platform admin role is refused the code otherwise, because that code opens a clinic. Empty (the default)
+    /// means no staff number sees it. Patient numbers are unaffected: they get the code whenever the switch above is on.
+    /// </summary>
+    public string[] ShowOtpStaffPhones { get; set; } = [];
 }
 
 public sealed class ConsoleOptions
