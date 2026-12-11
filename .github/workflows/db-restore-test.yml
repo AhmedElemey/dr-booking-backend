@@ -12,6 +12,13 @@ on:
   schedule:
     - cron: "0 3 1 * *" # 03:00 UTC on the first of each month
   workflow_dispatch:
+    inputs:
+      # Proves the alert path on demand: a run with this set fails on purpose, so the failure alert has to open an
+      # issue, and the next run without it closes that issue.
+      simulate_failure:
+        description: "Fail this run on purpose to prove the failure alert"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,6 +51,14 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
+      # Deliberate failure for proving the alert path. Nothing else in the job runs, and the alert step at the end
+      # still has to open the issue assigned to the owner.
+      - name: Fail on purpose when simulate_failure is set
+        if: inputs.simulate_failure
+        run: |
+          echo "::error::simulate_failure was set, so this run fails on purpose to prove the failure alert."
+          exit 1
+
       - name: Check the required secrets exist
         env:
           # No DATABASE_URL: this job reads the dump and its manifest, never production.
@@ -218,9 +233,9 @@ jobs:
       - name: Open or update the failure alert
         if: failure()
         env:
-          GH_TOKEN: ${ github.token }
-          GH_REPO: ${ github.repository }
-          ASSIGNEE: ${ vars.ALERT_ASSIGNEE || 'AhmedElemey' }
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ASSIGNEE: ${{ vars.ALERT_ASSIGNEE || 'AhmedElemey' }}
           TITLE: Database restore test failing
         run: |
           set -uo pipefail
@@ -240,8 +255,8 @@ jobs:
       - name: Close the failure alert once a run passes
         if: success()
         env:
-          GH_TOKEN: ${ github.token }
-          GH_REPO: ${ github.repository }
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TITLE: Database restore test failing
         run: |
           set -uo pipefail

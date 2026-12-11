@@ -271,9 +271,9 @@ jobs:
       - name: Open or update the failure alert
         if: failure()
         env:
-          GH_TOKEN: ${ github.token }
-          GH_REPO: ${ github.repository }
-          ASSIGNEE: ${ vars.ALERT_ASSIGNEE || 'AhmedElemey' }
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ASSIGNEE: ${{ vars.ALERT_ASSIGNEE || 'AhmedElemey' }}
           TITLE: Nightly database backup failing
         run: |
           set -uo pipefail
@@ -293,8 +293,8 @@ jobs:
       - name: Close the failure alert once a run passes
         if: success()
         env:
-          GH_TOKEN: ${ github.token }
-          GH_REPO: ${ github.repository }
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TITLE: Nightly database backup failing
         run: |
           set -uo pipefail
