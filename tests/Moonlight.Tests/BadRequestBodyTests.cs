@@ -38,7 +38,11 @@ public class BadRequestBodyTests(PostgresFixture db) : IClassFixture<PostgresFix
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
             Assert.Equal("VALIDATION_FAILED", body.GetProperty("code").GetString());
             Assert.Equal(400, body.GetProperty("status").GetInt32());
-            Assert.False(string.IsNullOrWhiteSpace(body.GetProperty("detail").GetString()));
+            // The two model-state entries an empty body produces ("" and "request") are one field in the answer, not a
+            // crash while building it.
+            var errors = body.GetProperty("errors");
+            var only = Assert.Single(errors.EnumerateObject());
+            Assert.Equal("request", only.Name);
         }
 
         // The hourly alert reads this counter: a caller's malformed body must not raise it.
