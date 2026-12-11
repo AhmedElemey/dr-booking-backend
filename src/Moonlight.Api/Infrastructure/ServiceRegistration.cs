@@ -125,6 +125,9 @@ public static class ServiceRegistration
             throw new InvalidOperationException("Jwt:Key must not use a development signing key outside Development.");
         }
 
+        // The auth switches are read through IOptions<AuthOptions> as well as from configuration directly.
+        services.Configure<AuthOptions>(configuration.GetSection(AuthOptions.Section));
+
         // The fixed OTP is a development convenience. Gate it on the hosting environment, not just on a flag.
         var fixedOtp = configuration[$"{AuthOptions.Section}:{nameof(AuthOptions.FixedOtp)}"];
         if (environment.IsProduction() && !string.IsNullOrEmpty(fixedOtp))
