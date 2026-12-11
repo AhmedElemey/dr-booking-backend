@@ -137,6 +137,14 @@ public static class ServiceRegistration
             services.AddSingleton(new FixedOtpBypass(fixedOtp));
         }
 
+        // The dev OTP reveal hands the login code back in the response, so it is only ever for a test phone. Refuse to
+        // start with it on in Production rather than trusting whoever deploys to remember the flag.
+        if (environment.IsProduction() &&
+            configuration.GetValue($"{AuthOptions.Section}:{nameof(AuthOptions.ShowOtpInResponse)}", false))
+        {
+            throw new InvalidOperationException("Auth:ShowOtpInResponse must not be enabled in Production.");
+        }
+
         // Persistence
         services.AddDbContext<MoonlightDbContext>(options => options.UseNpgsql(connectionString).UseSnakeCaseNamingConvention());
         // The clinic every query filter answers for (staff and doctor requests set it; jobs and the console say CrossClinic).

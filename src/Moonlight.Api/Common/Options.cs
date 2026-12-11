@@ -35,6 +35,12 @@ public sealed class AuthOptions
 
     // Development / staging only. Startup fails when this is set in Production.
     public string? FixedOtp { get; set; }
+
+    /// <summary>
+    /// Returns the login code in the OTP request response as <c>devOtp</c>, so a test phone can sign in before a real
+    /// SMS provider is wired. Development and staging only: startup fails when this is on in Production.
+    /// </summary>
+    public bool ShowOtpInResponse { get; set; }
 }
 
 public sealed class ConsoleOptions

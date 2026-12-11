@@ -25,12 +25,17 @@ public sealed class AuthService(
     TimeProvider clock,
     ILogger<AuthService> logger,
     OtpSendBudget otpBudget,
+    IOptions<AuthOptions> authOptions,
     FixedOtpBypass? fixedOtp = null)
 {
     public const int OtpTtlMinutes = 5;
     public const int MaxOtpAttempts = 5;
 
-    public async Task RequestOtpAsync(string? phoneInput, CancellationToken ct)
+    /// <summary>
+    /// Sends a login code. Returns the code only when <c>Auth:ShowOtpInResponse</c> is on, so the caller can hand it to a
+    /// test phone; every other host gets null and the response carries nothing.
+    /// </summary>
+    public async Task<string?> RequestOtpAsync(string? phoneInput, CancellationToken ct)
     {
         var phone = PhoneNumber.Normalize(phoneInput);
 
@@ -63,7 +68,7 @@ public sealed class AuthService(
             try
             {
                 await whatsApp.SendAsync(phone, template, settings.LanguageCodeAr, [code], ct);
-                return;
+                return RevealOtp(code);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -72,7 +77,10 @@ public sealed class AuthService(
         }
 
         await sms.SendAsync(phone, $"رمز التحقق الخاص بك في {clinic.Name.Ar}: {code} / Your {clinic.Name.En} code: {code}", ct);
+        return RevealOtp(code);
     }
+
+    private string? RevealOtp(string code) => authOptions.Value.ShowOtpInResponse ? code : null;
 
     public async Task<(User User, bool IsNew)> VerifySignInCodeAsync(string? phoneInput, string? code, CancellationToken ct)
     {

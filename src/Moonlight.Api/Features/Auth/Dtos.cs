@@ -4,6 +4,12 @@ namespace Moonlight.Api.Features.Auth;
 
 public sealed record OtpRequestDto(string? Phone);
 
+/// <summary>
+/// The OTP request answer when <c>Auth:ShowOtpInResponse</c> is on: the code itself, for a test phone. The client still
+/// asks the user to type it, and the response is bodyless on every other host.
+/// </summary>
+public sealed record OtpRequestedDto(string DevOtp);
+
 public sealed record OtpVerifyDto(string? Phone, string? Code);
 
 public sealed record RefreshDto(string? RefreshToken);
