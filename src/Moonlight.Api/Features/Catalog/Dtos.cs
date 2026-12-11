@@ -53,7 +53,24 @@ public sealed record PublicSlotDto(Guid Id, DateTime StartsAt, DateTime EndsAt, 
 
 public sealed record SlotDayDto(DateOnly Date, IReadOnlyList<PublicSlotDto> Slots);
 
-public sealed record DoctorSlotsDto(Guid DoctorId, string Timezone, IReadOnlyList<SlotDayDto> Days, IReadOnlyList<ClosedDateDto> ClosedDates);
+// Why a date in the asked range has no open slots. Without it "closed on Fridays" and "no schedule published yet" are
+// the same empty day, and the patient is told nothing.
+public static class ClosedDayReasons
+{
+    public const string Holiday = "Holiday";
+    public const string WeeklyClosed = "WeeklyClosed";
+    public const string Full = "Full";
+    public const string NotPublished = "NotPublished";
+}
+
+public sealed record ClosedDayDto(DateOnly Date, string Reason, string? Name);
+
+public sealed record DoctorSlotsDto(
+    Guid DoctorId,
+    string Timezone,
+    IReadOnlyList<SlotDayDto> Days,
+    IReadOnlyList<ClosedDateDto> ClosedDates,
+    IReadOnlyList<ClosedDayDto> ClosedDays);
 
 // The clinic's public page: what the patient sees at /c/{slug}, and the platform's short link target.
 public sealed record ClinicPageDto(

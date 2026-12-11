@@ -197,7 +197,66 @@ public sealed class CatalogService(
                 g.Select(s => new PublicSlotDto(s.Id, s.StartsAt, s.EndsAt, ClinicTime.ToLocal(s.StartsAt, zone).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture))).ToList()))
             .ToList();
         var closedDates = closed.Values.OrderBy(h => h.Date).Select(h => new ClosedDateDto(h.Date, lang.Pick(h.NameAr, h.NameEn))).ToList();
-        return new DoctorSlotsDto(doctor.Id, doctor.Clinic.Timezone, days, closedDates);
+        var closedDays = await ClosedDaysAsync(doctor, fromDate, toDate, start, end, zone, now, days, closed, ct);
+        return new DoctorSlotsDto(doctor.Id, doctor.Clinic.Timezone, days, closedDates, closedDays);
+    }
+
+    // Every date in the range that has no open slot, with the reason, so a client can say "closed on Fridays" instead of
+    // showing the same empty day as an unpublished schedule. Past dates are left out: nothing there is a surprise.
+    private async Task<List<ClosedDayDto>> ClosedDaysAsync(
+        Doctor doctor,
+        DateOnly fromDate,
+        DateOnly toDate,
+        DateTime start,
+        DateTime end,
+        TimeZoneInfo zone,
+        DateTime now,
+        IReadOnlyCollection<SlotDayDto> days,
+        IReadOnlyDictionary<DateOnly, ClinicHoliday> closed,
+        CancellationToken ct)
+    {
+        var today = ClinicTime.LocalDate(now, zone);
+        var open = days.Select(d => d.Date).ToHashSet();
+        var anySlotDays = (await db.Slots.AsNoTracking()
+                .Where(s => s.DoctorId == doctor.Id && s.StartsAt >= start && s.StartsAt < end)
+                .Select(s => s.StartsAt)
+                .ToListAsync(ct))
+            .Select(s => ClinicTime.LocalDate(s, zone)).ToHashSet();
+        // Rules are a jsonb column: read them, then union the weekdays in memory.
+        var workingDays = (await db.WorkingHoursTemplates.AsNoTracking()
+                .Where(t => t.ClinicId == doctor.ClinicId)
+                .Select(t => t.Rules)
+                .ToListAsync(ct))
+            .SelectMany(rules => rules).Select(rule => rule.DayOfWeek).Distinct().ToList();
+
+        var result = new List<ClosedDayDto>();
+        for (var date = fromDate; date <= toDate; date = date.AddDays(1))
+        {
+            if (date < today || open.Contains(date))
+            {
+                continue;
+            }
+
+            if (closed.TryGetValue(date, out var holiday))
+            {
+                result.Add(new ClosedDayDto(date, ClosedDayReasons.Holiday, lang.Pick(holiday.NameAr, holiday.NameEn)));
+            }
+            else if (anySlotDays.Contains(date))
+            {
+                // Slots were published for the day and every one of them is taken or has started.
+                result.Add(new ClosedDayDto(date, ClosedDayReasons.Full, null));
+            }
+            else if (!workingDays.Contains(date.DayOfWeek))
+            {
+                result.Add(new ClosedDayDto(date, ClosedDayReasons.WeeklyClosed, null));
+            }
+            else
+            {
+                result.Add(new ClosedDayDto(date, ClosedDayReasons.NotPublished, null));
+            }
+        }
+
+        return result;
     }
 
     private async Task<Doctor> FindVisibleAsync(string idOrSlug, CancellationToken ct)
