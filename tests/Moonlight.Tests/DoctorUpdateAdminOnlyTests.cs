@@ -39,18 +39,41 @@ public class DoctorUpdateAdminOnlyTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
-    public async Task A_doctor_can_still_edit_himself_but_not_another_doctor()
+    public async Task A_doctor_edits_his_bio_and_specialty_but_not_his_fee()
     {
-        var other = await World.NewDoctorAsync(Clinic, "Other Doctor");
+        var bio = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
+        {
+            nameAr = Doctor.NameAr,
+            nameEn = Doctor.NameEn,
+            bioEn = "Fifteen years of endodontics",
+            specialtyId = Moonlight.Api.Infrastructure.ReferenceData.GeneralDentistryId,
+            consultationFeeEgp = Doctor.ConsultationFeeEgp,
+        });
+        Assert.Equal(200, bio.StatusCode);
+        Assert.Equal("Fifteen years of endodontics",
+            await World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == Doctor.Id).Select(x => x.BioEn).FirstAsync()));
 
-        var own = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", Body("Renamed by himself"));
-        Assert.Equal(200, own.StatusCode);
-        Assert.Equal("Renamed by himself", await NameEnAsync());
+        // His fee is the clinic's: raising it himself is refused, and the row keeps the old fee.
+        var raised = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
+        {
+            nameAr = Doctor.NameAr,
+            nameEn = Doctor.NameEn,
+            specialtyId = Moonlight.Api.Infrastructure.ReferenceData.GeneralDentistryId,
+            consultationFeeEgp = 900,
+        });
+        Assert.Equal(403, raised.StatusCode);
+        Assert.NotEqual(900m, await World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == Doctor.Id).Select(x => x.ConsultationFeeEgp).FirstAsync()));
 
         // Another doctor of the same clinic is outside his scope: not found, not a 403 that would confirm it exists.
+        var other = await World.NewDoctorAsync(Clinic, "Other Doctor");
         var foreign = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{other.Id}", Body("Renamed by a colleague"));
         Assert.Equal(404, foreign.StatusCode);
-        var otherName = await World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == other.Id).Select(x => x.NameEn).FirstAsync());
-        Assert.Equal("Other Doctor", otherName);
+    }
+
+    [Fact]
+    public async Task Reception_can_read_a_doctor_but_not_edit_him()
+    {
+        Assert.Equal(200, (await Staff.GetAsync($"/api/v1/dashboard/doctors/{Doctor.Id}")).StatusCode);
+        Assert.Equal(403, (await Staff.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", Body("Renamed by reception"))).StatusCode);
     }
 }
