@@ -468,13 +468,13 @@ public sealed partial class RecordsService(
         // FEATURE_DISABLED to a patient whose own clinic keeps patient records on.
         if (!hadEntries)
         {
+            // A clinic the patient has never been to answers for them: their last visit's, or the one that wrote a
+            // record. A patient with neither has nothing to show and nothing to hide, so the answer is an empty list,
+            // never a refusal: the deployment value must not shut a new patient out of a screen they can only fill
+            // later.
             if (await PatientClinic.OfAsync(db, userId, ct) is { } own)
             {
                 features.Require(FeatureKeys.PatientRecords, own);
-            }
-            else
-            {
-                features.Require(FeatureKeys.PatientRecords);
             }
         }
 
