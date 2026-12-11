@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Moonlight.Api.Common;
@@ -30,10 +31,20 @@ public static class RateLimiting
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = async (context, _) =>
             {
-                if (RetryAfterSeconds(context) is { } seconds)
+                var seconds = RetryAfterSeconds(context);
+                if (seconds is { } value)
                 {
-                    context.HttpContext.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+                    context.HttpContext.Response.Headers.RetryAfter = value.ToString(CultureInfo.InvariantCulture);
                 }
+
+                // Which limit refused, and what the answer was: a 429 that says 60 when the hour is the reason is
+                // otherwise indistinguishable from a correct minute refusal in the logs.
+                context.HttpContext.RequestServices.GetService<ILoggerFactory>()
+                    ?.CreateLogger(typeof(RateLimiting))
+                    .LogWarning(
+                        "Rate limited: refused by {Link}, Retry-After {Seconds}s.",
+                        RefusedLink(context.HttpContext) ?? "none",
+                        seconds);
 
                 await Problems.WriteAsync(context.HttpContext, ErrorCodes.RateLimited);
             };
