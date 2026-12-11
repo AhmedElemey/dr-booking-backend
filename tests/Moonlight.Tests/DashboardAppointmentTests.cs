@@ -75,12 +75,17 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         var sent = await World.WithDbAsync(d => d.OutboundMessages.AsNoTracking().FirstAsync(m => m.UserId == patient.User!.Id));
         Assert.Contains(patient.User!.Phone, sent.To);
         Assert.False(string.IsNullOrWhiteSpace(sent.Body));
+        // A provider failure is recorded with the address it was sent to, so the error text can hold the number too.
+        var phone = patient.User!.Phone;
+        await World.WithDbAsync(d => d.OutboundMessages.Where(m => m.Id == sent.Id)
+            .ExecuteUpdateAsync(u => u.SetProperty(m => m.Error, $"failed to deliver to {phone}")));
 
         Assert.Equal(204, (await patient.DeleteAsync("/api/v1/me")).StatusCode);
 
         var kept = await World.WithDbAsync(d => d.OutboundMessages.AsNoTracking().SingleAsync(m => m.Id == sent.Id));
         Assert.Equal("", kept.To);
         Assert.Equal("", kept.Body);
+        Assert.Null(kept.Error);
         Assert.Equal(sent.Kind, kept.Kind);
         Assert.Equal(sent.Status, kept.Status);
         Assert.Equal(sent.ClinicId, kept.ClinicId);

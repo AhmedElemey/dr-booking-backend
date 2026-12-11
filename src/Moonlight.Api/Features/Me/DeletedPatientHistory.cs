@@ -25,8 +25,10 @@ public static class DeletedPatientHistory
         // Every booking writes a confirmation to the message log, so the log is history a clinic keeps, not a reason to
         // refuse the deletion. The rows carry the patient's number and the appointment details: they are scrubbed and
         // handed to the clinic's alias, which keeps the kind, status, clinic and time of each message.
-        var messages = await db.OutboundMessages.Where(m => m.UserId == id || m.To == phone).ToListAsync(ct);
-        var sends = await db.RecallSends.Where(r => r.PatientUserId == id).ToListAsync(ct);
+        // IgnoreQueryFilters matches the preflight check: the message log is clinic-scoped, and a row that the scope
+        // hides from this request is still a row the deletion has to scrub.
+        var messages = await db.OutboundMessages.IgnoreQueryFilters().Where(m => m.UserId == id || m.To == phone).ToListAsync(ct);
+        var sends = await db.RecallSends.IgnoreQueryFilters().Where(r => r.PatientUserId == id).ToListAsync(ct);
         if (rows.Count == 0 && messages.Count == 0 && sends.Count == 0)
         {
             return;
@@ -131,6 +133,8 @@ public static class DeletedPatientHistory
             message.UserId = message.ClinicId is { } clinicId ? (await AliasForAsync(clinicId)).Id : null;
             message.To = "";
             message.Body = "";
+            // A provider failure is recorded with the address it was sent to, so the error text can hold the number too.
+            message.Error = null;
         }
 
         foreach (var send in sends)
