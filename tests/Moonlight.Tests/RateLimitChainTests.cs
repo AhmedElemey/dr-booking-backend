@@ -64,6 +64,37 @@ public class RateLimitChainTests
         Assert.False(lease.TryGetMetadata(MetadataName.RetryAfter, out _));
     }
 
+    [Fact]
+    public async Task The_chain_decides_once_for_a_request_that_is_asked_twice()
+    {
+        // The middleware asks the chain twice for one request: AttemptAcquire to decide, then AcquireAsync to hold the
+        // lease. The second ask used to walk the links again, so a request already refused by the hour limit was then
+        // refused by the minute limit and answered with a 60 second wait instead of the hour that actually refused.
+        var minute = Limiter("minute-once", permits: 2, window: TimeSpan.FromMinutes(1));
+        var hour = Limiter("hour-once", permits: 1, window: TimeSpan.FromHours(1));
+        var chain = RateLimiting.Chain(("min", minute), ("hour", hour));
+        var context = new DefaultHttpContext();
+
+        var first = chain.AttemptAcquire(context);
+        Assert.True(first.IsAcquired);
+
+        var decided = chain.AttemptAcquire(context);
+        Assert.False(decided.IsAcquired);
+        Assert.Equal("hour", RateLimiting.RefusedLink(context));
+        Assert.True(decided.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter));
+        Assert.True(retryAfter > TimeSpan.FromMinutes(30), $"the hour limit refused, so the wait is the hour's, not {retryAfter}");
+
+        var second = await chain.AcquireAsync(context);
+        Assert.False(second.IsAcquired);
+        Assert.Equal("hour", RateLimiting.RefusedLink(context));
+        Assert.True(second.TryGetMetadata(MetadataName.RetryAfter, out var secondRetryAfter));
+        Assert.InRange((secondRetryAfter - retryAfter).Duration(), TimeSpan.Zero, TimeSpan.FromSeconds(2));
+
+        // The minute limit had two permits and spent both on the real pass. The second ask spent nothing, which is what
+        // keeps a refused request from eating the budget of the link in front of the one that refused it.
+        Assert.Equal(0, minute.GetStatistics(context)!.CurrentAvailablePermits);
+    }
+
     private static PartitionedRateLimiter<HttpContext> Limiter(string name, int permits, TimeSpan window) =>
         PartitionedRateLimiter.Create<HttpContext, string>(_ =>
             RateLimitPartition.GetFixedWindowLimiter(name, _ => new FixedWindowRateLimiterOptions
