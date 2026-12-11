@@ -462,16 +462,13 @@ public sealed partial class RecordsService(
         // records their own clinic had shared. An entry from a clinic that keeps patient records off is not shown.
         entries = entries.Where(e => features.IsEnabled(FeatureKeys.PatientRecords, e.ClinicId)).ToList();
 
-        // Nothing shared yet: the patient's own clinic is the one that last saw them. A patient with no visit at all
-        // has no clinic to ask, so the deployment value answers, as it always did.
+        // Nothing shared yet: the clinic that knows the patient answers, in the same order the patient's own switches
+        // use (the clinic that wrote a record, then the one that last saw them). Asking for a visit alone left a
+        // patient whose visit kept no slot answering the deployment value, which is off, so /me/records answered 403
+        // FEATURE_DISABLED to a patient whose own clinic keeps patient records on.
         if (!hadEntries)
         {
-            var patientClinicId = await db.Appointments.AsNoTracking()
-                .Where(a => a.PatientUserId == userId && a.Slot != null)
-                .OrderByDescending(a => a.Slot!.StartsAt)
-                .Select(a => (Guid?)a.Slot!.ClinicId)
-                .FirstOrDefaultAsync(ct);
-            if (patientClinicId is { } own)
+            if (await PatientClinic.OfAsync(db, userId, ct) is { } own)
             {
                 features.Require(FeatureKeys.PatientRecords, own);
             }

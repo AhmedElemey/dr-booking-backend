@@ -41,6 +41,39 @@ public class FeaturesForPatientTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(FeatureSources.Override, body["source"].GetString());
     }
 
+    // Found on the deployed test build: a patient whose only record is one the clinic kept to itself, and whose visit
+    // kept no slot, opened /me/records and got 403 FEATURE_DISABLED. The empty answer asked for a visit, found none and
+    // answered with the deployment value (off), while the clinic that wrote the record keeps patient records on. An
+    // empty list is the honest answer, not a refusal.
+    [Fact]
+    public async Task A_patient_with_a_record_kept_from_them_is_not_refused_by_the_deployment_value()
+    {
+        await OverrideAsync(Clinic, FeatureKeys.PatientRecords, true);
+        var patient = await PatientAsync();
+        await World.WithDbAsync(async db =>
+        {
+            var now = Factory.Clock.UtcNow;
+            db.PatientRecordEntries.Add(new PatientRecordEntry
+            {
+                PatientUserId = patient.User!.Id,
+                ClinicId = Clinic.Id,
+                AuthorUserId = patient.User!.Id,
+                Kind = RecordKind.Note,
+                Title = "Clinic note",
+                VisibleToPatient = false,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var response = await patient.Client.GetAsync("/api/v1/me/records");
+
+        Assert.Equal(200, (int)response.StatusCode);
+        Assert.Equal(0, (await patient.GetAsync("/api/v1/me/records"))["entries"].GetArrayLength());
+    }
+
     [Fact]
     public async Task A_patient_with_no_visit_gets_the_deployment_switches()
     {
