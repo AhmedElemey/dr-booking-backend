@@ -572,6 +572,26 @@ public class OtpRateLimitTests(PostgresFixture db) : IClassFixture<PostgresFixtu
     }
 
     [Fact]
+    public async Task The_same_number_in_two_formats_shares_one_bucket()
+    {
+        // The header is looked up by the number the limiter partitions on, so the two ways a client can write the same
+        // number have to land in the same bucket: the local 01... form and the +201... form.
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new()
+        {
+            ["RateLimits:OtpPerPhonePerMinute"] = "1",
+            ["RateLimits:OtpPerPhonePerHour"] = "5",
+        });
+        var anon = new TestWorld(factory).Anonymous();
+
+        var first = await anon.PostAsync("/api/v1/auth/otp/request", new { phone = "01099887766" });
+        var second = await anon.PostAsync("/api/v1/auth/otp/request", new { phone = "+201099887766" });
+
+        Assert.Equal(204, first.StatusCode);
+        Assert.Equal(429, second.StatusCode);
+        Assert.Equal("RATE_LIMITED", second.Code);
+    }
+
+    [Fact]
     public async Task Ip_is_limited_across_phones()
     {
         await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new() { ["RateLimits:OtpPerIpPerHour"] = "3" });

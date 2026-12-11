@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Moonlight.Api.Common;
@@ -30,10 +31,22 @@ public static class RateLimiting
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = async (context, _) =>
             {
-                if (RetryAfterSeconds(context) is { } seconds)
+                var seconds = RetryAfterSeconds(context);
+                if (seconds is { } value)
                 {
-                    context.HttpContext.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+                    context.HttpContext.Response.Headers.RetryAfter = value.ToString(CultureInfo.InvariantCulture);
                 }
+
+                // Which limit refused, whether that was a phone or an address bucket, and whether the recorded window
+                // was there. Nothing that identifies the requester: no number, no address, no path.
+                var (link, keyType, found) = Refusal(context.HttpContext);
+                context.HttpContext.RequestServices.GetService<ILoggerFactory>()
+                    ?.CreateLogger(typeof(RateLimiting))
+                    .LogWarning(
+                        "Rate limited: refused by {Link}, key {KeyType}, window found={Found}.",
+                        link,
+                        keyType,
+                        found);
 
                 await Problems.WriteAsync(context.HttpContext, ErrorCodes.RateLimited);
             };
@@ -114,7 +127,7 @@ public static class RateLimiting
     {
         var hasLease = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var leaseWait);
         var fromLease = hasLease ? (int)Math.Ceiling(leaseWait.TotalSeconds) : (int?)null;
-        var refused = RefusedLink(context.HttpContext);
+        var (refused, keyType, _) = Refusal(context.HttpContext);
         if (refused is not (HourLink or IpLink))
         {
             return fromLease;
@@ -128,10 +141,7 @@ public static class RateLimiting
             return fromLease;
         }
 
-        var key = refused == HourLink && http.Items[PhoneItemKey] is string phone
-            ? HourWindowPrefix + phone
-            : HourWindowPrefix + "ip:" + http.Connection.RemoteIpAddress;
-        if (!cache.TryGetValue(key, out DateTimeOffset started))
+        if (!cache.TryGetValue(HourWindowKey(http, refused, keyType), out DateTimeOffset started))
         {
             return fromLease;
         }
@@ -141,6 +151,25 @@ public static class RateLimiting
         var left = SecondsLeftInHour(started, time.GetUtcNow());
         return left > 0 ? left : fromLease;
     }
+
+    /// <summary>The link that refused, whether its key is the phone or the address, and whether the window was recorded.</summary>
+    private static (string Link, string KeyType, bool Found) Refusal(HttpContext http)
+    {
+        var link = RefusedLink(http) ?? "none";
+        var keyType = link == HourLink && http.Items[PhoneItemKey] is string ? "phone" : "ip";
+        var cache = http.RequestServices.GetService<IMemoryCache>();
+        var found = cache is not null
+            && link is HourLink or IpLink
+            && cache.TryGetValue(HourWindowKey(http, link, keyType), out _);
+        return (link, keyType, found);
+    }
+
+    // The cache key for a window, built from the same normalised value the limiter partitions on: the phone as the
+    // capture middleware normalised it, or the address as the limiter reads it.
+    private static string HourWindowKey(HttpContext http, string link, string keyType) =>
+        link == HourLink && keyType == "phone" && http.Items[PhoneItemKey] is string phone
+            ? HourWindowPrefix + phone
+            : HourWindowPrefix + "ip:" + http.Connection.RemoteIpAddress;
 
     // Reads the phone out of the OTP request body (and rewinds it) so the limiter can partition by phone.
     public static IApplicationBuilder UseOtpPhoneCapture(this IApplicationBuilder app) =>
