@@ -17,12 +17,17 @@ public static class DeletedPatientHistory
 
     public static bool IsAnonymous(User user) => !user.IsActive && user.Phone.StartsWith('~');
 
-    public static async Task DetachAsync(MoonlightDbContext db, CouponService coupons, Guid id, DateTime now, CancellationToken ct)
+    public static async Task DetachAsync(MoonlightDbContext db, CouponService coupons, Guid id, string phone, DateTime now, CancellationToken ct)
     {
         var rows = await db.Appointments.IgnoreQueryFilters().Include(a => a.Slot)
             .Where(a => a.PatientUserId == id || a.CreatedByUserId == id)
             .OrderBy(a => a.ClinicId).ThenBy(a => a.Id).ToListAsync(ct);
-        if (rows.Count == 0)
+        // Every booking writes a confirmation to the message log, so the log is history a clinic keeps, not a reason to
+        // refuse the deletion. The rows carry the patient's number and the appointment details: they are scrubbed and
+        // handed to the clinic's alias, which keeps the kind, status, clinic and time of each message.
+        var messages = await db.OutboundMessages.Where(m => m.UserId == id || m.To == phone).ToListAsync(ct);
+        var sends = await db.RecallSends.Where(r => r.PatientUserId == id).ToListAsync(ct);
+        if (rows.Count == 0 && messages.Count == 0 && sends.Count == 0)
         {
             return;
         }
@@ -47,9 +52,25 @@ public static class DeletedPatientHistory
             throw new ApiException(ErrorCodes.AccountDeleteRequiresSupport);
         }
 
-        foreach (var clinic in rows.GroupBy(a => a.ClinicId))
+        var campaignIds = sends.Select(s => s.CampaignId).Distinct().ToArray();
+        var campaignClinics = new Dictionary<Guid, Guid>();
+        if (campaignIds.Length > 0)
         {
-            var alias = new User
+            campaignClinics = await db.RecallCampaigns.Where(c => campaignIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, c => c.ClinicId, ct);
+        }
+
+        // One alias per clinic, made on first use so a message or a recall row with no appointment behind it still lands
+        // somewhere that belongs to its clinic.
+        var aliases = new Dictionary<Guid, User>();
+        async Task<User> AliasForAsync(Guid clinicId)
+        {
+            if (aliases.TryGetValue(clinicId, out var existing))
+            {
+                return existing;
+            }
+
+            var created = new User
             {
                 Phone = "~" + Guid.NewGuid().ToString("N")[..19],
                 Role = UserRole.Patient,
@@ -58,9 +79,16 @@ public static class DeletedPatientHistory
                 MarketingOptIn = false,
                 CreatedAt = now,
             };
-            db.Users.Add(alias);
+            db.Users.Add(created);
             // Save the principal before changing the creator's scalar FK (it has no navigation property).
             await db.SaveChangesAsync(ct);
+            aliases[clinicId] = created;
+            return created;
+        }
+
+        foreach (var clinic in rows.GroupBy(a => a.ClinicId))
+        {
+            var alias = await AliasForAsync(clinic.Key);
             foreach (var appointment in clinic)
             {
                 appointment.PatientUserId = alias.Id;
@@ -97,5 +125,22 @@ public static class DeletedPatientHistory
 
             await db.SaveChangesAsync(ct);
         }
+
+        foreach (var message in messages)
+        {
+            message.UserId = message.ClinicId is { } clinicId ? (await AliasForAsync(clinicId)).Id : null;
+            message.To = "";
+            message.Body = "";
+        }
+
+        foreach (var send in sends)
+        {
+            if (campaignClinics.TryGetValue(send.CampaignId, out var clinicId))
+            {
+                send.PatientUserId = (await AliasForAsync(clinicId)).Id;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
     }
 }
