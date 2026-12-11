@@ -5,12 +5,11 @@ name: Alert path proof
 # needing the "backups" environment that only main may use. Not for merge.
 
 on:
-  workflow_dispatch:
-    inputs:
-      simulate_failure:
-        description: "Fail on purpose so the alert opens"
-        type: boolean
-        default: false
+  # A push trigger rather than workflow_dispatch: the API can only dispatch a workflow that already exists on the
+  # default branch, and this throwaway file must not land on main. A commit message containing [fail] makes the run
+  # fail on purpose, and any other push runs clean, which is the pass that has to close the issue.
+  push:
+    branches: ['test/alert-path-proof']
 
 permissions:
   contents: read
@@ -22,7 +21,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Fail on purpose when simulate_failure is set
-        if: inputs.simulate_failure
+        if: contains(github.event.head_commit.message, '[fail]')
         run: |
           echo "::error::simulate_failure was set, so this run fails on purpose to prove the failure alert."
           exit 1
