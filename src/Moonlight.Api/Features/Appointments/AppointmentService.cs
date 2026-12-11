@@ -142,7 +142,7 @@ public sealed class AppointmentService(
         var userId = current.Id;
         var appointment = await db.Appointments.FirstOrDefaultAsync(a => a.Id == id && a.PatientUserId == userId, ct)
             ?? throw ApiException.NotFound();
-        EnsureConfirmed(appointment);
+        EnsureReschedulable(appointment);
         var oldSlot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
         using var clinicScope = features.UseClinic(oldSlot.ClinicId);
         // patientSelfService is a clinic switch: the appointment's clinic decides, not the deployment-wide default.
@@ -153,7 +153,7 @@ public sealed class AppointmentService(
         }
 
         await RescheduleAsync(appointment, oldSlot, targetId, patient: true, ct);
-        await notifications.AppointmentConfirmedAsync(id, ct);
+        await NotifyAfterRescheduleAsync(appointment, ct);
         return await GetPatientAsync(id, ct);
     }
 
@@ -229,10 +229,10 @@ public sealed class AppointmentService(
     {
         var targetId = RequireSlotId(request.SlotId);
         var appointment = await LoadScopedAsync(id, ct);
-        EnsureConfirmed(appointment);
+        EnsureReschedulable(appointment);
         var oldSlot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
         await RescheduleAsync(appointment, oldSlot, targetId, patient: false, ct);
-        await notifications.AppointmentConfirmedAsync(id, ct);
+        await NotifyAfterRescheduleAsync(appointment, ct);
         return await GetDashboardAsync(id, ct);
     }
 
@@ -871,6 +871,21 @@ public sealed class AppointmentService(
 
     private async Task<Appointment> LoadScopedAsync(Guid id, CancellationToken ct) =>
         await scope.Appointments().FirstOrDefaultAsync(a => a.Id == id, ct) ?? throw ApiException.NotFound();
+
+    private static void EnsureReschedulable(Appointment appointment)
+    {
+        if (!AppointmentRules.CanReschedule(appointment.Status))
+        {
+            throw new ApiException(ErrorCodes.InvalidTransition, $"The appointment is already {appointment.Status}.");
+        }
+    }
+
+    // A moved appointment is confirmed only if it already was: one still waiting for the clinic stays waiting, and the
+    // patient is told it was received, not that it is booked.
+    private Task NotifyAfterRescheduleAsync(Appointment appointment, CancellationToken ct) =>
+        appointment.Status == AppointmentStatus.Pending
+            ? notifications.AppointmentReceivedAsync(appointment.Id, ct)
+            : notifications.AppointmentConfirmedAsync(appointment.Id, ct);
 
     private static void EnsureConfirmed(Appointment appointment)
     {
