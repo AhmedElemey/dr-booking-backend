@@ -4,6 +4,8 @@ name: Backend health monitor
 # issue: the endpoint not answering 200 with status Healthy, and the platform-wide daily login-code budget being spent
 # or nearly spent (remaining under 10% of the ceiling). The first failure opens the issue, later failures comment on
 # that same issue instead of opening a new one every hour, and it is closed with a comment once the condition clears.
+# Every alert issue is assigned to the owner, so GitHub's assignment email reaches him: an issue nobody is watching is
+# not an alert.
 # The job only ever sends GET /health; it changes nothing on the service.
 on:
   schedule:
@@ -29,6 +31,8 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TITLE: Backend health check failing
       OTP_TITLE: Backend login-code budget spent or low
+      # The account that gets the assignment email. A repository variable can point it elsewhere without a code change.
+      ASSIGNEE: ${{ vars.ALERT_ASSIGNEE || 'AhmedElemey' }}
     steps:
       - name: Check /health and record the result on the alert issues
         run: |
@@ -99,10 +103,12 @@ jobs:
               "$HEALTH_URL" "$note" "$code" "$status" "$otp_limit" "$otp_used" "$otp_left" "$otp_spent" "$errors" "$checked" "$run_url" > "$RUNNER_TEMP/body.md"
             if [ -n "$n" ]; then
               gh issue comment "$n" --body-file "$RUNNER_TEMP/body.md"
-              echo "Still alerting: $title (commented on issue #$n)."
+              # An issue opened before this step existed, or one whose assignee was cleared, still has to reach him.
+              gh issue edit "$n" --add-assignee "$ASSIGNEE"
+              echo "Still alerting: $title (commented on issue #$n, assigned to $ASSIGNEE)."
             else
-              gh issue create --title "$title" --body-file "$RUNNER_TEMP/body.md"
-              echo "Opened an alert issue for: $title."
+              gh issue create --title "$title" --body-file "$RUNNER_TEMP/body.md" --assignee "$ASSIGNEE"
+              echo "Opened an alert issue for: $title, assigned to $ASSIGNEE."
             fi
             return 0
           }
