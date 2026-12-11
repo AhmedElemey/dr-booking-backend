@@ -25,6 +25,30 @@ public class AdminClinicAdminTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.False(plain["isAdmin"].GetBoolean());
     }
 
+    // Found on the deployed test build: the console added a doctor and the row it showed had a null specialty, because
+    // the answer to the create carried no specialty at all. The page reads the doctor it just added from that answer.
+    [Fact]
+    public async Task Adding_a_doctor_answers_with_the_specialty_it_was_given()
+    {
+        var admin = await World.LoginAsync(await World.NewAdminAsync());
+
+        var created = await admin.PostAsync($"/api/v1/admin/clinics/{Clinic.Id}/users", new
+        {
+            phone = "+201000000321",
+            fullName = "Dr Hala",
+            role = "Doctor",
+            nameAr = "هالة",
+            nameEn = "Hala",
+            specialtyId = ReferenceData.GeneralDentistryId,
+        });
+
+        Assert.Equal(201, created.StatusCode);
+        Assert.Equal(ReferenceData.GeneralDentistryId, Guid.Parse(created["specialtyId"].GetString()!));
+        Assert.Equal(
+            ReferenceData.GeneralDentistryId,
+            await World.WithDbAsync(d => d.Doctors.Where(x => x.User!.Phone == "+201000000321").Select(x => x.SpecialtyId).FirstAsync()));
+    }
+
     [Fact]
     public async Task The_admin_flag_is_rejected_for_doctors_on_create_and_toggle()
     {

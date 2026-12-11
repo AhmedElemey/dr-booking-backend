@@ -29,7 +29,7 @@ public sealed record SetAdminDto(bool? IsAdmin);
 
 public sealed record CreateUserDto(string? Phone, string? FullName, UserRole? Role, string? NameAr, string? NameEn, Guid? SpecialtyId, bool? IsAdmin);
 
-public sealed record AdminUserDto(Guid Id, string Phone, string? FullName, UserRole Role, bool IsActive, Guid? ClinicId, Guid? DoctorId, bool? IsAdmin);
+public sealed record AdminUserDto(Guid Id, string Phone, string? FullName, UserRole Role, bool IsActive, Guid? ClinicId, Guid? DoctorId, bool? IsAdmin, Guid? SpecialtyId = null);
 
 /// <summary>
 /// One switch as a clinic has it. <c>Platform</c> marks the keys that answer for the whole deployment: a clinic cannot
@@ -295,7 +295,7 @@ public sealed class AdminService(
             throw new ApiException(ErrorCodes.PhoneInUse);
         }
 
-        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, doctor is null ? request.IsAdmin == true : null);
+        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, doctor is null ? request.IsAdmin == true : null, doctor?.SpecialtyId);
     }
 
     /// <summary>
@@ -358,7 +358,7 @@ public sealed class AdminService(
             throw new ApiException(ErrorCodes.MembershipExists);
         }
 
-        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, doctor is null ? request.IsAdmin == true : null);
+        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, doctor is null ? request.IsAdmin == true : null, doctor?.SpecialtyId);
     }
 
     public async Task<AdminUserDto> SetUserActiveAsync(Guid id, bool? isActive, CancellationToken ct)
@@ -391,7 +391,11 @@ public sealed class AdminService(
 
         await db.SaveChangesAsync(ct);
         var (clinicId, doctorId, isClinicAdmin) = await db.LoadScopeAsync(user, ct);
-        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinicId, doctorId, user.Role == UserRole.ClinicStaff ? isClinicAdmin : null);
+        // The console shows the specialty of the doctor it just added, so the row carries it like the create does.
+        var specialtyId = doctorId is { } doctor
+            ? await db.Doctors.Where(d => d.Id == doctor).Select(d => (Guid?)d.SpecialtyId).FirstOrDefaultAsync(ct)
+            : null;
+        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinicId, doctorId, user.Role == UserRole.ClinicStaff ? isClinicAdmin : null, specialtyId);
     }
 
     /// <summary>Promote or demote a clinic staff member as clinic admin. Only staff rows carry the flag; doctors and patients are rejected.</summary>
