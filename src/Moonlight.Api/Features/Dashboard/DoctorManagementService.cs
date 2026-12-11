@@ -27,6 +27,14 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
 
     public async Task<ManagedDoctorDto> UpdateAsync(Guid id, UpdateDoctorDto request, CancellationToken ct)
     {
+        // A doctor keeps his own profile (his bio, fee, specialty and publish state). Anyone else who edits a doctor's
+        // row is the clinic admin: reception runs the diary, not the doctors' pages. Checked before the body so a
+        // refused caller learns nothing from a 400.
+        if (!scope.IsDoctor)
+        {
+            await scope.RequireClinicAdminAsync(ct);
+        }
+
         var errors = new ValidationErrors()
             .RequireText(request.NameAr, "nameAr", 200)
             .RequireText(request.NameEn, "nameEn", 200)

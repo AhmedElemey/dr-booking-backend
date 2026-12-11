@@ -27,7 +27,7 @@ public class DashboardDoctorsController(DoctorManagementService doctors) : Contr
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<ManagedDoctorDto> Get(Guid id, CancellationToken ct) => doctors.GetAsync(id, ct);
 
-    /// <summary>Update profile fields, specialty and the published flag.</summary>
+    /// <summary>Update a doctor: his name, bio, specialty, fee and publish state (the clinic admin, or the doctor himself).</summary>
     [HttpPut("{id:guid}")]
     [ProducesResponseType(typeof(ManagedDoctorDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]

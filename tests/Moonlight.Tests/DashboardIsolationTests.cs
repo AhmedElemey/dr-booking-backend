@@ -77,6 +77,13 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/expenses/money-out",
     ];
 
+    // Routes a doctor may call on his own row: the clinic admin reaches them too, everyone else is refused by role, and
+    // a doctor asking for clinic B's row gets the same 404 the admin gets.
+    private static readonly HashSet<string> ClinicAdminOrOwnDoctorByIdRoutes =
+    [
+        "PUT /api/v1/dashboard/doctors/{id}",
+    ];
+
     // The staff routes that take an id: the clinic admin gets 404 for clinic B's id, everyone else is refused by role.
     private static readonly HashSet<string> ClinicAdminOnlyByIdRoutes =
     [
@@ -741,6 +748,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         if (PlatformAdminOnlyRoutes.Contains(key))
         {
             return actor == Actor.Doctor ? response.StatusCode == 403 : response.StatusCode == 404;
+        }
+
+        if (ClinicAdminOrOwnDoctorByIdRoutes.Contains(key))
+        {
+            return actor is Actor.ClinicAdmin or Actor.Doctor ? response.StatusCode == 404 : response.StatusCode == 403;
         }
 
         if (key == AccessLogRoute)
