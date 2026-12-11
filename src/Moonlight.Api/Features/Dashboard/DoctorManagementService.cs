@@ -27,6 +27,22 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
 
     public async Task<ManagedDoctorDto> UpdateAsync(Guid id, UpdateDoctorDto request, CancellationToken ct)
     {
+        // The clinic admin edits the whole profile. A doctor edits his own row, and only his bio and specialty (his photo
+        // has its own route); his fee and the rest belong to the clinic. Reception views and does not edit. All of this
+        // runs before the body is validated, so a refused caller learns nothing from a 400.
+        // The role is checked first, so reception is refused by role (403) rather than learning from a 404 whether the
+        // id exists; a doctor then reaches only his own row.
+        if (!scope.IsDoctor)
+        {
+            await scope.RequireClinicAdminAsync(ct);
+        }
+
+        var doctor = await scope.RequireDoctorAsync(id, ct);
+        if (scope.IsDoctor)
+        {
+            EnsureDoctorEditsOnlyHisOwnWords(doctor, request);
+        }
+
         var errors = new ValidationErrors()
             .RequireText(request.NameAr, "nameAr", 200)
             .RequireText(request.NameEn, "nameEn", 200)
@@ -37,7 +53,6 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
             .Require(request.ConsultationFeeEgp is null or (>= 0 and <= 1_000_000), "consultationFeeEgp", "consultationFeeEgp must be a non-negative amount.");
         errors.ThrowIfAny();
 
-        var doctor = await scope.RequireDoctorAsync(id, ct);
         if (!await db.Specialties.AnyAsync(s => s.Id == request.SpecialtyId, ct))
         {
             throw ApiException.Validation("specialtyId", "Unknown specialty.");
@@ -54,6 +69,25 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
         doctor.OffersVideo = request.OffersVideo ?? doctor.OffersVideo;
         await db.SaveChangesAsync(ct);
         return await ToDtoAsync(doctor, ct);
+    }
+
+    // What a doctor may change about himself: his bio and his specialty. The fee, his name, his years and whether he is
+    // published are the clinic's; a form that sends them back unchanged is not a change and passes.
+    private static void EnsureDoctorEditsOnlyHisOwnWords(Doctor doctor, UpdateDoctorDto request)
+    {
+        // The fee and the years are compared as they arrive, null included: leaving them out would otherwise clear the
+        // value the clinic set, which is a change like any other.
+        var refused =
+            request.ConsultationFeeEgp != doctor.ConsultationFeeEgp
+            || request.YearsExperience != doctor.YearsExperience
+            || (request.NameAr is { } ar && ar.Trim() != doctor.NameAr)
+            || (request.NameEn is { } en && en.Trim() != doctor.NameEn)
+            || (request.IsPublished is { } published && published != doctor.IsPublished)
+            || (request.OffersVideo is { } video && video != doctor.OffersVideo);
+        if (refused)
+        {
+            throw new ApiException(ErrorCodes.Forbidden, "A doctor may change his bio and his specialty. His fee and the rest of his profile are the clinic admin's.");
+        }
     }
 
     public async Task<string> UploadPhotoAsync(Guid id, IFormFile? file, string baseUrl, CancellationToken ct)

@@ -13,6 +13,7 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
     private Doctor _doctorA2 = null!;
     private Doctor _doctorB = null!;
     private Session _staffA = null!;
+    private Session _adminA = null!;
     private Session _doctorA1Session = null!;
     private Slot _slotA2 = null!;
     private Slot _slotB = null!;
@@ -26,6 +27,7 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
         _doctorA2 = await _world.NewDoctorAsync(_clinicA, "Doc A2");
         _doctorB = await _world.NewDoctorAsync(_clinicB, "Doc B");
         _staffA = await _world.LoginAsync(await _world.NewStaffAsync(_clinicA));
+        _adminA = await _world.LoginAsync(await _world.NewStaffAsync(_clinicA, isAdmin: true));
         _doctorA1Session = await _world.LoginAsync((await _world.WithDbAsync(d => d.Users.FindAsync(_doctorA1.UserId).AsTask()))!);
         _slotA2 = await _world.NewSlotAsync(_doctorA2, TimeSpan.FromHours(5));
         _slotB = await _world.NewSlotAsync(_doctorB, TimeSpan.FromHours(5));
@@ -173,20 +175,21 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
     {
         var path = $"/api/v1/dashboard/doctors/{_doctorA1.Id}";
 
+        // A doctor edits his own bio and specialty; his fee and the publish flag are the clinic admin's.
         var updated = await _doctorA1Session.PutAsync(path, new
         {
-            nameAr = "د. أ",
-            nameEn = "Doc A1 Updated",
+            nameAr = _doctorA1.NameAr,
+            nameEn = _doctorA1.NameEn,
             bioEn = "Bio",
-            yearsExperience = 10,
-            consultationFeeEgp = 250.5,
             specialtyId = ReferenceData.PediatricId,
-            isPublished = true,
+            consultationFeeEgp = _doctorA1.ConsultationFeeEgp,
+            yearsExperience = _doctorA1.YearsExperience,
         });
         Assert.Equal(200, updated.StatusCode);
-        Assert.True(updated["isPublished"].GetBoolean());
+        Assert.Equal("Bio", updated["bioEn"].GetString());
         Assert.Equal(ReferenceData.PediatricId, updated["specialtyId"].GetGuid());
-        Assert.Equal("VALIDATION_FAILED", (await _doctorA1Session.PutAsync(path, new { nameAr = "x", nameEn = "x", specialtyId = Guid.NewGuid() })).Code);
+        // A doctor cannot change his fee or his years, so the validation step is checked by the clinic admin.
+        Assert.Equal("VALIDATION_FAILED", (await _adminA.PutAsync(path, new { nameAr = "x", nameEn = "x", specialtyId = Guid.NewGuid() })).Code);
 
         var created = await _doctorA1Session.PostAsync(path + "/services", new { nameAr = "حشو", nameEn = "Filling", durationMinutes = 60, priceEgp = 700 });
         Assert.Equal(201, created.StatusCode);
