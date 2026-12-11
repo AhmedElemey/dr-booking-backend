@@ -12,7 +12,13 @@ public class RateLimitHourWindowSlowTests(PostgresFixture db) : IClassFixture<Po
     [Fact]
     public async Task The_hour_limit_says_how_long_is_left_in_the_hour()
     {
-        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        // The factory raises the shipped limits so unrelated tests do not trip them, so the hour cap has to be set here
+        // for the sixth request to be the one the hour limit refuses.
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new()
+        {
+            ["RateLimits:OtpPerPhonePerMinute"] = "10",
+            ["RateLimits:OtpPerPhonePerHour"] = "5",
+        });
         var client = factory.CreateClient();
         var phone = TestWorld.NewPhone();
 
