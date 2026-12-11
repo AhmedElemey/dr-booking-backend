@@ -1455,6 +1455,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("chronic_conditions");
 
+                    b.Property<Guid?>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
                     b.Property<Guid?>("FamilyMemberId")
                         .HasColumnType("uuid")
                         .HasColumnName("family_member_id");
@@ -1475,15 +1479,18 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_patient_medical_infos");
 
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_patient_medical_infos_clinic_id");
+
                     b.HasIndex("FamilyMemberId")
                         .HasDatabaseName("ix_patient_medical_infos_family_member_id");
 
-                    b.HasIndex("PatientUserId")
+                    b.HasIndex("PatientUserId", "ClinicId")
                         .IsUnique()
                         .HasDatabaseName("ux_medical_info_self")
                         .HasFilter("family_member_id IS NULL");
 
-                    b.HasIndex("PatientUserId", "FamilyMemberId")
+                    b.HasIndex("PatientUserId", "FamilyMemberId", "ClinicId")
                         .IsUnique()
                         .HasDatabaseName("ux_medical_info_member")
                         .HasFilter("family_member_id IS NOT NULL");

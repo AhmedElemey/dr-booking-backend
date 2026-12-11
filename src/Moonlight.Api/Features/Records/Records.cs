@@ -134,15 +134,13 @@ public sealed partial class RecordsService(
         var members = await db.FamilyMembers.AsNoTracking()
             .Where(f => f.OwnerUserId == userId && seenMembers.Contains(f.Id))
             .OrderBy(f => f.CreatedAt).ToListAsync(ct);
-        var info = await db.PatientMedicalInfos.AsNoTracking().FirstOrDefaultAsync(m => m.PatientUserId == userId && m.FamilyMemberId == familyMemberId, ct);
-
-        var appointmentQuery = AppointmentMapper.WithDetails(scope.Appointments().AsNoTracking()).Where(a => a.PatientUserId == userId);
-        if (familyMemberId is not null)
-        {
-            appointmentQuery = appointmentQuery.Where(a => a.FamilyMemberId == familyMemberId);
-        }
-
-        var appointments = await appointmentQuery.OrderByDescending(a => a.Slot!.StartsAt).Take(200).ToListAsync(ct);
+        var appointments = await AppointmentMapper.WithDetails(scope.Appointments().AsNoTracking())
+            .Where(a => a.PatientUserId == userId && (familyMemberId == null || a.FamilyMemberId == familyMemberId))
+            .OrderByDescending(a => a.Slot!.StartsAt).Take(200).ToListAsync(ct);
+        // Medical info is one clinic's record of the patient: another clinic that also sees them has its own row and
+        // never reads this one.
+        var clinicId = scope.ClinicId;
+        var info = await db.PatientMedicalInfos.AsNoTracking().FirstOrDefaultAsync(m => m.PatientUserId == userId && m.FamilyMemberId == familyMemberId && m.ClinicId == clinicId, ct);
         var records = await RecordQuery().Where(r => r.PatientUserId == userId && (familyMemberId == null || r.FamilyMemberId == familyMemberId))
             .OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync(ct);
 
@@ -171,10 +169,10 @@ public sealed partial class RecordsService(
             await RequireMemberAsync(userId, member, ct);
         }
 
-        var info = await db.PatientMedicalInfos.FirstOrDefaultAsync(m => m.PatientUserId == userId && m.FamilyMemberId == request.FamilyMemberId, ct);
+        var info = await db.PatientMedicalInfos.FirstOrDefaultAsync(m => m.PatientUserId == userId && m.FamilyMemberId == request.FamilyMemberId && m.ClinicId == scope.ClinicId, ct);
         if (info is null)
         {
-            info = new PatientMedicalInfo { PatientUserId = userId, FamilyMemberId = request.FamilyMemberId };
+            info = new PatientMedicalInfo { PatientUserId = userId, FamilyMemberId = request.FamilyMemberId, ClinicId = scope.ClinicId };
             db.PatientMedicalInfos.Add(info);
         }
 
@@ -457,6 +455,13 @@ public sealed partial class RecordsService(
             .OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id).ToListAsync(ct);
 
         var hadEntries = entries.Count > 0;
+        // The clinic that last saw the patient. Medical info is a clinic's record, so that clinic's row is the one the
+        // patient sees; a row written before the split (no clinic) shows only when the patient has no newer one.
+        var patientClinicId = await db.Appointments.AsNoTracking()
+            .Where(a => a.PatientUserId == userId && a.Slot != null)
+            .OrderByDescending(a => a.Slot!.StartsAt)
+            .Select(a => (Guid?)a.Slot!.ClinicId)
+            .FirstOrDefaultAsync(ct);
         // The switch answers for the clinic that wrote the entry, never for the caller: a patient belongs to no clinic,
         // so asking for the caller's clinic always fell back to the deployment default and shut the patient out of
         // records their own clinic had shared. An entry from a clinic that keeps patient records off is not shown.
@@ -466,11 +471,6 @@ public sealed partial class RecordsService(
         // has no clinic to ask, so the deployment value answers, as it always did.
         if (!hadEntries)
         {
-            var patientClinicId = await db.Appointments.AsNoTracking()
-                .Where(a => a.PatientUserId == userId && a.Slot != null)
-                .OrderByDescending(a => a.Slot!.StartsAt)
-                .Select(a => (Guid?)a.Slot!.ClinicId)
-                .FirstOrDefaultAsync(ct);
             if (patientClinicId is { } own)
             {
                 features.Require(FeatureKeys.PatientRecords, own);
@@ -483,7 +483,11 @@ public sealed partial class RecordsService(
 
         var doctorIds = entries.Where(e => e.DoctorId != null).Select(e => e.DoctorId!.Value).Distinct().ToList();
         var doctors = await db.Doctors.AsNoTracking().Where(d => doctorIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, ct);
-        var info = await db.PatientMedicalInfos.AsNoTracking().FirstOrDefaultAsync(m => m.PatientUserId == userId && m.FamilyMemberId == familyMemberId, ct);
+        var info = (await db.PatientMedicalInfos.AsNoTracking()
+                .Where(m => m.PatientUserId == userId && m.FamilyMemberId == familyMemberId)
+                .ToListAsync(ct))
+            .OrderByDescending(m => m.ClinicId == patientClinicId).ThenByDescending(m => m.UpdatedAt)
+            .FirstOrDefault();
         // A patient can have entries in more than one clinic: one Viewed row per clinic (and family member) shown.
         // Nothing shown, nothing logged.
         foreach (var shown in entries.Select(e => (e.ClinicId, e.FamilyMemberId)).Distinct())

@@ -265,6 +265,10 @@ public class PatientMedicalInfo
 
     public Guid? FamilyMemberId { get; set; }
 
+    // The clinic whose record this is: medical info is written and read by one clinic, and another clinic that also
+    // sees the patient has its own. Null only on rows written before the split, which no clinic reads.
+    public Guid? ClinicId { get; set; }
+
     public string? BloodType { get; set; }
 
     public string? Allergies { get; set; }

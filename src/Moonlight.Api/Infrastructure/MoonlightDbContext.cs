@@ -557,8 +557,9 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(m => m.Allergies).HasMaxLength(2000);
             e.Property(m => m.ChronicConditions).HasMaxLength(2000);
             e.Property(m => m.Medications).HasMaxLength(2000);
-            e.HasIndex(m => m.PatientUserId).IsUnique().HasFilter("family_member_id IS NULL").HasDatabaseName("ux_medical_info_self");
-            e.HasIndex(m => new { m.PatientUserId, m.FamilyMemberId }).IsUnique().HasFilter("family_member_id IS NOT NULL").HasDatabaseName("ux_medical_info_member");
+            e.HasIndex(m => new { m.PatientUserId, m.ClinicId }).IsUnique().HasFilter("family_member_id IS NULL").HasDatabaseName("ux_medical_info_self");
+            e.HasIndex(m => new { m.PatientUserId, m.FamilyMemberId, m.ClinicId }).IsUnique().HasFilter("family_member_id IS NOT NULL").HasDatabaseName("ux_medical_info_member");
+            e.HasIndex(m => m.ClinicId);
             e.HasOne<User>().WithMany().HasForeignKey(m => m.PatientUserId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<FamilyMember>().WithMany().HasForeignKey(m => m.FamilyMemberId).OnDelete(DeleteBehavior.Restrict);
         });

@@ -481,7 +481,7 @@ public static class DevSeeder
         db.WaitingListEntries.Add(new WaitingListEntry { ClinicId = clinic.Id, PatientUserId = hala.Id, DoctorId = youssef.Id, Date = today.AddDays(4), CreatedAt = now });
 
         // patient record: medical info and entries (one shared with the patient)
-        db.PatientMedicalInfos.Add(new PatientMedicalInfo { PatientUserId = nour.Id, BloodType = "O+", Allergies = "Penicillin", UpdatedAt = now });
+        db.PatientMedicalInfos.Add(new PatientMedicalInfo { PatientUserId = nour.Id, ClinicId = clinic.Id, BloodType = "O+", Allergies = "Penicillin", UpdatedAt = now });
         db.PatientRecordEntries.AddRange(
             new PatientRecordEntry
             {
