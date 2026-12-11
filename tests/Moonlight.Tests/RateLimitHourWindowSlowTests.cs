@@ -39,7 +39,10 @@ public class RateLimitHourWindowSlowTests(PostgresFixture db) : IClassFixture<Po
             Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
             Assert.True(response.Headers.TryGetValues("Retry-After", out var values), "no Retry-After header");
             var seconds = int.Parse(values!.Single(), System.Globalization.CultureInfo.InvariantCulture);
-            Assert.True(seconds > 600, $"Retry-After was {seconds} seconds, which is the minute window, not the hour");
+            // Five gaps of 61 seconds, so about 305 seconds of the hour have gone: our own window has to say roughly
+            // 3295. A range this tight also fails if the answer falls back to the framework's full hour (3600) or to
+            // the minute window (60).
+            Assert.InRange(seconds, 3200, 3400);
         }
     }
 }
