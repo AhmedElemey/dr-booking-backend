@@ -156,7 +156,7 @@ public class DashboardClinicController(ClinicManagementService clinic) : Control
     [ProducesResponseType(typeof(ClinicDto), StatusCodes.Status200OK)]
     public Task<ClinicDto> Get(CancellationToken ct) => clinic.GetAsync(ct);
 
-    /// <summary>Update clinic name, address, city, phone and coordinates (staff only).</summary>
+    /// <summary>Update clinic name, address, city, phone, coordinates and what the clinic shows (clinic admins only).</summary>
     [HttpPut]
     [Authorize(Roles = Roles.ClinicStaff)]
     [ProducesResponseType(typeof(ClinicDto), StatusCodes.Status200OK)]

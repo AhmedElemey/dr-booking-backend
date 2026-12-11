@@ -61,6 +61,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private static readonly HashSet<string> ClinicAdminOnlyRoutes =
     [
         "POST /api/v1/dashboard/expenses/categories",
+        "PUT /api/v1/dashboard/clinic",
         "PUT /api/v1/dashboard/clinic/logo",
         "DELETE /api/v1/dashboard/clinic/logo",
         "PUT /api/v1/dashboard/clinic/cover",
@@ -116,7 +117,6 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private static readonly HashSet<string> OwnClinicRoutes =
     [
         "GET /api/v1/dashboard/clinic",
-        "PUT /api/v1/dashboard/clinic",
         "POST /api/v1/dashboard/holidays",
         "POST /api/v1/dashboard/holidays/import-egypt",
         "POST /api/v1/dashboard/coupons",

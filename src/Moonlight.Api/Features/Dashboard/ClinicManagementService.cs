@@ -14,6 +14,10 @@ public sealed class ClinicManagementService(MoonlightDbContext db, DashboardScop
 
     public async Task<ClinicDto> UpdateAsync(UpdateClinicDto request, CancellationToken ct)
     {
+        // The clinic's own name, address, phone and what it shows the public are an admin's call: reception works the
+        // diary, not the clinic page. Checked before the body so a refused caller learns nothing from a 400.
+        await scope.RequireClinicAdminAsync(ct);
+
         var city = ReferenceData.Cities.FirstOrDefault(c => c.Equals(request.City?.Trim(), StringComparison.OrdinalIgnoreCase));
         new ValidationErrors()
             .RequireText(request.NameAr, "nameAr", 200)
@@ -31,12 +35,6 @@ public sealed class ClinicManagementService(MoonlightDbContext db, DashboardScop
         var clinic = await scope.RequireClinicAsync(ct);
         var logoUrl = ImageValue(request.LogoUrl, clinic.LogoUrl, "logoUrl");
         var coverUrl = ImageValue(request.CoverImageUrl, clinic.CoverImageUrl, "coverUrl");
-
-        // Removing an image is an admin's call, the same as replacing one: staff edit the clinic's details, not what it shows.
-        if (IsRemoval(request.LogoUrl) || IsRemoval(request.CoverImageUrl))
-        {
-            await scope.RequireClinicAdminAsync(ct);
-        }
 
         clinic.NameAr = request.NameAr!.Trim();
         clinic.NameEn = request.NameEn!.Trim();
