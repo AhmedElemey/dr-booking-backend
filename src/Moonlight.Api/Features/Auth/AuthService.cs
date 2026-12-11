@@ -24,6 +24,7 @@ public sealed class AuthService(
     ClinicConfig clinic,
     TimeProvider clock,
     ILogger<AuthService> logger,
+    OtpSendBudget otpBudget,
     FixedOtpBypass? fixedOtp = null)
 {
     public const int OtpTtlMinutes = 5;
@@ -32,6 +33,14 @@ public sealed class AuthService(
     public async Task RequestOtpAsync(string? phoneInput, CancellationToken ct)
     {
         var phone = PhoneNumber.Normalize(phoneInput);
+
+        // The day's platform-wide ceiling, checked before anything is written: a refused request must not invalidate the
+        // code the patient already has.
+        if (!otpBudget.TryConsume())
+        {
+            throw new ApiException(ErrorCodes.RateLimited);
+        }
+
         var now = clock.GetUtcNow().UtcDateTime;
         var code = TokenService.NewOtpCode();
 

@@ -1,8 +1,10 @@
 name: Backend health monitor
 
-# Hourly check of the deployed backend's /health endpoint. One open issue carries the alert: the first failure opens it,
-# later failures comment on that same issue instead of opening a new one every hour, and it is closed with a comment once
-# the endpoint is healthy again. The job only ever sends GET /health; it changes nothing on the service.
+# Hourly check of the deployed backend's /health endpoint. Two separate conditions raise an alert, each on its own
+# issue: the endpoint not answering 200 with status Healthy, and the platform-wide daily login-code budget being spent
+# or nearly spent (remaining under 10% of the ceiling). The first failure opens the issue, later failures comment on
+# that same issue instead of opening a new one every hour, and it is closed with a comment once the condition clears.
+# The job only ever sends GET /health; it changes nothing on the service.
 on:
   schedule:
     - cron: "5 * * * *" # hourly at :05, leaving the rest of the hour for a slow free-tier cold start
@@ -26,8 +28,9 @@ jobs:
       # No checkout in this job, so gh cannot read the repo from a git remote and exits 1 before it looks at the issues.
       GH_REPO: ${{ github.repository }}
       TITLE: Backend health check failing
+      OTP_TITLE: Backend login-code budget spent or low
     steps:
-      - name: Check /health and record the result on the alert issue
+      - name: Check /health and record the result on the alert issues
         run: |
           set -uo pipefail
           body="$(mktemp)"
@@ -36,38 +39,88 @@ jobs:
           code="${code:-000}"
           status="$(jq -r '.status // "unreadable"' "$body" 2>/dev/null)"
           errors="$(jq -c '.errors // "not reported"' "$body" 2>/dev/null)"
+          otp_limit="$(jq -r '.otp.limit // 0' "$body" 2>/dev/null)"
+          otp_used="$(jq -r '.otp.used // 0' "$body" 2>/dev/null)"
+          otp_left="$(jq -r '.otp.remaining // 0' "$body" 2>/dev/null)"
+          otp_spent="$(jq -r '.otp.exhausted // false' "$body" 2>/dev/null)"
           checked="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          echo "GET $HEALTH_URL -> HTTP $code, status $status, errors $errors"
+          echo "GET $HEALTH_URL -> HTTP $code, status $status, errors $errors, otp limit=$otp_limit used=$otp_used remaining=$otp_left exhausted=$otp_spent"
 
           healthy=false
           if [ "$code" = "200" ] && [ "$status" = "Healthy" ]; then
             healthy=true
           fi
 
+          # The budget is only judged when the endpoint reports it and a ceiling is configured; a build that predates
+          # the budget (or one with the ceiling switched off) reports limit 0 and never alerts here.
+          otp_ok=true
+          otp_note="not reported"
+          case "$otp_limit" in
+            ''|*[!0-9]*)
+              otp_note="not reported"
+              ;;
+            0)
+              otp_note="no ceiling set, so no budget to watch"
+              ;;
+            *)
+              case "$otp_left" in ''|*[!0-9]*) otp_left=0 ;; esac
+              if [ "$otp_spent" = "true" ]; then
+                otp_ok=false
+                otp_note="spent: $otp_used of $otp_limit login codes sent today, so new codes are refused until midnight UTC"
+              elif [ $((otp_left * 10)) -lt "$otp_limit" ]; then
+                otp_ok=false
+                otp_note="low: $otp_left of $otp_limit login codes left today, under 10%"
+              else
+                otp_note="$otp_left of $otp_limit login codes left today"
+              fi
+              ;;
+          esac
+
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           gh issue list --state open --limit 100 --json number,title > "$RUNNER_TEMP/issues.json"
-          open_issue="$(jq -r --arg t "$TITLE" '.[] | select(.title == $t) | .number' "$RUNNER_TEMP/issues.json" | head -1)"
 
-          if [ "$healthy" = "true" ]; then
-            if [ -n "$open_issue" ]; then
-              printf 'Recovered: %s answered HTTP %s with status %s at %s.\n\nThe check run: %s\n' \
-                "$HEALTH_URL" "$code" "$status" "$checked" "$run_url" > "$RUNNER_TEMP/comment.md"
-              gh issue comment "$open_issue" --body-file "$RUNNER_TEMP/comment.md"
-              gh issue close "$open_issue" --reason completed
-              echo "Healthy again; closed issue #$open_issue."
-            else
-              echo "Healthy; no open alert issue."
+          # One issue per condition: comment while it holds, close it once it clears.
+          manage() {
+            local title="$1" state="$2" note="$3" n
+            n="$(jq -r --arg t "$title" '.[] | select(.title == $t) | .number' "$RUNNER_TEMP/issues.json" | head -1)"
+            if [ "$state" = "ok" ]; then
+              if [ -n "$n" ]; then
+                printf 'Cleared: %s\n\n- %s\n- HTTP: `%s`\n- status: `%s`\n- checked at: %s\n- run: %s\n' \
+                  "$HEALTH_URL" "$note" "$code" "$status" "$checked" "$run_url" > "$RUNNER_TEMP/comment.md"
+                gh issue comment "$n" --body-file "$RUNNER_TEMP/comment.md"
+                gh issue close "$n" --reason completed
+                echo "Cleared: $title (closed issue #$n)."
+              else
+                echo "OK: $title, no open issue."
+              fi
+              return 0
             fi
-            exit 0
-          fi
+            printf 'The hourly check of `%s` is alerting.\n\n- %s\n- HTTP: `%s`\n- status: `%s`\n- otp: limit %s, used %s, remaining %s, exhausted %s\n- errors: %s\n- checked at: %s\n- run: %s\n' \
+              "$HEALTH_URL" "$note" "$code" "$status" "$otp_limit" "$otp_used" "$otp_left" "$otp_spent" "$errors" "$checked" "$run_url" > "$RUNNER_TEMP/body.md"
+            if [ -n "$n" ]; then
+              gh issue comment "$n" --body-file "$RUNNER_TEMP/body.md"
+              echo "Still alerting: $title (commented on issue #$n)."
+            else
+              gh issue create --title "$title" --body-file "$RUNNER_TEMP/body.md"
+              echo "Opened an alert issue for: $title."
+            fi
+            return 0
+          }
 
-          printf 'The hourly check of `%s` failed.\n\n- HTTP: `%s`\n- status: `%s`\n- errors: `%s`\n- checked at: %s\n- run: %s\n' \
-            "$HEALTH_URL" "$code" "$status" "$errors" "$checked" "$run_url" > "$RUNNER_TEMP/body.md"
-          if [ -n "$open_issue" ]; then
-            gh issue comment "$open_issue" --body-file "$RUNNER_TEMP/body.md"
-            echo "Still failing; commented on issue #$open_issue."
+          failed=false
+          if [ "$healthy" = "true" ]; then
+            manage "$TITLE" ok "the endpoint answered HTTP 200 with status Healthy"
           else
-            gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
-            echo "Opened the alert issue."
+            manage "$TITLE" bad "the endpoint did not answer HTTP 200 with status Healthy"
+            failed=true
           fi
-          exit 1
+          if [ "$otp_ok" = "true" ]; then
+            manage "$OTP_TITLE" ok "the login-code budget is $otp_note"
+          else
+            manage "$OTP_TITLE" bad "the login-code budget is $otp_note"
+            failed=true
+          fi
+          if [ "$failed" = "true" ]; then
+            exit 1
+          fi
+          exit 0
