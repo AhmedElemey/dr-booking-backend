@@ -54,6 +54,16 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
             return true;
         }
 
+        // The request never became a valid call: an empty or malformed body on a [FromBody] parameter, a body over the
+        // size limit, a content type the endpoint does not take. That is the caller's mistake, not ours, so it answers
+        // with the status the framework chose (400 or 413) and never reaches the 5xx counter the alerts read.
+        if (exception is BadHttpRequestException badRequest)
+        {
+            logger.LogWarning("Refused {Method} {Path}: {Reason}", httpContext.Request.Method, httpContext.Request.Path, badRequest.Message);
+            await Problems.WriteAsync(httpContext, ErrorCodes.ValidationFailed, badRequest.Message, statusOverride: badRequest.StatusCode);
+            return true;
+        }
+
         logger.LogError(exception, "Unhandled exception for {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
         await Problems.WriteAsync(httpContext, ErrorCodes.InternalError);
         return true;
