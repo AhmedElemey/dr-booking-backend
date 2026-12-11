@@ -30,14 +30,17 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
         // The clinic admin edits the whole profile. A doctor edits his own row, and only his bio and specialty (his photo
         // has its own route); his fee and the rest belong to the clinic. Reception views and does not edit. All of this
         // runs before the body is validated, so a refused caller learns nothing from a 400.
+        // The role is checked first, so reception is refused by role (403) rather than learning from a 404 whether the
+        // id exists; a doctor then reaches only his own row.
+        if (!scope.IsDoctor)
+        {
+            await scope.RequireClinicAdminAsync(ct);
+        }
+
         var doctor = await scope.RequireDoctorAsync(id, ct);
         if (scope.IsDoctor)
         {
             EnsureDoctorEditsOnlyHisOwnWords(doctor, request);
-        }
-        else
-        {
-            await scope.RequireClinicAdminAsync(ct);
         }
 
         var errors = new ValidationErrors()

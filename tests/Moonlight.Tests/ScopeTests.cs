@@ -173,18 +173,17 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
     {
         var path = $"/api/v1/dashboard/doctors/{_doctorA1.Id}";
 
+        // A doctor edits his own bio and specialty; his fee and the publish flag are the clinic admin's.
         var updated = await _doctorA1Session.PutAsync(path, new
         {
-            nameAr = "د. أ",
-            nameEn = "Doc A1 Updated",
+            nameAr = _doctorA1.NameAr,
+            nameEn = _doctorA1.NameEn,
             bioEn = "Bio",
-            yearsExperience = 10,
-            consultationFeeEgp = 250.5,
             specialtyId = ReferenceData.PediatricId,
-            isPublished = true,
+            consultationFeeEgp = _doctorA1.ConsultationFeeEgp,
         });
         Assert.Equal(200, updated.StatusCode);
-        Assert.True(updated["isPublished"].GetBoolean());
+        Assert.Equal("Bio", updated["bioEn"].GetString());
         Assert.Equal(ReferenceData.PediatricId, updated["specialtyId"].GetGuid());
         Assert.Equal("VALIDATION_FAILED", (await _doctorA1Session.PutAsync(path, new { nameAr = "x", nameEn = "x", specialtyId = Guid.NewGuid() })).Code);
 
