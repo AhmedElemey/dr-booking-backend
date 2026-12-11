@@ -14,7 +14,8 @@ public class AuthController(AuthService auth, CurrentUser current) : ControllerB
     /// <remarks>
     /// Rate limited: 1 per minute and 5 per hour per phone, 60 per hour per IP. On a host with
     /// <c>Auth:ShowOtpInResponse</c> on (development and staging only) the response also carries the code in
-    /// <c>devOtp</c>, so a test phone can sign in before a real SMS provider is wired.
+    /// <c>devOtp</c>, so a test phone can sign in before a real SMS provider is wired. A number holding a staff, doctor,
+    /// clinic admin or platform admin role is left out of that unless it is listed in <c>Auth:ShowOtpStaffPhones</c>.
     /// </remarks>
     [HttpPost("otp/request")]
     [AllowAnonymous]

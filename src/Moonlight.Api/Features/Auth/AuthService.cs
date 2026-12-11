@@ -32,12 +32,16 @@ public sealed class AuthService(
     public const int MaxOtpAttempts = 5;
 
     /// <summary>
-    /// Sends a login code. Returns the code only when <c>Auth:ShowOtpInResponse</c> is on, so the caller can hand it to a
-    /// test phone; every other host gets null and the response carries nothing.
+    /// Sends a login code. Returns the code only when <c>Auth:ShowOtpInResponse</c> is on and this phone may see it, so
+    /// the caller can hand it to a test phone; every other case gets null and the response carries nothing.
     /// </summary>
     public async Task<string?> RequestOtpAsync(string? phoneInput, CancellationToken ct)
     {
         var phone = PhoneNumber.Normalize(phoneInput);
+
+        // Decided before anything is sent: a staff number is refused the code unless it is listed, and the send path
+        // below must not be able to hand it back by accident.
+        var canReveal = await CanRevealOtpAsync(phone, ct);
 
         // The day's platform-wide ceiling, checked before anything is written: a refused request must not invalidate the
         // code the patient already has.
@@ -68,7 +72,7 @@ public sealed class AuthService(
             try
             {
                 await whatsApp.SendAsync(phone, template, settings.LanguageCodeAr, [code], ct);
-                return RevealOtp(code);
+                return canReveal ? code : null;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -77,10 +81,49 @@ public sealed class AuthService(
         }
 
         await sms.SendAsync(phone, $"رمز التحقق الخاص بك في {clinic.Name.Ar}: {code} / Your {clinic.Name.En} code: {code}", ct);
-        return RevealOtp(code);
+        return canReveal ? code : null;
     }
 
-    private string? RevealOtp(string code) => authOptions.Value.ShowOtpInResponse ? code : null;
+    /// <summary>
+    /// Whether this response may carry the login code. The switch has to be on first. A patient number gets the code; a
+    /// number holding a staff, doctor, clinic admin or platform admin role gets it only when it is listed in
+    /// <c>Auth:ShowOtpStaffPhones</c>, because that code opens a clinic rather than one patient's own bookings. A number
+    /// with no account yet has no roles to resolve, so it is treated as a patient.
+    /// </summary>
+    private async Task<bool> CanRevealOtpAsync(string phone, CancellationToken ct)
+    {
+        if (!authOptions.Value.ShowOtpInResponse)
+        {
+            return false;
+        }
+
+        if (!await HoldsStaffRoleAsync(phone, ct))
+        {
+            return true;
+        }
+
+        return authOptions.Value.ShowOtpStaffPhones.Any(listed =>
+            PhoneNumber.TryNormalize(listed, out var listedE164) && listedE164 == phone);
+    }
+
+    // Any of the four staff-ish roles counts, wherever it is held: the account's own role, a clinic staff row, or a
+    // membership as a doctor, a clinic staff member or the clinic's admin.
+    private async Task<bool> HoldsStaffRoleAsync(string phone, CancellationToken ct)
+    {
+        var account = await db.Users.AsNoTracking()
+            .Where(u => u.Phone == phone)
+            .Select(u => new
+            {
+                u.Role,
+                IsClinicStaff = db.ClinicStaff.Any(s => s.UserId == u.Id),
+                HasStaffMembership = db.Memberships.Any(m => m.UserId == u.Id &&
+                    (m.Role == UserRole.Doctor || m.Role == UserRole.ClinicStaff || m.IsClinicAdmin)),
+            })
+            .FirstOrDefaultAsync(ct);
+
+        return account is not null &&
+            (account.Role != UserRole.Patient || account.IsClinicStaff || account.HasStaffMembership);
+    }
 
     public async Task<(User User, bool IsNew)> VerifySignInCodeAsync(string? phoneInput, string? code, CancellationToken ct)
     {
