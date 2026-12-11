@@ -6,6 +6,7 @@ using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Holidays;
+using Moonlight.Api.Features.Me;
 using Moonlight.Api.Features.Templates;
 using Moonlight.Api.Features.WaitingList;
 using Moonlight.Api.Infrastructure;
@@ -290,6 +291,6 @@ public sealed class SlotService(MoonlightDbContext db, DashboardScope scope, Tim
             slot.Status,
             appointment?.Id,
             appointment?.Patient?.FullName,
-            appointment?.Patient?.Phone);
+            appointment?.Patient is { } user && !DeletedPatientHistory.IsAnonymous(user) ? user.Phone : null);
     }
 }

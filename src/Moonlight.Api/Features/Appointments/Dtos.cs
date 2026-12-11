@@ -102,3 +102,5 @@ public sealed record DashboardBookAppointmentDto(
 
 /// <summary>One row of the clinic's live queue for today.</summary>
 public sealed record DashboardQueueEntryDto(DashboardAppointmentDto Appointment, int Position);
+
+public sealed record AppointmentDeletionNoticeDto(Guid AppointmentId, DateTime StartsAt, DateTime CreatedAt);

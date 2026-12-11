@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Auth;
+using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Infrastructure;
 
 using Npgsql;
@@ -25,7 +26,7 @@ public sealed record DeviceTokenIdDto(Guid Id);
 [Authorize]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
-public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvider clock, IOptions<NotificationsOptions> notifications) : ControllerBase
+public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvider clock, IOptions<NotificationsOptions> notifications, CouponService coupons) : ControllerBase
 {
     /// <summary>The current user, with doctorId / clinicId for doctors and staff.</summary>
     [HttpGet]
@@ -62,7 +63,7 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
         return await db.ToDtoAsync(user, ct);
     }
 
-    /// <summary>Delete the caller's patient account and sessions if there is no history that a clinic needs to retain.</summary>
+    /// <summary>Delete a patient account and its sessions. Eligible booking history stays at the clinic under an anonymous reference.</summary>
     [HttpDelete]
     [Authorize(Roles = Roles.Patient)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -83,8 +84,7 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
                 throw new ApiException(ErrorCodes.Unauthorized);
             }
 
-            if (await db.Appointments.IgnoreQueryFilters().AnyAsync(a => a.PatientUserId == id || a.CreatedByUserId == id, ct)
-                || await db.PatientMedicalInfos.AnyAsync(m => m.PatientUserId == id, ct)
+            if (await db.PatientMedicalInfos.AnyAsync(m => m.PatientUserId == id, ct)
                 || await db.PatientRecordEntries.IgnoreQueryFilters().AnyAsync(r => r.PatientUserId == id || r.AuthorUserId == id, ct)
                 || await db.ToothEntries.IgnoreQueryFilters().AnyAsync(r => r.PatientUserId == id || r.AuthorUserId == id, ct)
                 || await db.MedicalRecordAccesses.IgnoreQueryFilters().AnyAsync(a => a.PatientUserId == id || a.ActorUserId == id, ct)
@@ -95,6 +95,7 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
                 throw new ApiException(ErrorCodes.AccountDeleteRequiresSupport);
             }
 
+            await DeletedPatientHistory.DetachAsync(db, coupons, id, clock.GetUtcNow().UtcDateTime, ct);
             await db.OtpCodes.Where(o => o.Phone == user.Phone).ExecuteDeleteAsync(ct);
             db.Users.Remove(user); // Cascades to refresh tokens, devices, family profiles and waiting-list entries.
             await db.SaveChangesAsync(ct);

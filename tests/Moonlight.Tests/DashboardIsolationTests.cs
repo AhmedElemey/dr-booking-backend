@@ -6,6 +6,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Me;
+using Moonlight.Api.Features.Team;
 
 using Swashbuckle.AspNetCore.Swagger;
 
@@ -39,6 +41,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     [
         "GET /api/v1/dashboard/doctors",
         "GET /api/v1/dashboard/appointments",
+        "GET /api/v1/dashboard/appointments/deletion-notices",
         "GET /api/v1/dashboard/appointments/queue",
         "GET /api/v1/dashboard/payments",
         "GET /api/v1/dashboard/patients",
@@ -355,6 +358,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             };
             var provider = new InsuranceProvider { NameAr = "تأمين", NameEn = "Insurer" };
 
+            d.ClinicAuditLog.Add(ClinicAudit.Record(_clinicB.Id, patientBUserId, DeletedPatientHistory.NoticeEntity, _appointmentB, DeletedPatientHistory.NoticeAction, now));
             d.Payments.Add(payment);
             d.Coupons.Add(coupon);
             d.ClinicHolidays.Add(holiday);
@@ -412,6 +416,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         {
             // appointments
             ["GET /api/v1/dashboard/appointments"] = s => s.GetAsync("/api/v1/dashboard/appointments"),
+            ["GET /api/v1/dashboard/appointments/deletion-notices"] = s => s.GetAsync("/api/v1/dashboard/appointments/deletion-notices"),
             ["GET /api/v1/dashboard/appointments/queue"] = s => s.GetAsync("/api/v1/dashboard/appointments/queue"),
             ["GET /api/v1/dashboard/appointments/{id}"] = s => s.GetAsync(ApptB),
             ["POST /api/v1/dashboard/appointments"] = s => s.PostAsync("/api/v1/dashboard/appointments", new { slotId = _slotB.Id, patientPhone = TestWorld.NewPhone(), patientName = "P" }),

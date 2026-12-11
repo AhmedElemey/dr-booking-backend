@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 using Moonlight.Api.Domain;
 
 namespace Moonlight.Tests;
@@ -12,15 +14,59 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
     }
 
     [Fact]
-    public async Task Patient_self_delete_preserves_existing_visits_and_is_not_for_staff()
+    public async Task Patient_self_delete_cancels_future_booking_retains_anonymous_past_visit_and_notifies_own_clinic()
     {
         var (id, slot, patient) = await BookedAsync(TimeSpan.FromDays(1));
+        var past = await SlotAsync(TimeSpan.FromDays(2));
+        var pastId = await World.BookAsync(patient, past);
+        await World.WithDbAsync(d => d.Slots.Where(s => s.Id == past.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.StartsAt, Now.AddDays(-2)).SetProperty(s => s.EndsAt, Now.AddDays(-2).AddMinutes(30))));
+        await World.WithDbAsync(d => d.Appointments.Where(a => a.Id == pastId)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, AppointmentStatus.Completed)));
+        await patient.PutAsync("/api/v1/me", new { fullName = "REG History Fixture" });
+
         Assert.Equal(403, (await Staff.DeleteAsync("/api/v1/me")).StatusCode);
+        Assert.Equal(204, (await patient.DeleteAsync("/api/v1/me")).StatusCode);
+        Assert.Equal(401, (await patient.GetAsync("/api/v1/me")).StatusCode);
+        Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(slot.Id));
+        Assert.False(await World.WithDbAsync(d => d.Users.AnyAsync(u => u.Id == patient.User!.Id || u.Phone == patient.User.Phone)));
+        var future = await Staff.GetAsync(Dash(id));
+        Assert.Equal("Cancelled", future["status"].GetString());
+        Assert.Equal("Patient", future["cancelledBy"].GetString());
+        var retained = await Staff.GetAsync(Dash(pastId));
+        Assert.Equal("Completed", retained["status"].GetString());
+        var anonymous = retained["patient"];
+        Assert.Equal("", anonymous.GetProperty("phone").GetString());
+        Assert.DoesNotContain("REG History Fixture", anonymous.ToString());
+        Assert.NotEqual(patient.User!.Id, anonymous.GetProperty("id").GetGuid());
+        Assert.Equal(anonymous.GetProperty("id").GetGuid(), future["patient"].GetProperty("id").GetGuid());
+
+        const string notices = "/api/v1/dashboard/appointments/deletion-notices";
+        var notice = Assert.Single((await Staff.GetAsync(notices)).Body.EnumerateArray());
+        Assert.Equal(id, notice.GetProperty("appointmentId").GetGuid());
+        Assert.DoesNotContain(patient.User.Phone, notice.ToString());
+        Assert.Single((await DoctorSession.GetAsync(notices)).Body.EnumerateArray());
+        var other = await World.LoginAsync(await World.NewStaffAsync(await World.NewClinicAsync()));
+        Assert.Empty((await other.GetAsync(notices)).Body.EnumerateArray());
+        var newSession = await World.LoginAsync(patient.User.Phone);
+        Assert.NotEqual(patient.User.Id, newSession.User!.Id);
+        Assert.Equal(0, (await newSession.GetAsync("/api/v1/appointments"))["totalCount"].GetInt32());
+    }
+
+    [Fact]
+    public async Task Patient_self_delete_does_not_erase_free_text_or_partially_cancel_bookings()
+    {
+        var (id, slot, patient) = await BookedAsync(TimeSpan.FromDays(1));
+        var noteId = await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
+        await World.WithDbAsync(d => d.Appointments.Where(a => a.Id == noteId)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.PatientNote, "REG retain medical note")));
         var refused = await patient.DeleteAsync("/api/v1/me");
         Assert.Equal(409, refused.StatusCode);
         Assert.Equal("ACCOUNT_DELETE_REQUIRES_SUPPORT", refused.Code);
-        Assert.Equal(200, (await patient.GetAsync($"/api/v1/appointments/{id}")).StatusCode);
+        Assert.Equal(200, (await patient.GetAsync(Patient(id))).StatusCode);
         Assert.Equal(SlotStatus.Reserved, await World.SlotStatusAsync(slot.Id));
+        Assert.Equal("REG retain medical note", (await AppointmentAsync(noteId)).PatientNote);
+        Assert.Empty((await Staff.GetAsync("/api/v1/dashboard/appointments/deletion-notices")).Body.EnumerateArray());
     }
 
     [Fact]
