@@ -12,7 +12,7 @@ public class AuthController(AuthService auth, CurrentUser current) : ControllerB
 {
     /// <summary>Send a 6-digit OTP by SMS to a phone number.</summary>
     /// <remarks>
-    /// Rate limited: 1 per minute and 5 per hour per phone, 20 per hour per IP. On a host with
+    /// Rate limited: 1 per minute and 5 per hour per phone, 60 per hour per IP. On a host with
     /// <c>Auth:ShowOtpInResponse</c> on (development and staging only) the response also carries the code in
     /// <c>devOtp</c>, so a test phone can sign in before a real SMS provider is wired.
     /// </remarks>
