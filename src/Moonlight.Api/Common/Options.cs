@@ -120,6 +120,14 @@ public sealed class RateLimitOptions
     // carrier's shared address is nowhere near it.
     public int OtpPerIpPerHour { get; set; } = 60;
 
+    // Verifying a code is unauthenticated and touches the database, and a wrong code costs nothing to send. Five wrong
+    // tries retire the code, so the code itself is safe; these keep one phone, or one address, from working through
+    // codes in bulk. They are separate from the request limits above: asking for a code must not spend the budget for
+    // checking one.
+    public int OtpVerifyPerPhonePerMinute { get; set; } = 10;
+
+    public int OtpVerifyPerIpPerHour { get; set; } = 60;
+
     // The console's sign-in is a password plus an authenticator code, and the account locks itself after a few wrong
     // attempts. The per-IP limit is what stops one address from working through many accounts.
     public int ConsoleSignInPerIpPerHour { get; set; } = 30;

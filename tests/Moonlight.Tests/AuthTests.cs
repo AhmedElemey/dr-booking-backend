@@ -429,6 +429,47 @@ public class OtpRateLimitTests(PostgresFixture db) : IClassFixture<PostgresFixtu
     }
 
     [Fact]
+    public async Task Wrong_codes_from_one_phone_are_rate_limited()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new()
+        {
+            ["RateLimits:OtpVerifyPerPhonePerMinute"] = "5",
+        });
+        var anon = new TestWorld(factory).Anonymous();
+        var phone = TestWorld.NewPhone();
+
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal(400, (await anon.PostAsync("/api/v1/auth/otp/verify", new { phone, code = "000000" })).StatusCode);
+        }
+
+        // The sixth guess inside the minute never reaches the endpoint.
+        var limited = await anon.PostAsync("/api/v1/auth/otp/verify", new { phone, code = "000000" });
+        Assert.Equal(429, limited.StatusCode);
+        Assert.Equal("RATE_LIMITED", limited.Code);
+
+        // Another phone is unaffected, and asking for a code does not spend the checking budget.
+        Assert.Equal(204, (await anon.PostAsync("/api/v1/auth/otp/request", new { phone = TestWorld.NewPhone() })).StatusCode);
+        Assert.Equal(400, (await anon.PostAsync("/api/v1/auth/otp/verify", new { phone = TestWorld.NewPhone(), code = "000000" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_code_can_still_be_checked_right_after_it_is_asked_for()
+    {
+        // The request limits are 1/min per phone: verifying the code that was just sent must not be refused by them.
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new()
+        {
+            ["RateLimits:OtpPerPhonePerMinute"] = "1",
+        });
+        var anon = new TestWorld(factory).Anonymous();
+        var phone = TestWorld.NewPhone();
+
+        Assert.Equal(204, (await anon.PostAsync("/api/v1/auth/otp/request", new { phone })).StatusCode);
+        var verified = await anon.PostAsync("/api/v1/auth/otp/verify", new { phone, code = MoonlightApiFactory.FixedOtp });
+        Assert.Equal(200, verified.StatusCode);
+    }
+
+    [Fact]
     public async Task Sixth_request_in_an_hour_is_rate_limited()
     {
         await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new()

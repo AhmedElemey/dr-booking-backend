@@ -10,6 +10,7 @@ namespace Moonlight.Api.Common;
 public static class RateLimiting
 {
     private const string OtpRequestPath = "/api/v1/auth/otp/request";
+    private const string OtpVerifyPath = "/api/v1/auth/otp/verify";
     private const string ConsoleSessionPath = "/api/v1/console/session";
     private const string PhoneItemKey = "moonlight.otp.phone";
 
@@ -30,8 +31,13 @@ public static class RateLimiting
                 await Problems.WriteAsync(context.HttpContext, ErrorCodes.RateLimited);
             };
             options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
-                PhoneLimiter("min", l.OtpPerPhonePerMinute, TimeSpan.FromMinutes(1)),
-                PhoneLimiter("hour", l.OtpPerPhonePerHour, TimeSpan.FromHours(1)),
+                PhoneLimiter("min", l.OtpPerPhonePerMinute, TimeSpan.FromMinutes(1), IsOtpRequest),
+                PhoneLimiter("hour", l.OtpPerPhonePerHour, TimeSpan.FromHours(1), IsOtpRequest),
+                PhoneLimiter("verify-min", l.OtpVerifyPerPhonePerMinute, TimeSpan.FromMinutes(1), IsOtpVerify),
+                PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                    IsOtpVerify(context.Request)
+                        ? RateLimitPartition.GetFixedWindowLimiter($"verify-ip:{context.Connection.RemoteIpAddress}", _ => Window(l.OtpVerifyPerIpPerHour, TimeSpan.FromHours(1)))
+                        : RateLimitPartition.GetNoLimiter("none")),
                 PartitionedRateLimiter.Create<HttpContext, string>(context =>
                     IsOtpRequest(context.Request)
                         ? RateLimitPartition.GetFixedWindowLimiter($"ip:{context.Connection.RemoteIpAddress}", _ => Window(l.OtpPerIpPerHour, TimeSpan.FromHours(1)))
@@ -48,7 +54,7 @@ public static class RateLimiting
     public static IApplicationBuilder UseOtpPhoneCapture(this IApplicationBuilder app) =>
         app.Use(async (context, next) =>
         {
-            if (IsOtpRequest(context.Request))
+            if (IsOtpRequest(context.Request) || IsOtpVerify(context.Request))
             {
                 try
                 {
@@ -77,9 +83,9 @@ public static class RateLimiting
             await next();
         });
 
-    private static PartitionedRateLimiter<HttpContext> PhoneLimiter(string name, int permits, TimeSpan window) =>
+    private static PartitionedRateLimiter<HttpContext> PhoneLimiter(string name, int permits, TimeSpan window, Func<HttpRequest, bool> applies) =>
         PartitionedRateLimiter.Create<HttpContext, string>(context =>
-            IsOtpRequest(context.Request) && context.Items[PhoneItemKey] is string phone
+            applies(context.Request) && context.Items[PhoneItemKey] is string phone
                 ? RateLimitPartition.GetFixedWindowLimiter($"phone-{name}:{phone}", _ => Window(permits, window))
                 : RateLimitPartition.GetNoLimiter("none"));
 
@@ -94,4 +100,7 @@ public static class RateLimiting
 
     private static bool IsOtpRequest(HttpRequest request) =>
         HttpMethods.IsPost(request.Method) && request.Path.Equals(OtpRequestPath, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsOtpVerify(HttpRequest request) =>
+        HttpMethods.IsPost(request.Method) && request.Path.Equals(OtpVerifyPath, StringComparison.OrdinalIgnoreCase);
 }
