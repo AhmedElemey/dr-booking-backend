@@ -149,6 +149,7 @@ if (builder.Configuration.GetValue("Demo:SeedSyntheticData", false))
     });
 }
 app.UseOtpPhoneCapture();
+app.UseOtpHourWindow();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Json;
+
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -533,6 +536,39 @@ public class OtpRateLimitTests(PostgresFixture db) : IClassFixture<PostgresFixtu
 
         Assert.NotNull(policy);
         Assert.Contains("Retry-After", policy!.ExposedHeaders, StringComparer.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task The_hour_limit_says_how_long_is_left_in_the_hour()
+    {
+        // The live run, without the waiting: two requests pass, the third is refused by the hour limit, and the clock
+        // has moved thirty minutes since the first one. The header has to be the time left in that hour, measured from
+        // the first request we let through, not the minute window and not the framework's own reading of the lease.
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: new()
+        {
+            ["RateLimits:OtpPerPhonePerMinute"] = "10",
+            ["RateLimits:OtpPerPhonePerHour"] = "2",
+        });
+        var client = factory.CreateClient();
+        var phone = TestWorld.NewPhone();
+
+        using (var first = await client.PostAsJsonAsync("/api/v1/auth/otp/request", new { phone }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
+        }
+
+        factory.Clock.Advance(TimeSpan.FromMinutes(30));
+
+        using (var second = await client.PostAsJsonAsync("/api/v1/auth/otp/request", new { phone }))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, second.StatusCode);
+        }
+
+        using var refused = await client.PostAsJsonAsync("/api/v1/auth/otp/request", new { phone });
+        Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+        Assert.True(refused.Headers.TryGetValues("Retry-After", out var values), "no Retry-After header");
+        var seconds = int.Parse(values!.Single(), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.InRange(seconds, 1740, 1860);
     }
 
     [Fact]
