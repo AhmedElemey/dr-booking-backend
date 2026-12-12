@@ -144,6 +144,8 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
 
     public async Task<ManagedServiceDto> CreateServiceAsync(Guid doctorId, ServiceInputDto request, CancellationToken ct)
     {
+        // A service carries a duration and a price: the clinic admin's call, not every staff member's.
+        await scope.RequireClinicAdminAsync(ct);
         await scope.RequireDoctorAsync(doctorId, ct);
         ValidateService(request);
         var clinicId = await db.Doctors.Where(d => d.Id == doctorId).Select(d => d.ClinicId).FirstAsync(ct);
@@ -156,6 +158,8 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
 
     public async Task<ManagedServiceDto> UpdateServiceAsync(Guid doctorId, Guid serviceId, ServiceInputDto request, CancellationToken ct)
     {
+        // A service carries a duration and a price: the clinic admin's call, not every staff member's.
+        await scope.RequireClinicAdminAsync(ct);
         await scope.RequireDoctorAsync(doctorId, ct);
         ValidateService(request);
         var service = await db.Services.FirstOrDefaultAsync(s => s.Id == serviceId && s.DoctorId == doctorId, ct) ?? throw ApiException.NotFound();
@@ -167,6 +171,8 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
     // Services are never hard-deleted (appointments may reference them).
     public async Task DeactivateServiceAsync(Guid doctorId, Guid serviceId, CancellationToken ct)
     {
+        // A service carries a duration and a price: the clinic admin's call, not every staff member's.
+        await scope.RequireClinicAdminAsync(ct);
         await scope.RequireDoctorAsync(doctorId, ct);
         var service = await db.Services.FirstOrDefaultAsync(s => s.Id == serviceId && s.DoctorId == doctorId, ct) ?? throw ApiException.NotFound();
         service.IsActive = false;

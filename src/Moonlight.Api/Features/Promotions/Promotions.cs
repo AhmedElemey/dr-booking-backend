@@ -298,6 +298,8 @@ public sealed partial class CouponService(
 
     public async Task<CouponDto> CreateAsync(CouponInputDto request, CancellationToken ct)
     {
+        // A coupon is money off the clinic's prices: the admin's call, not every staff member's.
+        await scope.RequireClinicAdminAsync(ct);
         var clinicId = scope.ClinicId;
         await ValidateAsync(request, clinicId, null, ct);
         var coupon = new Coupon
@@ -316,6 +318,8 @@ public sealed partial class CouponService(
 
     public async Task<CouponDto> UpdateAsync(Guid id, CouponInputDto request, CancellationToken ct)
     {
+        // A coupon is money off the clinic's prices: the admin's call, not every staff member's.
+        await scope.RequireClinicAdminAsync(ct);
         var clinicId = scope.ClinicId;
         await ValidateAsync(request, clinicId, id, ct);
         var coupon = await LoadAsync(id, tracking: true, ct);
@@ -328,6 +332,8 @@ public sealed partial class CouponService(
     // A coupon that was redeemed keeps its history: it is deactivated instead of removed.
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
+        // A coupon is money off the clinic's prices: the admin's call, not every staff member's.
+        await scope.RequireClinicAdminAsync(ct);
         var coupon = await LoadAsync(id, tracking: true, ct);
         if (coupon.RedemptionsCount > 0 || await db.CouponRedemptions.AnyAsync(r => r.CouponId == id, ct))
         {

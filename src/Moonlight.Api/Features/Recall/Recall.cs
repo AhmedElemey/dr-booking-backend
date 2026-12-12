@@ -81,6 +81,8 @@ public sealed class RecallService(
 
     public async Task<RecallCampaignDto> CreateAsync(RecallCampaignInputDto request, CancellationToken ct)
     {
+        // A campaign messages the whole recall audience, and send-now sends it: the admin's call.
+        await scope.RequireClinicAdminAsync(ct);
         await ValidateAsync(request, ct);
         var campaign = new RecallCampaign { ClinicId = scope.ClinicId, Name = "", MessageAr = "", MessageEn = "", CreatedAt = Now };
         Apply(campaign, request);
@@ -91,6 +93,8 @@ public sealed class RecallService(
 
     public async Task<RecallCampaignDto> UpdateAsync(Guid id, RecallCampaignInputDto request, CancellationToken ct)
     {
+        // A campaign messages the whole recall audience, and send-now sends it: the admin's call.
+        await scope.RequireClinicAdminAsync(ct);
         await ValidateAsync(request, ct);
         var campaign = await LoadAsync(id, tracking: true, ct);
         Apply(campaign, request);
@@ -100,6 +104,8 @@ public sealed class RecallService(
 
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
+        // A campaign messages the whole recall audience, and send-now sends it: the admin's call.
+        await scope.RequireClinicAdminAsync(ct);
         var campaign = await LoadAsync(id, tracking: true, ct);
         db.RecallCampaigns.Remove(campaign);
         await db.SaveChangesAsync(ct);
@@ -116,6 +122,8 @@ public sealed class RecallService(
 
     public async Task<RecallRunResultDto> SendNowAsync(Guid id, CancellationToken ct)
     {
+        // A campaign messages the whole recall audience, and send-now sends it: the admin's call.
+        await scope.RequireClinicAdminAsync(ct);
         var campaign = await LoadAsync(id, tracking: false, ct);
         if (!campaign.IsActive)
         {

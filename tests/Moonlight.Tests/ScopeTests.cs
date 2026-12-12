@@ -55,7 +55,9 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
         Assert.Equal(404, (await _doctorA1Session.GetAsync(other)).StatusCode);
         Assert.Equal(404, (await _doctorA1Session.PutAsync(other, new { nameAr = "x", nameEn = "x", specialtyId = ReferenceData.GeneralDentistryId })).StatusCode);
         Assert.Equal(404, (await _doctorA1Session.GetAsync(other + "/services")).StatusCode);
-        Assert.Equal(404, (await _doctorA1Session.PostAsync(other + "/services", new { nameAr = "x", nameEn = "x", durationMinutes = 30 })).StatusCode);
+        // Writing a service is the clinic admin's, so a doctor is refused by role before the scope is even asked
+        // (Ahmed, Dec 13, 2026).
+        Assert.Equal(403, (await _doctorA1Session.PostAsync(other + "/services", new { nameAr = "x", nameEn = "x", durationMinutes = 30 })).StatusCode);
         Assert.Equal(404, (await _doctorA1Session.GetAsync(other + "/slots")).StatusCode);
         Assert.Equal(404, (await _doctorA1Session.PostAsync(other + "/slots", new { startsAt = _factory.Clock.SlotStart(TimeSpan.FromHours(9)), endsAt = _factory.Clock.SlotStart(TimeSpan.FromHours(10)) })).StatusCode);
         Assert.Equal(404, (await _doctorA1Session.PostAsync($"{other}/slots/{_slotA2.Id}/block")).StatusCode);
@@ -171,7 +173,7 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
     }
 
     [Fact]
-    public async Task Doctor_profile_and_services_can_be_managed_and_services_are_soft_deleted()
+    public async Task The_doctor_manages_his_profile_and_the_clinic_admin_manages_the_services()
     {
         var path = $"/api/v1/dashboard/doctors/{_doctorA1.Id}";
 
@@ -191,14 +193,17 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
         // A doctor cannot change his fee or his years, so the validation step is checked by the clinic admin.
         Assert.Equal("VALIDATION_FAILED", (await _adminA.PutAsync(path, new { nameAr = "x", nameEn = "x", specialtyId = Guid.NewGuid() })).Code);
 
-        var created = await _doctorA1Session.PostAsync(path + "/services", new { nameAr = "حشو", nameEn = "Filling", durationMinutes = 60, priceEgp = 700 });
-        Assert.Equal(201, created.StatusCode);
-        Assert.Equal("VALIDATION_FAILED", (await _doctorA1Session.PostAsync(path + "/services", new { nameAr = "x", nameEn = "x", durationMinutes = 10 })).Code);
+        // The price list is the clinic admin's: the doctor is refused, the admin writes it (Ahmed, Dec 13, 2026).
+        Assert.Equal(403, (await _doctorA1Session.PostAsync(path + "/services", new { nameAr = "حشو", nameEn = "Filling", durationMinutes = 60, priceEgp = 700 })).StatusCode);
 
-        var edited = await _doctorA1Session.PutAsync($"{path}/services/{created.Id}", new { nameAr = "حشو", nameEn = "Filling+", durationMinutes = 45, priceEgp = 650 });
+        var created = await _adminA.PostAsync(path + "/services", new { nameAr = "حشو", nameEn = "Filling", durationMinutes = 60, priceEgp = 700 });
+        Assert.Equal(201, created.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", (await _adminA.PostAsync(path + "/services", new { nameAr = "x", nameEn = "x", durationMinutes = 10 })).Code);
+
+        var edited = await _adminA.PutAsync($"{path}/services/{created.Id}", new { nameAr = "حشو", nameEn = "Filling+", durationMinutes = 45, priceEgp = 650 });
         Assert.Equal("Filling+", edited["nameEn"].GetString());
 
-        Assert.Equal(204, (await _doctorA1Session.DeleteAsync($"{path}/services/{created.Id}")).StatusCode);
+        Assert.Equal(204, (await _adminA.DeleteAsync($"{path}/services/{created.Id}")).StatusCode);
         var all = await _doctorA1Session.GetAsync(path + "/services");
         Assert.False(Assert.Single(all.Body.EnumerateArray()).GetProperty("isActive").GetBoolean());
         Assert.Empty((await _world.Anonymous().GetAsync($"/api/v1/doctors/{_doctorA1.Id}"))["services"].EnumerateArray());

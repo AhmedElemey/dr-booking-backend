@@ -50,7 +50,7 @@ public class RecallTests(PostgresFixture db) : Phase2TestBase(db)
         var otherVisit = await World.NewPatientAsync();
         await PastVisitAsync(otherVisit, otherDoctor, 8);
 
-        var created = await Staff.PostAsync("/api/v1/dashboard/recall-campaigns", new
+        var created = await ClinicAdmin.PostAsync("/api/v1/dashboard/recall-campaigns", new
         {
             name = "Six month check",
             messageAr = "مرحبا {name}، حان موعد زيارتك مع {doctor} في {clinic} {link}",
@@ -85,7 +85,7 @@ public class RecallTests(PostgresFixture db) : Phase2TestBase(db)
         var (campaign, eligible) = await ScenarioAsync();
         await eligible.PutAsync("/api/v1/me", new { fullName = "Nour", preferredLanguage = "en" });
 
-        var run = await Staff.PostAsync($"/api/v1/dashboard/recall-campaigns/{campaign}/send-now");
+        var run = await ClinicAdmin.PostAsync($"/api/v1/dashboard/recall-campaigns/{campaign}/send-now");
 
         Assert.Equal(200, run.StatusCode);
         Assert.Equal(1, run["sent"].GetInt32());
@@ -96,7 +96,7 @@ public class RecallTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.DoesNotContain("{", sms.Message);
 
         Factory.Clock.Advance(TimeSpan.FromMinutes(6)); // past the send-now cool-down
-        var second = await Staff.PostAsync($"/api/v1/dashboard/recall-campaigns/{campaign}/send-now");
+        var second = await ClinicAdmin.PostAsync($"/api/v1/dashboard/recall-campaigns/{campaign}/send-now");
         Assert.Equal(0, second["sent"].GetInt32());
         Assert.Single(Factory.Sms.Sent);
 
@@ -117,9 +117,9 @@ public class RecallTests(PostgresFixture db) : Phase2TestBase(db)
         var (campaign, _) = await ScenarioAsync();
 
         var results = await Task.WhenAll(
-            Staff.PostAsync($"/api/v1/dashboard/recall-campaigns/{campaign}/send-now"),
-            Staff.PostAsync($"/api/v1/dashboard/recall-campaigns/{campaign}/send-now"),
-            Staff.PostAsync($"/api/v1/dashboard/recall-campaigns/{campaign}/send-now"));
+            ClinicAdmin.PostAsync($"/api/v1/dashboard/recall-campaigns/{campaign}/send-now"),
+            ClinicAdmin.PostAsync($"/api/v1/dashboard/recall-campaigns/{campaign}/send-now"),
+            ClinicAdmin.PostAsync($"/api/v1/dashboard/recall-campaigns/{campaign}/send-now"));
 
         Assert.Equal(1, results.Count(r => r.StatusCode == 200));
         Assert.All(results.Where(r => r.StatusCode != 200), r => Assert.Equal("INVALID_TRANSITION", r.Code));
@@ -161,13 +161,15 @@ public class RecallTests(PostgresFixture db) : Phase2TestBase(db)
         Enable(FeatureKeys.RecallCampaigns);
         var (campaign, _) = await ScenarioAsync();
 
-        var updated = await Staff.PutAsync($"/api/v1/dashboard/recall-campaigns/{campaign}", new { name = "Renamed", messageAr = "a {name}", messageEn = "b {name}", channel = "Auto", monthsSinceLastVisit = 12, mode = "OneOff", isActive = false });
+        var updated = await ClinicAdmin.PutAsync($"/api/v1/dashboard/recall-campaigns/{campaign}", new { name = "Renamed", messageAr = "a {name}", messageEn = "b {name}", channel = "Auto", monthsSinceLastVisit = 12, mode = "OneOff", isActive = false });
         Assert.Equal("Renamed", updated["name"].GetString());
-        Assert.Equal(400, (await Staff.PostAsync("/api/v1/dashboard/recall-campaigns", new { name = "", monthsSinceLastVisit = 0 })).StatusCode);
+        Assert.Equal(400, (await ClinicAdmin.PostAsync("/api/v1/dashboard/recall-campaigns", new { name = "", monthsSinceLastVisit = 0 })).StatusCode);
 
         var otherStaff = await World.LoginAsync(await World.NewStaffAsync(await World.NewClinicAsync("Other")));
         Assert.Equal(404, (await otherStaff.GetAsync($"/api/v1/dashboard/recall-campaigns/{campaign}")).StatusCode);
-        Assert.Equal(204, (await Staff.DeleteAsync($"/api/v1/dashboard/recall-campaigns/{campaign}")).StatusCode);
+        // Deleting a campaign is the clinic admin's write; reception is refused by role (Ahmed, Dec 13, 2026).
+        Assert.Equal(403, (await Staff.DeleteAsync($"/api/v1/dashboard/recall-campaigns/{campaign}")).StatusCode);
+        Assert.Equal(204, (await ClinicAdmin.DeleteAsync($"/api/v1/dashboard/recall-campaigns/{campaign}")).StatusCode);
     }
 }
 

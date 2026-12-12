@@ -258,9 +258,9 @@ public class CouponTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(Clinic.Id, offer.GetProperty("clinicId").GetGuid());
         Assert.Equal(Clinic.Slug, offer.GetProperty("clinicSlug").GetString());
         Assert.Equal(Clinic.NameEn, offer.GetProperty("clinicName").GetString());
-        var duplicate = await Staff.PostAsync("/api/v1/dashboard/coupons", new { code = "PUBLIC1", titleAr = "a", titleEn = "b", discountType = "Percent", value = 5, validFrom = "2026-01-01", validTo = "2030-01-01" });
+        var duplicate = await ClinicAdmin.PostAsync("/api/v1/dashboard/coupons", new { code = "PUBLIC1", titleAr = "a", titleEn = "b", discountType = "Percent", value = 5, validFrom = "2026-01-01", validTo = "2030-01-01" });
         Assert.True(duplicate.StatusCode is 409 or 400);
-        var badCode = await Staff.PostAsync("/api/v1/dashboard/coupons", new { code = "a!", titleAr = "a", titleEn = "b", discountType = "Percent", value = 5, validFrom = "2026-01-01", validTo = "2030-01-01" });
+        var badCode = await ClinicAdmin.PostAsync("/api/v1/dashboard/coupons", new { code = "a!", titleAr = "a", titleEn = "b", discountType = "Percent", value = 5, validFrom = "2026-01-01", validTo = "2030-01-01" });
         Assert.Equal(400, badCode.StatusCode);
     }
 
@@ -269,14 +269,14 @@ public class CouponTests(PostgresFixture db) : Phase2TestBase(db)
     {
         Enable(FeatureKeys.Promotions);
         var otherClinic = await World.NewClinicAsync("Other");
-        var otherStaff = await World.LoginAsync(await World.NewStaffAsync(otherClinic));
+        var otherAdmin = await World.LoginAsync(await World.NewStaffAsync(otherClinic, isAdmin: true));
         var otherDoctor = await World.NewDoctorAsync(otherClinic);
         var otherService = await World.NewServiceAsync(otherDoctor);
 
         await NewCouponAsync("SHARED", type: "Fixed", value: 10);
         var from = Today(Now).AddDays(-1).ToString("yyyy-MM-dd");
         var to = Today(Now).AddDays(30).ToString("yyyy-MM-dd");
-        var second = await otherStaff.PostAsync("/api/v1/dashboard/coupons", new Dictionary<string, object?>
+        var second = await otherAdmin.PostAsync("/api/v1/dashboard/coupons", new Dictionary<string, object?>
         {
             ["code"] = "SHARED",
             ["titleAr"] = "خصم",
