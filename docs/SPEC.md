@@ -122,7 +122,7 @@ Indexes: `slots(doctor_id, starts_at)`, partial `slots(doctor_id, starts_at) WHE
 
 ### Appointment status and transitions
 
-`AppointmentStatus`: `Confirmed`, `Cancelled`, `Completed`, `NoShow`.
+`AppointmentStatus`: `Pending` (only when the clinic's `manualReview` feature is on: the booking waits for the clinic to approve it), `Confirmed`, `Cancelled`, `Completed`, `NoShow`.
 Bookings are confirmed immediately (no clinic approval step in v1 — Open Question #2). `Cancelled`, `Completed`, `NoShow` are terminal.
 
 | From → To | Endpoint | Who | Guard | Slot effect |
@@ -223,7 +223,7 @@ Role legend: **Anon** = no token, **Any** = any authenticated user, **P** Patien
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| POST | `/appointments` | P | Book `{slotId, serviceId?, patientNote?}` → `201` Appointment, status `Confirmed`, slot becomes `Reserved` |
+| POST | `/appointments` | P | Book `{slotId, serviceId?, patientNote?}` → `201` Appointment, slot becomes `Reserved`; status is `Confirmed` unless the clinic turned `manualReview` on, in which case it is `Pending` until the clinic approves it (see §"Approval step") |
 | GET | `/appointments` | P | Own appointments: `scope=upcoming\|past`, `page`, `pageSize` |
 | GET | `/appointments/{id}` | P | Own appointment detail |
 | POST | `/appointments/{id}/cancel` | P | `{reason?}` → `Cancelled` (window rule) |

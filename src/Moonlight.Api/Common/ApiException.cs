@@ -71,6 +71,7 @@ public static class ErrorCodes
     public const string PayslipNotDraft = "PAYSLIP_NOT_DRAFT";
     public const string PayslipNotFinalized = "PAYSLIP_NOT_FINALIZED";
     public const string ExpenseCategoryExists = "EXPENSE_CATEGORY_EXISTS";
+    public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
 
     private sealed record Entry(int Status, string TitleEn, string TitleAr, string DetailEn, string DetailAr);
 
@@ -116,6 +117,7 @@ public static class ErrorCodes
         [PayslipNotFinalized] = new(409, "Payslip is not finalized", "كشف المرتب غير مثبت", "Only a finalized payslip can be marked paid or reopened.", "الكشف المثبت فقط هو الذي يتعلم مدفوعا أو يعاد فتحه."),
         [ExpenseCategoryExists] = new(409, "Category already exists", "الفئة موجودة بالفعل", "This clinic already has an expense category with that name.", "توجد فئة مصاريف بنفس الاسم في هذه العيادة بالفعل."),
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
+        [MethodNotAllowed] = new(405, "Method not allowed", "العملية غير متاحة", "This operation is not available at this address.", "هذه العملية غير متاحة على هذا العنوان."),
         [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),
     };
 
@@ -130,6 +132,7 @@ public static class ErrorCodes
         401 => Unauthorized,
         403 => Forbidden,
         404 => NotFound,
+        405 => MethodNotAllowed,
         429 => RateLimited,
         >= 500 => InternalError,
         _ => ValidationFailed,
