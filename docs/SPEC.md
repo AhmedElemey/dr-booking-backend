@@ -205,7 +205,7 @@ Role legend: **Anon** = no token, **Any** = any authenticated user, **P** Patien
 |---|---|---|---|
 | GET | `/specialties` | Anon | List specialties |
 | GET | `/cities` | Anon | Distinct cities of active clinics with published doctors |
-| GET | `/doctors` | Anon | Search published doctors: `specialtyId`, `city`, `q` (name), `page`, `pageSize` |
+| GET | `/doctors` | Anon | Search published doctors: `specialtyId`, `city`, `q` (doctor name, clinic name or specialty name, Arabic or English), `page`, `pageSize` |
 | GET | `/doctors/{idOrSlug}` | Anon | Profile with clinic info and active services |
 | GET | `/doctors/{idOrSlug}/slots` | Anon | `Open` slots: `from`, `to` (clinic-local dates, max 14 days) |
 

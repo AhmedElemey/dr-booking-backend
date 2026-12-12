@@ -102,8 +102,14 @@ public sealed class CatalogService(
 
         if (!string.IsNullOrWhiteSpace(q))
         {
+            // What the patient typed is matched against the doctor's name, the clinic's name and the specialty:
+            // "Smile" finds the clinic's doctors and "أسنان" finds everyone who works in dentistry, instead of an
+            // empty result that reads as "nothing here".
             var pattern = "%" + q.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-            query = query.Where(d => EF.Functions.ILike(d.NameEn, pattern) || EF.Functions.ILike(d.NameAr, pattern));
+            query = query.Where(d =>
+                EF.Functions.ILike(d.NameEn, pattern) || EF.Functions.ILike(d.NameAr, pattern)
+                || EF.Functions.ILike(d.Clinic!.NameEn, pattern) || EF.Functions.ILike(d.Clinic!.NameAr, pattern)
+                || EF.Functions.ILike(d.Specialty!.NameEn, pattern) || EF.Functions.ILike(d.Specialty!.NameAr, pattern));
         }
 
         var ordered = lang.IsEnglish
