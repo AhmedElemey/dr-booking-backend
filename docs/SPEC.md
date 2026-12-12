@@ -123,11 +123,11 @@ Indexes: `slots(doctor_id, starts_at)`, partial `slots(doctor_id, starts_at) WHE
 ### Appointment status and transitions
 
 `AppointmentStatus`: `Pending` (only when the clinic's `manualReview` feature is on: the booking waits for the clinic to approve it), `Confirmed`, `Cancelled`, `Completed`, `NoShow`.
-Bookings are confirmed immediately (no clinic approval step in v1 — Open Question #2). `Cancelled`, `Completed`, `NoShow` are terminal.
+Bookings are confirmed immediately unless the clinic's `manualReview` feature is on (off by default), in which case they start as `Pending` and become `Confirmed` when the clinic approves (no approval step otherwise in v1 — Open Question #2). `Cancelled`, `Completed`, `NoShow` are terminal.
 
 | From → To | Endpoint | Who | Guard | Slot effect |
 |---|---|---|---|---|
-| (none) → `Confirmed` | `POST /appointments` (patient) or `POST /dashboard/appointments` (doctor/staff) | Patient / Doctor / Staff | slot is `Open`; for patients also `starts_at ≥ now + MinLeadMinutes` (default 60) | slot `Open → Reserved` |
+| (none) → `Confirmed` (or `Pending` when the clinic's `manualReview` is on, see §"Approval step") | `POST /appointments` (patient) or `POST /dashboard/appointments` (doctor/staff) | Patient / Doctor / Staff | slot is `Open`; for patients also `starts_at ≥ now + MinLeadMinutes` (default 60) | slot `Open → Reserved` |
 | `Confirmed` → `Confirmed` (moved to another slot) | `POST /appointments/{id}/reschedule`, `POST /dashboard/appointments/{id}/reschedule` | Patient / Doctor / Staff | target slot is `Open`, same doctor; patient also bound by the cancel window and lead time; resets `reminder_sent_at` | old `Reserved → Open`, new `Open → Reserved` |
 | `Confirmed` → `Cancelled` | `POST /appointments/{id}/cancel` | Patient (`cancelled_by=Patient`) | `now ≤ starts_at − PatientCancelWindowHours` (default 2h) | slot `Reserved → Open` |
 | `Confirmed` → `Cancelled` | `POST /dashboard/appointments/{id}/cancel` | Doctor / Staff (`cancelled_by=Clinic`) | `now < starts_at` (after start, use complete / no-show) | slot `Reserved → Open` |
