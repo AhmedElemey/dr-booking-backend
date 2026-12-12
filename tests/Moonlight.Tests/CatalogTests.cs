@@ -104,6 +104,31 @@ public class CatalogTests(CatalogFixture fixture) : IClassFixture<CatalogFixture
         Assert.Equal(_sara.Id, Assert.Single(page2["items"].EnumerateArray()).GetProperty("id").GetGuid());
     }
 
+    // QA DEF-02: a clinic's partial name and a specialty word both came back empty, because only the doctor's own
+    // name was searched. The app builds its "Clinics" tab from these results, so an empty answer hid the clinic.
+    [Fact]
+    public async Task Doctor_search_matches_the_clinic_and_the_specialty_not_only_the_doctor()
+    {
+        var anon = _world.Anonymous();
+
+        // "Cairo" is in no doctor's name: it is the clinic's.
+        var byClinic = await anon.GetAsync("/api/v1/doctors?q=cairo", "en");
+        Assert.Equal(_amr.Id, Assert.Single(byClinic["items"].EnumerateArray()).GetProperty("id").GetGuid());
+
+        // The Arabic half of a name answers too: a word from the specialty's own Arabic name finds its doctors.
+        var specialties = await anon.GetAsync("/api/v1/specialties", "ar");
+        var orthoAr = specialties.Body.EnumerateArray()
+            .First(s => s.GetProperty("id").GetGuid() == ReferenceData.OrthodonticsId)
+            .GetProperty("name").GetString()!;
+        var bySpecialty = await anon.GetAsync("/api/v1/doctors?q=" + Uri.EscapeDataString(orthoAr), "ar");
+        Assert.Equal(_sara.Id, Assert.Single(bySpecialty["items"].EnumerateArray()).GetProperty("id").GetGuid());
+
+        // The doctor's own name still works, and a miss is still a miss.
+        var byDoctor = await anon.GetAsync("/api/v1/doctors?q=mahm");
+        Assert.Equal(_sara.Id, Assert.Single(byDoctor["items"].EnumerateArray()).GetProperty("id").GetGuid());
+        Assert.Equal(0, (await anon.GetAsync("/api/v1/doctors?q=nothinglikethis")).Body.GetProperty("totalCount").GetInt32());
+    }
+
     [Theory]
     [InlineData("page=0")]
     [InlineData("pageSize=0")]
