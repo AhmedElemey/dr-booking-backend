@@ -188,6 +188,7 @@ Message placeholders `{name}`, `{doctor}`, `{clinic}`, `{link}`.
 - `GET /api/v1/dashboard/reports/revenue?from=&to=&doctorId=&groupBy=` →
   `{totals: {expectedEgp, collectedEgp, onlineEgp, cashEgp, discountsEgp, refundsEgp}, series: [{period, expectedEgp, collectedEgp}], byDoctor: [...]}`
   expected = totals of Completed appointments; collected = Paid payments (online + cash).
+  Clinic admin only: reception and a doctor get `403 FORBIDDEN`, the same as the finance screens.
 - Both accept `format=csv` (UTF-8 BOM so Excel shows Arabic). Range max 366 days. Clinic local dates.
 
 ## 13. Video consultation — `videoConsultation`
