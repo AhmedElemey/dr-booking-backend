@@ -10,7 +10,12 @@ public class ClinicPhoneValidationTests(PostgresFixture db) : Phase2TestBase(db)
 {
     private static object Draft(string name, string phone) => new
     {
-        nameAr = "عيادة", nameEn = name, addressAr = "شارع", addressEn = "Street", city = "Cairo", phone,
+        nameAr = "عيادة",
+        nameEn = name,
+        addressAr = "شارع",
+        addressEn = "Street",
+        city = "Cairo",
+        phone,
     };
 
     [Fact]
