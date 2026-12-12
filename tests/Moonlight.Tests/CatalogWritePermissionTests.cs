@@ -100,19 +100,28 @@ public class CatalogWritePermissionTests(PostgresFixture db) : Phase2TestBase(db
 
         var clinic = await Staff.PutAsync("/api/v1/dashboard/clinic", new
         {
-            nameAr = "عيادة", nameEn = "Clinic", addressAr = "شارع", addressEn = "Street", city = "Cairo", phone = "+20221111111",
+            nameAr = "عيادة",
+            nameEn = "Clinic",
+            addressAr = "شارع",
+            addressEn = "Street",
+            city = "Cairo",
+            phone = "+20221111111",
         });
         Assert.Equal(200, clinic.StatusCode);
 
         var holiday = await Staff.PostAsync("/api/v1/dashboard/holidays", new
         {
-            date = ClinicTime.LocalDate(Now, Cairo).AddDays(20).ToString("yyyy-MM-dd"), nameAr = "عطلة", nameEn = "Holiday",
+            date = ClinicTime.LocalDate(Now, Cairo).AddDays(20).ToString("yyyy-MM-dd"),
+            nameAr = "عطلة",
+            nameEn = "Holiday",
         });
         Assert.Equal(201, holiday.StatusCode);
 
         var template = await Staff.PostAsync("/api/v1/dashboard/working-hours-templates", new
         {
-            name = "Week", slotMinutes = 30, rules = new[] { new { dayOfWeek = "Sunday", start = "09:00", end = "17:00" } },
+            name = "Week",
+            slotMinutes = 30,
+            rules = new[] { new { dayOfWeek = "Sunday", start = "09:00", end = "17:00" } },
         });
         Assert.Equal(201, template.StatusCode);
 
