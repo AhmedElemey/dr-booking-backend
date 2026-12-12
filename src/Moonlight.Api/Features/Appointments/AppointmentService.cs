@@ -180,6 +180,12 @@ public sealed class AppointmentService(
 
         if (from is not null || to is not null)
         {
+            if (from is { } f && to is { } t && t < f)
+            {
+                // The slots and the reports already refuse this; an empty page read as "a day with no visits".
+                throw ApiException.Validation("to", "The date range must be between 1 and 366 days.");
+            }
+
             var zone = ClinicTime.FindZone((await scope.RequireClinicAsync(ct)).Timezone);
             if (from is { } fromDate)
             {
