@@ -155,6 +155,8 @@ public sealed class AdminService(
         // Adding a clinic is platform work (the console), not a clinic feature: multiBranch only decides whether the
         // dashboard shows more than one branch, so it must never block creating the second clinic here.
         var city = ReferenceData.Cities.FirstOrDefault(c => c.Equals(request.City?.Trim(), StringComparison.OrdinalIgnoreCase));
+        // The clinic's line is a phone number, not free text: "123" used to be accepted and then shown to patients.
+        var phoneOk = PhoneNumber.TryNormalizeClinic(request.Phone, out var phone);
         var timezone = string.IsNullOrWhiteSpace(request.Timezone) ? Clinic.DefaultTimezone : request.Timezone.Trim();
         // A clinic that names only its city sits in that city's governorate; naming a region overrides it.
         var region = string.IsNullOrWhiteSpace(request.Region) ? (city is null ? null : ReferenceData.RegionOf(city)) : request.Region.Trim();
@@ -164,7 +166,7 @@ public sealed class AdminService(
             .RequireText(request.NameEn, "nameEn", 200)
             .RequireText(request.AddressAr, "addressAr", 500)
             .RequireText(request.AddressEn, "addressEn", 500)
-            .RequireText(request.Phone, "phone", 30)
+            .Require(phoneOk, "phone", "Enter a valid Egyptian phone number, for example 0221234567 or 01012345678.")
             .Require(city is not null, "city", "city must be one of: " + string.Join(", ", ReferenceData.Cities))
             .Require(ClinicTime.IsValidZone(timezone), "timezone", "timezone must be a valid IANA time zone id.")
             .Require(request.Latitude is null or (>= -90 and <= 90), "latitude", "latitude must be between -90 and 90.")
@@ -181,7 +183,7 @@ public sealed class AdminService(
             AddressAr = request.AddressAr!.Trim(),
             AddressEn = request.AddressEn!.Trim(),
             City = city!,
-            Phone = request.Phone!.Trim(),
+            Phone = phone,
             Latitude = request.Latitude,
             Longitude = request.Longitude,
             Timezone = timezone,
