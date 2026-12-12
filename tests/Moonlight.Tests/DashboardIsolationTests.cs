@@ -54,7 +54,6 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/working-hours-templates",
         "GET /api/v1/dashboard/insurance-providers",
         "GET /api/v1/dashboard/reports/bookings",
-        "GET /api/v1/dashboard/reports/revenue",
     ];
 
     // The clinic's logo and cover are an admin's call: the admin may change them, reception and the doctor are refused.
@@ -65,6 +64,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "DELETE /api/v1/dashboard/clinic/logo",
         "PUT /api/v1/dashboard/clinic/cover",
         "DELETE /api/v1/dashboard/clinic/cover",
+        "GET /api/v1/dashboard/reports/revenue",
         "GET /api/v1/dashboard/staff",
         "POST /api/v1/dashboard/staff",
         "GET /api/v1/dashboard/staff/linkable",
@@ -638,7 +638,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         Assert.True(failures.Count == 0, string.Join("\n", failures));
 
         // The reports carry amounts without ids, so a leak would not show as an id: clinic A's figures must be zero.
-        var revenue = await _staffA.GetAsync($"/api/v1/dashboard/reports/revenue?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}");
+        var revenue = await _adminA.GetAsync($"/api/v1/dashboard/reports/revenue?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}");
         Assert.Equal(200, revenue.StatusCode);
         foreach (var field in new[] { "expectedEgp", "collectedEgp", "onlineEgp", "cashEgp", "discountsEgp", "refundsEgp" })
         {
@@ -816,9 +816,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
                 var response = await session.GetAsync(url);
                 var route = "GET " + url.Split('?')[0];
                 var refusedByRole = actor == Actor.Doctor && DoctorRejectedByRole.Contains(route) && response.StatusCode == 403;
+                // The revenue report is the clinic admin's: reception and the doctor are refused before any scope check.
+                var refusedAsMoney = actor != Actor.ClinicAdmin && route == "GET /api/v1/dashboard/reports/revenue" && response.StatusCode == 403;
                 var emptyForA = response.StatusCode == 200 && !LeaksB(response);
                 var notFound = response.StatusCode == 404;
-                if (!refusedByRole && !emptyForA && !notFound)
+                if (!refusedByRole && !refusedAsMoney && !emptyForA && !notFound)
                 {
                     failures.Add($"{actor}: GET {url} -> {(int)response.StatusCode} {response.Code}");
                 }
