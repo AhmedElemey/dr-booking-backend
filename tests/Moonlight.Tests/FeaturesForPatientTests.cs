@@ -41,6 +41,35 @@ public class FeaturesForPatientTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(FeatureSources.Override, body["source"].GetString());
     }
 
+    // The other half of the rule above: when the clinic that answers for the patient keeps patient records off, the
+    // screen stays shut. Without this the empty-list change would have removed the only proof of the refusal.
+    [Fact]
+    public async Task A_patient_whose_clinic_keeps_patient_records_off_is_refused()
+    {
+        await OverrideAsync(Clinic, FeatureKeys.PatientRecords, false);
+        var patient = await PatientAsync();
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(1)));
+
+        var response = await patient.Client.GetAsync("/api/v1/me/records");
+
+        Assert.Equal(403, (int)response.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", (await patient.GetAsync("/api/v1/me/records")).Code);
+    }
+
+    // Found on the deployed test build: a patient who had never been seen opened /me/records and got 403
+    // FEATURE_DISABLED, because there was no clinic to ask and the deployment value is off. They have nothing to show,
+    // so the screen owes them an empty list: the switches must not hide a screen they can only fill in later.
+    [Fact]
+    public async Task A_patient_who_has_never_been_seen_gets_an_empty_records_list_not_a_refusal()
+    {
+        var patient = await PatientAsync();
+
+        var response = await patient.Client.GetAsync("/api/v1/me/records");
+
+        Assert.Equal(200, (int)response.StatusCode);
+        Assert.Equal(0, (await patient.GetAsync("/api/v1/me/records"))["entries"].GetArrayLength());
+    }
+
     // Found on the deployed test build: a patient whose only record is one the clinic kept to itself, and whose visit
     // kept no slot, opened /me/records and got 403 FEATURE_DISABLED. The empty answer asked for a visit, found none and
     // answered with the deployment value (off), while the clinic that wrote the record keeps patient records on. An

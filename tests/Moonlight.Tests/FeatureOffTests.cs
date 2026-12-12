@@ -69,7 +69,7 @@ public class FeatureOffTests(PostgresFixture db) : Phase2TestBase(db)
         yield return E(FeatureKeys.PatientRecords, "POST", $"/api/v1/dashboard/patients/{Id}/records", Who.Staff);
         yield return E(FeatureKeys.PatientRecords, "PUT", $"/api/v1/dashboard/records/{Id}", Who.Staff);
         yield return E(FeatureKeys.PatientRecords, "DELETE", $"/api/v1/dashboard/records/{Id}", Who.Staff);
-        yield return E(FeatureKeys.PatientRecords, "GET", "/api/v1/me/records", Who.Patient);
+        // /me/records is not here: a patient with no clinic to ask gets an empty list, not a refusal.
         yield return E(FeatureKeys.PatientRecords, "GET", $"/api/v1/dashboard/patients/{Id}/chart", Who.Staff);
         yield return E(FeatureKeys.PatientRecords, "POST", $"/api/v1/dashboard/patients/{Id}/chart", Who.Staff);
         yield return E(FeatureKeys.PatientRecords, "PUT", $"/api/v1/dashboard/chart/{Id}", Who.Staff);
