@@ -23,8 +23,10 @@ public class ConsentDoctorTests(PostgresFixture db) : Phase2TestBase(db)
             .Select(e => e.DoctorId)
             .FirstOrDefaultAsync());
 
+    // Ahmed, Dec 13, 2026: writing a patient record entry is the doctor's work. Reception used to be able to file a
+    // signed consent; it is now refused, and nothing is stored.
     [Fact]
-    public async Task Staff_writing_a_consent_stores_the_doctor_of_the_appointment()
+    public async Task Reception_cannot_write_a_consent()
     {
         Enable(FeatureKeys.PatientRecords);
         var patient = await World.NewPatientAsync();
@@ -32,9 +34,8 @@ public class ConsentDoctorTests(PostgresFixture db) : Phase2TestBase(db)
 
         var response = await Staff.PostAsync($"/api/v1/dashboard/patients/{patient.User!.Id}/records", Consent(appointmentId));
 
-        Assert.Equal(201, response.StatusCode);
-        Assert.Equal(Doctor.Id, response["doctorId"].GetGuid());
-        Assert.Equal(Doctor.Id, await StoredDoctorAsync(appointmentId, RecordKind.Consent));
+        Assert.Equal(403, response.StatusCode);
+        Assert.Null(await StoredDoctorAsync(appointmentId, RecordKind.Consent));
     }
 
     [Fact]

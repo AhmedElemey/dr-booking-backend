@@ -296,7 +296,7 @@ public class RecordAttachmentTests(PostgresFixture db) : Phase2TestBase(db, new 
         Enable(FeatureKeys.PatientRecords);
         var patient = await World.NewPatientAsync();
         await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
-        var entry = await (author ?? Staff).PostAsync($"/api/v1/dashboard/patients/{patient.User!.Id}/records", new { kind = "Attachment", title = "X-ray", visibleToPatient = visible });
+        var entry = await (author ?? DoctorSession).PostAsync($"/api/v1/dashboard/patients/{patient.User!.Id}/records", new { kind = "Attachment", title = "X-ray", visibleToPatient = visible });
         Assert.Equal(201, entry.StatusCode);
         return (patient, patient.User.Id, entry.Id);
     }
@@ -406,7 +406,7 @@ public class FamilySoftDeleteTests(PostgresFixture db) : Phase2TestBase(db)
         var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(2))).Id, familyMemberId = member.Id });
         Assert.Equal(201, booked.StatusCode);
         var userId = patient.User!.Id;
-        var diagnosis = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { familyMemberId = member.Id, kind = "Diagnosis", title = "Caries", visibleToPatient = true });
+        var diagnosis = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { familyMemberId = member.Id, kind = "Diagnosis", title = "Caries", visibleToPatient = true });
         Assert.Equal(201, diagnosis.StatusCode);
         await Staff.PutAsync($"/api/v1/dashboard/patients/{userId}/medical-info", new { familyMemberId = member.Id, bloodType = "A-" });
         Assert.Equal(201, (await patient.PostAsync("/api/v1/waiting-list", new { doctorId = Doctor.Id, date = Today(Now).AddDays(5).ToString("yyyy-MM-dd"), familyMemberId = member.Id })).StatusCode);

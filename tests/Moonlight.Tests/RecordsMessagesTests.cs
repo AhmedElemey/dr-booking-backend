@@ -31,8 +31,8 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, info.StatusCode);
         Assert.Equal(400, (await Staff.PutAsync($"/api/v1/dashboard/patients/{userId}/medical-info", new { bloodType = "Z" })).StatusCode);
 
-        var hidden = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Note", title = "Internal", body = "private" });
-        var shown = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true });
+        var hidden = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Note", title = "Internal", body = "private" });
+        var shown = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true });
         Assert.Equal(201, hidden.StatusCode);
         Assert.Equal(201, shown.StatusCode);
         Assert.False(hidden["visibleToPatient"].GetBoolean());
@@ -46,15 +46,15 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal("Amoxicillin", Assert.Single(mine["entries"].EnumerateArray()).GetProperty("title").GetString());
         Assert.Equal("Penicillin", mine["medicalInfo"].GetProperty("allergies").GetString());
 
-        var updated = await Staff.PutAsync($"/api/v1/dashboard/records/{hidden.Id}", new { kind = "Note", title = "Internal 2", visibleToPatient = true });
+        var updated = await DoctorSession.PutAsync($"/api/v1/dashboard/records/{hidden.Id}", new { kind = "Note", title = "Internal 2", visibleToPatient = true });
         Assert.Equal("Internal 2", updated["title"].GetString());
         Assert.Equal(2, (await patient.GetAsync("/api/v1/me/records"))["entries"].GetArrayLength());
-        Assert.Equal(204, (await Staff.DeleteAsync($"/api/v1/dashboard/records/{hidden.Id}")).StatusCode);
+        Assert.Equal(204, (await DoctorSession.DeleteAsync($"/api/v1/dashboard/records/{hidden.Id}")).StatusCode);
         Assert.Equal(1, (await patient.GetAsync("/api/v1/me/records"))["entries"].GetArrayLength());
     }
 
     [Fact]
-    public async Task Staff_only_see_patients_of_their_clinic_and_only_author_or_staff_edit()
+    public async Task A_clinic_only_sees_its_own_patients_and_only_the_authoring_doctor_edits()
     {
         Enable(FeatureKeys.PatientRecords);
         var (patient, userId) = await PatientWithVisitAsync();
@@ -69,7 +69,7 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         var colleague = await World.NewDoctorAsync(Clinic, "Dr Colleague");
         var colleagueSession = await World.LoginAsync((await World.WithDbAsync(d => d.Users.FindAsync(colleague.UserId).AsTask()))!);
         Assert.True((await colleagueSession.PutAsync($"/api/v1/dashboard/records/{byDoctor.Id}", new { kind = "Note", title = "hijack" })).StatusCode is 403 or 404);
-        Assert.Equal(200, (await Staff.PutAsync($"/api/v1/dashboard/records/{byDoctor.Id}", new { kind = "Diagnosis", title = "Caries (staff edit)" })).StatusCode);
+        Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/records/{byDoctor.Id}", new { kind = "Diagnosis", title = "Caries (author edit)" })).StatusCode);
         Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/records/{byDoctor.Id}", new { kind = "Diagnosis", title = "Caries 2" })).StatusCode);
         Assert.Equal(403, (await patient.GetAsync("/api/v1/dashboard/patients")).StatusCode);
     }
@@ -86,8 +86,8 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(201, booked.StatusCode);
 
         await Staff.PutAsync($"/api/v1/dashboard/patients/{userId}/medical-info", new { familyMemberId = omar.Id, bloodType = "A-" });
-        await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { familyMemberId = omar.Id, kind = "Note", title = "Omar note", visibleToPatient = true });
-        await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Note", title = "Own note", visibleToPatient = true });
+        await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { familyMemberId = omar.Id, kind = "Note", title = "Omar note", visibleToPatient = true });
+        await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Note", title = "Own note", visibleToPatient = true });
 
         var scoped = await Staff.GetAsync($"/api/v1/dashboard/patients/{userId}?familyMemberId={omar.Id}");
         Assert.Equal("Omar note", Assert.Single(scoped["records"].EnumerateArray()).GetProperty("title").GetString());
@@ -120,7 +120,7 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
     {
         Enable(FeatureKeys.PatientRecords);
         var (patient, userId) = await PatientWithVisitAsync();
-        var entry = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Attachment", title = "X-ray", visibleToPatient = true });
+        var entry = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Attachment", title = "X-ray", visibleToPatient = true });
 
         async Task<HttpResponseMessage> UploadAsync(string name, string type, byte[] bytes)
         {
@@ -128,7 +128,7 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
             var file = new ByteArrayContent(bytes);
             file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(type);
             form.Add(file, "file", name);
-            return await Staff.Client.PutAsync($"/api/v1/dashboard/records/{entry.Id}/attachment", form);
+            return await DoctorSession.Client.PutAsync($"/api/v1/dashboard/records/{entry.Id}/attachment", form);
         }
 
         var ok = await UploadAsync("scan.pdf", "application/pdf", "%PDF-1.4\n%test\n"u8.ToArray());
@@ -144,7 +144,7 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         var file = new ByteArrayContent([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0]);
         file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
         form.Add(file, "file", "consent.png");
-        return await Staff.Client.PutAsync($"/api/v1/dashboard/records/{id}/attachment", form);
+        return await DoctorSession.Client.PutAsync($"/api/v1/dashboard/records/{id}/attachment", form);
     }
 
     [Fact]
@@ -152,21 +152,21 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
     {
         Enable(FeatureKeys.PatientRecords);
         var (_, userId) = await PatientWithVisitAsync();
-        var consent = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Consent", title = "Consent: general treatment" });
+        var consent = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Consent", title = "Consent: general treatment" });
         Assert.Equal(201, consent.StatusCode);
         Assert.False(consent["signedByGuardian"].GetBoolean());
 
         // Before the signed image is attached it may still change (this is the cleanup after a failed upload).
-        Assert.Equal(200, (await Staff.PutAsync($"/api/v1/dashboard/records/{consent.Id}", new { kind = "Consent", title = "Consent: general treatment 2" })).StatusCode);
-        var abandoned = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Consent", title = "Consent: abandoned" });
-        Assert.Equal(204, (await Staff.DeleteAsync($"/api/v1/dashboard/records/{abandoned.Id}")).StatusCode);
+        Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/records/{consent.Id}", new { kind = "Consent", title = "Consent: general treatment 2" })).StatusCode);
+        var abandoned = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Consent", title = "Consent: abandoned" });
+        Assert.Equal(204, (await DoctorSession.DeleteAsync($"/api/v1/dashboard/records/{abandoned.Id}")).StatusCode);
 
         Assert.Equal(System.Net.HttpStatusCode.OK, (await UploadPngAsync(consent.Id)).StatusCode);
 
-        var edit = await Staff.PutAsync($"/api/v1/dashboard/records/{consent.Id}", new { kind = "Note", title = "Changed" });
+        var edit = await DoctorSession.PutAsync($"/api/v1/dashboard/records/{consent.Id}", new { kind = "Note", title = "Changed" });
         Assert.Equal(409, edit.StatusCode);
         Assert.Equal("RECORD_LOCKED", edit.Code);
-        var delete = await Staff.DeleteAsync($"/api/v1/dashboard/records/{consent.Id}");
+        var delete = await DoctorSession.DeleteAsync($"/api/v1/dashboard/records/{consent.Id}");
         Assert.Equal(409, delete.StatusCode);
         Assert.Equal("RECORD_LOCKED", delete.Code);
         Assert.Equal(System.Net.HttpStatusCode.Conflict, (await UploadPngAsync(consent.Id)).StatusCode);
@@ -181,10 +181,10 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
     {
         Enable(FeatureKeys.PatientRecords);
         var (_, userId) = await PatientWithVisitAsync();
-        var xray = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Attachment", title = "X-ray" });
+        var xray = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Attachment", title = "X-ray" });
         Assert.Equal(System.Net.HttpStatusCode.OK, (await UploadPngAsync(xray.Id)).StatusCode);
-        Assert.Equal(200, (await Staff.PutAsync($"/api/v1/dashboard/records/{xray.Id}", new { kind = "Attachment", title = "X-ray 2" })).StatusCode);
-        Assert.Equal(204, (await Staff.DeleteAsync($"/api/v1/dashboard/records/{xray.Id}")).StatusCode);
+        Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/records/{xray.Id}", new { kind = "Attachment", title = "X-ray 2" })).StatusCode);
+        Assert.Equal(204, (await DoctorSession.DeleteAsync($"/api/v1/dashboard/records/{xray.Id}")).StatusCode);
     }
 
     [Fact]
@@ -199,11 +199,11 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(3))).Id, serviceId = Service.Id, familyMemberId = child.Id })).StatusCode);
         Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(4))).Id, serviceId = Service.Id, familyMemberId = adult.Id })).StatusCode);
 
-        var forChild = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Consent", title = "Consent", familyMemberId = child.Id });
+        var forChild = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Consent", title = "Consent", familyMemberId = child.Id });
         Assert.True(forChild["signedByGuardian"].GetBoolean());
-        var forSpouse = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Consent", title = "Consent", familyMemberId = adult.Id });
+        var forSpouse = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Consent", title = "Consent", familyMemberId = adult.Id });
         Assert.False(forSpouse["signedByGuardian"].GetBoolean());
-        var note = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Note", title = "Note", familyMemberId = child.Id });
+        var note = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Note", title = "Note", familyMemberId = child.Id });
         Assert.False(note["signedByGuardian"].GetBoolean());
     }
 
@@ -242,7 +242,7 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, nothingYet.StatusCode);
         Assert.Empty(nothingYet.Body.GetProperty("entries").EnumerateArray());
 
-        var shared = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true });
+        var shared = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true });
         Assert.Equal(201, shared.StatusCode);
 
         var mine = await patient.GetAsync("/api/v1/me/records");
@@ -257,7 +257,7 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
     {
         Enable(FeatureKeys.PatientRecords);
         var (patient, userId) = await PatientWithVisitAsync();
-        var shared = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true });
+        var shared = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true });
         Assert.Equal(201, shared.StatusCode);
 
         await OverrideAsync(Clinic.Id, FeatureKeys.PatientRecords, false);
@@ -278,15 +278,15 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         var other = await World.NewClinicAsync("Other");
         var otherDoctor = await World.NewDoctorAsync(other);
         var otherStaff = await World.LoginAsync(await World.NewStaffAsync(other));
-
+        var otherDoctorSession = await World.LoginAsync((await World.WithDbAsync(d => d.Users.FindAsync(otherDoctor.UserId).AsTask()))!);
         var patient = await World.NewPatientAsync();
         await patient.PutAsync("/api/v1/me", new { fullName = "Hala Samir" });
         var userId = patient.User!.Id;
         await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
         await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(3), otherDoctor));
 
-        Assert.Equal(201, (await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true })).StatusCode);
-        Assert.Equal(201, (await otherStaff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Other clinic note", visibleToPatient = true })).StatusCode);
+        Assert.Equal(201, (await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Amoxicillin", visibleToPatient = true })).StatusCode);
+        Assert.Equal(201, (await otherDoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { kind = "Prescription", title = "Other clinic note", visibleToPatient = true })).StatusCode);
 
         // The deployment default goes off and only this clinic keeps it on.
         Disable(FeatureKeys.PatientRecords);
@@ -340,7 +340,7 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(3))).Id, serviceId = Service.Id, familyMemberId = omar.Id });
         Assert.Equal(201, booked.StatusCode);
 
-        var posted = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { familyMemberId = omar.Id, kind = "Note", title = "Omar note", visibleToPatient = true });
+        var posted = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { familyMemberId = omar.Id, kind = "Note", title = "Omar note", visibleToPatient = true });
         Assert.Equal(201, posted.StatusCode);
 
         var mine = await patient.GetAsync($"/api/v1/me/records?familyMemberId={omar.Id}");

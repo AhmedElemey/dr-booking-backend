@@ -77,6 +77,16 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/expenses/money-out",
     ];
 
+    // Writing a record entry is the doctor's work (Ahmed, Dec 13, 2026): reception and the clinic admin are refused by
+    // role, and a doctor asking about another clinic's patient gets the same 404 the scope check gives.
+    private static readonly HashSet<string> DoctorOnlyRecordRoutes =
+    [
+        "POST /api/v1/dashboard/patients/{userId}/records",
+        "PUT /api/v1/dashboard/records/{id}",
+        "DELETE /api/v1/dashboard/records/{id}",
+        "PUT /api/v1/dashboard/records/{id}/attachment",
+    ];
+
     // Routes a doctor may call on his own row: the clinic admin reaches them too, everyone else is refused by role, and
     // a doctor asking for clinic B's row gets the same 404 the admin gets.
     private static readonly HashSet<string> ClinicAdminOrOwnDoctorByIdRoutes =
@@ -753,6 +763,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         if (ClinicAdminOrOwnDoctorByIdRoutes.Contains(key))
         {
             return actor is Actor.ClinicAdmin or Actor.Doctor ? response.StatusCode == 404 : response.StatusCode == 403;
+        }
+
+        if (DoctorOnlyRecordRoutes.Contains(key))
+        {
+            return actor == Actor.Doctor ? response.StatusCode == 404 : response.StatusCode == 403;
         }
 
         if (key == AccessLogRoute)

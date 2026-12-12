@@ -19,7 +19,8 @@ public class MedicalRecordAccessTests(PostgresFixture db) : Phase2TestBase(db, n
         Enable(FeatureKeys.PatientRecords);
         var patient = await World.NewPatientAsync();
         await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
-        var entry = await Staff.PostAsync($"/api/v1/dashboard/patients/{patient.User!.Id}/records", new { kind = "Attachment", title = "X-ray", visibleToPatient = true });
+        // Writing a record entry is the doctor's work (reception is refused): the trail starts with a doctor's entry.
+        var entry = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{patient.User!.Id}/records", new { kind = "Attachment", title = "X-ray", visibleToPatient = true });
         Assert.Equal(201, entry.StatusCode);
         return (patient, patient.User.Id, entry.Id);
     }
@@ -29,7 +30,7 @@ public class MedicalRecordAccessTests(PostgresFixture db) : Phase2TestBase(db, n
         using var form = new MultipartFormDataContent();
         form.Add(new ByteArrayContent(Pdf), "file", "scan.pdf");
         using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/dashboard/records/{entry}/attachment") { Content = form };
-        using var response = await Staff.Client.SendAsync(request);
+        using var response = await DoctorSession.Client.SendAsync(request);
         Assert.Equal(200, (int)response.StatusCode);
     }
 
@@ -64,7 +65,7 @@ public class MedicalRecordAccessTests(PostgresFixture db) : Phase2TestBase(db, n
     {
         var (patient, userId, entry) = await EntryAsync();
         Assert.Equal(200, (int)(await Staff.Client.GetAsync($"/api/v1/dashboard/patients/{userId}")).StatusCode);
-        Assert.Equal(200, (await Staff.PutAsync($"/api/v1/dashboard/records/{entry}", new { kind = "Attachment", title = "X-ray 2", visibleToPatient = true })).StatusCode);
+        Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/records/{entry}", new { kind = "Attachment", title = "X-ray 2", visibleToPatient = true })).StatusCode);
         await UploadAsync(entry);
         Assert.Equal(200, (int)(await Staff.Client.GetAsync($"/api/v1/dashboard/records/{entry}/attachment")).StatusCode);
         Assert.Equal(200, (await Staff.PutAsync($"/api/v1/dashboard/patients/{userId}/medical-info", new { bloodType = "A-" })).StatusCode);

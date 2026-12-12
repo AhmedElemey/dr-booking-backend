@@ -128,8 +128,11 @@ Appointment gains `insuranceProviderId?, insuranceMemberNumber?, insuranceStatus
 Entities `PatientMedicalInfo { patientUserId, familyMemberId?, bloodType?, allergies?, chronicConditions?, medications?, updatedAt }`
 and `PatientRecordEntry { id, patientUserId, familyMemberId?, appointmentId?, doctorId?, authorUserId, kind: Note|Diagnosis|Prescription|Attachment,
 title, body?, attachmentUrl?, visibleToPatient (default false), createdAt, updatedAt }`.
-Access: staff of a clinic and doctors see patients who have (had) an appointment at their clinic / with them; only the
-author or staff can edit/delete an entry.
+Access: staff of a clinic and doctors see patients who have (had) an appointment at their clinic / with them.
+**Writing an entry is the doctor's** (Ahmed, Dec 13, 2026): `POST /api/v1/dashboard/patients/{userId}/records`,
+`PUT/DELETE /api/v1/dashboard/records/{id}` and the attachment upload answer `403 FORBIDDEN` for reception and for the
+clinic admin, and only the doctor who wrote an entry may edit or delete it. Reading the record, the patient's medical
+info and the entry's own read are unchanged, and the access log stays the clinic admin's.
 - `GET /api/v1/dashboard/patients?search=&page=` → `[{id, fullName, phone, lastVisitAt, appointmentsCount}]`
 - `GET /api/v1/dashboard/patients/{userId}` → `{patient, familyMembers, medicalInfo, appointments[], records[]}`
   (`?familyMemberId=` scopes to a member)
@@ -144,7 +147,8 @@ condition, status: Planned|InProgress|Done, note?, createdAt, updatedAt }`. Teet
 31-38, 41-48; child 51-55, 61-65, 71-75, 81-85. `surfaces` is any of `M O D B L I` (stored in that order, null = whole tooth).
 `condition`: Caries, Filling, Crown, RootCanal, Implant, Bridge, Veneer, Sealant, Fracture, Missing, Extracted, Other.
 The chart is the list of entries; the newest entry per tooth is its current state, older ones are its history.
-Same access rules as record entries (clinic scope; only the author or staff can edit or delete).
+Same read access as record entries. Chart writes keep the clinic-scope rule (the authoring doctor or clinic staff):
+the Dec 13 decision made record *entries* doctors-only and said nothing about the chart, so it is unchanged.
 - `GET /api/v1/dashboard/patients/{userId}/chart?familyMemberId=` → `{entries[]}` newest first
 - `POST /api/v1/dashboard/patients/{userId}/chart` `{tooth, surfaces?, condition, status?, note?, familyMemberId?, appointmentId?}`
 - `PUT/DELETE /api/v1/dashboard/chart/{id}`
