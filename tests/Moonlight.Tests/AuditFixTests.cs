@@ -311,7 +311,7 @@ public class RecordAttachmentTests(PostgresFixture db) : Phase2TestBase(db, new 
             request.Headers.Host = host;
         }
 
-        using var response = await Staff.Client.SendAsync(request);
+        using var response = await DoctorSession.Client.SendAsync(request);
         var text = await response.Content.ReadAsStringAsync();
         return new Resp(response.StatusCode, JsonDocument.Parse(text).RootElement.Clone());
     }
@@ -347,7 +347,7 @@ public class RecordAttachmentTests(PostgresFixture db) : Phase2TestBase(db, new 
         var otherClinicStaff = await World.LoginAsync(await World.NewStaffAsync(await World.NewClinicAsync("Other")));
         Assert.Equal(404, (int)(await otherClinicStaff.Client.GetAsync($"/api/v1/dashboard/records/{entry}/attachment")).StatusCode);
 
-        var share = await Staff.PutAsync($"/api/v1/dashboard/records/{entry}", new { kind = "Attachment", title = "X-ray", visibleToPatient = true });
+        var share = await DoctorSession.PutAsync($"/api/v1/dashboard/records/{entry}", new { kind = "Attachment", title = "X-ray", visibleToPatient = true });
         Assert.Equal(200, share.StatusCode);
         var mine = await patient.Client.GetAsync($"/api/v1/me/records/{entry}/attachment");
         Assert.Equal(200, (int)mine.StatusCode);
@@ -365,7 +365,7 @@ public class RecordAttachmentTests(PostgresFixture db) : Phase2TestBase(db, new 
         await UploadAsync(entry, "%PDF-1.4\n%second\n"u8.ToArray());
         Assert.Equal(1, FileCount());
 
-        Assert.Equal(204, (await Staff.DeleteAsync($"/api/v1/dashboard/records/{entry}")).StatusCode);
+        Assert.Equal(204, (await DoctorSession.DeleteAsync($"/api/v1/dashboard/records/{entry}")).StatusCode);
         Assert.Equal(0, FileCount());
     }
 
@@ -383,7 +383,7 @@ public class RecordAttachmentTests(PostgresFixture db) : Phase2TestBase(db, new 
         File.SetUnixFileMode(RecordsDir, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         try
         {
-            Assert.Equal(204, (await Staff.DeleteAsync($"/api/v1/dashboard/records/{entry}")).StatusCode);
+            Assert.Equal(204, (await DoctorSession.DeleteAsync($"/api/v1/dashboard/records/{entry}")).StatusCode);
             Assert.Equal(1, FileCount()); // orphaned, not deleted
         }
         finally
