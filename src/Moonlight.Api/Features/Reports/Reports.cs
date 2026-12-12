@@ -87,6 +87,10 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
 
     public async Task<RevenueReportDto> RevenueAsync(DateOnly? from, DateOnly? to, Guid? doctorId, ReportGroupBy groupBy, CancellationToken ct)
     {
+        // The money stays with the clinic admin, the same as the finance screens: reception runs the clinic's day and
+        // reads the bookings report, but what the clinic earned is not theirs to see (Ahmed, Dec 12, 2026).
+        await scope.RequireClinicAdminAsync(ct);
+
         var (zone, fromDate, toDate) = await ResolveRangeAsync(from, to, ct);
         var rows = await LoadAppointmentsAsync(zone, fromDate, toDate, doctorId, ct);
         var (start, end) = ClinicTime.DayRangeUtc(fromDate, toDate, zone);

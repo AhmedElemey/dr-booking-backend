@@ -237,7 +237,7 @@ public class ReportTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(0, bookings["bySource"].GetProperty("staff").GetInt32());
         Assert.Single((await Staff.GetAsync($"/api/v1/dashboard/reports/bookings?{query}&groupBy=Month"))["series"].EnumerateArray().Where(s => s.GetProperty("booked").GetInt32() > 0));
 
-        var revenue = await Staff.GetAsync($"/api/v1/dashboard/reports/revenue?{query}");
+        var revenue = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?{query}");
         var r = revenue["totals"];
         Assert.Equal(570m, r.GetProperty("expectedEgp").GetDecimal());
         Assert.Equal(570m, r.GetProperty("collectedEgp").GetDecimal());
@@ -247,7 +247,7 @@ public class ReportTests(PostgresFixture db) : Phase2TestBase(db)
 
         var paymentOfC = await World.WithDbAsync(x => x.Payments.AsNoTracking().FirstAsync(p => p.AppointmentId == c));
         await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentOfC.Id}/refund");
-        var after = (await Staff.GetAsync($"/api/v1/dashboard/reports/revenue?{query}"))["totals"];
+        var after = (await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?{query}"))["totals"];
         // A later refund never rewrites what was collected: net = collected - refunds.
         Assert.Equal(570m, after.GetProperty("collectedEgp").GetDecimal());
         Assert.Equal(270m, after.GetProperty("refundsEgp").GetDecimal());
@@ -268,8 +268,8 @@ public class ReportTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, (await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{payment.Id}/refund")).StatusCode);
         var refundDay = Today(Now);
 
-        var paidPeriod = (await Staff.GetAsync($"/api/v1/dashboard/reports/revenue?from={paidDay:yyyy-MM-dd}&to={paidDay:yyyy-MM-dd}"))["totals"];
-        var refundPeriod = (await Staff.GetAsync($"/api/v1/dashboard/reports/revenue?from={refundDay:yyyy-MM-dd}&to={refundDay:yyyy-MM-dd}"))["totals"];
+        var paidPeriod = (await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={paidDay:yyyy-MM-dd}&to={paidDay:yyyy-MM-dd}"))["totals"];
+        var refundPeriod = (await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={refundDay:yyyy-MM-dd}&to={refundDay:yyyy-MM-dd}"))["totals"];
 
         Assert.Equal(300m, paidPeriod.GetProperty("collectedEgp").GetDecimal());
         Assert.Equal(0m, paidPeriod.GetProperty("refundsEgp").GetDecimal());
@@ -291,7 +291,7 @@ public class ReportTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal([0xEF, 0xBB, 0xBF], bytes[..3]);
         Assert.StartsWith("period,booked,completed,cancelled,noShow", System.Text.Encoding.UTF8.GetString(bytes[3..]));
 
-        var revenueCsv = await Staff.Client.GetAsync("/api/v1/dashboard/reports/revenue?format=csv");
+        var revenueCsv = await ClinicAdmin.Client.GetAsync("/api/v1/dashboard/reports/revenue?format=csv");
         Assert.StartsWith("period,expectedEgp,collectedEgp", System.Text.Encoding.UTF8.GetString(await revenueCsv.Content.ReadAsByteArrayAsync(), 3, 33));
 
         var tooLong = await Staff.GetAsync($"/api/v1/dashboard/reports/bookings?from={today.AddDays(-400):yyyy-MM-dd}&to={today:yyyy-MM-dd}");
