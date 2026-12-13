@@ -132,7 +132,8 @@ Access: staff of a clinic and doctors see patients who have (had) an appointment
 **Writing an entry is the doctor's** (Ahmed, Dec 13, 2026): `POST /api/v1/dashboard/patients/{userId}/records`,
 `PUT/DELETE /api/v1/dashboard/records/{id}` and the attachment upload answer `403 FORBIDDEN` for reception and for the
 clinic admin, and only the doctor who wrote an entry may edit or delete it. Reading the record, the patient's medical
-info and the entry's own read are unchanged, and the access log stays the clinic admin's.
+info and the entry's own read are unchanged, and the access log stays the clinic admin's
+(what it records, who reads it and why it cannot be rewritten: [MEDICAL-RECORD-AUDIT.md](MEDICAL-RECORD-AUDIT.md)).
 - `GET /api/v1/dashboard/patients?search=&page=` → `[{id, fullName, phone, lastVisitAt, appointmentsCount}]`
 - `GET /api/v1/dashboard/patients/{userId}` → `{patient, familyMembers, medicalInfo, appointments[], records[]}`
   (`?familyMemberId=` scopes to a member)
