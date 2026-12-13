@@ -50,6 +50,9 @@ public static class ErrorCodes
     public const string PhoneTaken = "PHONE_TAKEN";
     public const string LastAdmin = "LAST_ADMIN";
     public const string MembershipExists = "MEMBERSHIP_EXISTS";
+
+    /// <summary>Removing the membership would leave booked patients with no doctor to answer for them.</summary>
+    public const string MemberHasAppointments = "MEMBER_HAS_APPOINTMENTS";
     public const string BookingLimit = "BOOKING_LIMIT";
     public const string FeatureDisabled = "FEATURE_DISABLED";
     public const string RateLimited = "RATE_LIMITED";
@@ -97,6 +100,7 @@ public static class ErrorCodes
         [PhoneTaken] = new(409, "Phone already used", "رقم الهاتف مستخدم", "An account with this phone number already exists.", "يوجد حساب بهذا الرقم بالفعل."),
         [LastAdmin] = new(409, "Last super admin", "آخر مشرف عام", "You cannot deactivate yourself or the last active super admin.", "لا يمكنك تعطيل نفسك أو آخر مشرف عام نشط."),
         [MembershipExists] = new(409, "Already on this clinic", "موجود في هذه العيادة بالفعل", "This person is already on this clinic's team.", "هذا الشخص موجود في فريق هذه العيادة بالفعل."),
+        [MemberHasAppointments] = new(409, "Appointments still booked", "لا تزال هناك مواعيد محجوزة", "This doctor still has appointments booked. Cancel or move them first.", "لا يزال لدى هذا الطبيب مواعيد محجوزة. ألغِها أو انقلها أولا."),
         [BookingLimit] = new(409, "Booking limit reached", "تم الوصول للحد الأقصى للحجوزات", "You have reached the booking limit. Cancel an upcoming booking or pick another day.", "وصلت للحد الأقصى للحجوزات. ألغِ حجزا قادما أو اختر يوما آخر."),
         [FeatureDisabled] = new(403, "Feature unavailable", "الخدمة غير متاحة", "This feature is turned off for this clinic. Please call the clinic.", "هذه الخدمة غير مفعلة لدى العيادة. من فضلك اتصل بالعيادة."),
         [RateLimited] = new(429, "Too many requests", "طلبات كثيرة", "Too many requests. Please try again later.", "طلبات كثيرة جدا. حاول مرة أخرى لاحقا."),

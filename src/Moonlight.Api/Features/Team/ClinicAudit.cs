@@ -13,6 +13,9 @@ public static class ClinicAudit
     /// <summary>Entity names are the row's own word for itself, not the route.</summary>
     public const string StaffEntity = "staffMember";
 
+    /// <summary>A person's membership of the clinic, which is not a staff row and outlives neither.</summary>
+    public const string MembershipEntity = "membership";
+
     /// <summary>An advance is audited as its own row, not as part of the staff record it was given to.</summary>
     public const string AdvanceEntity = "staffAdvance";
 

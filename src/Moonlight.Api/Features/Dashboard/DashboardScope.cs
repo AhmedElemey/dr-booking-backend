@@ -11,9 +11,44 @@ namespace Moonlight.Api.Features.Dashboard;
 // Anything outside the scope is reported as NOT_FOUND so existence is never leaked.
 public sealed class DashboardScope(MoonlightDbContext db, CurrentUser current)
 {
-    public Guid ClinicId => current.ClinicId ?? throw new ApiException(ErrorCodes.Forbidden);
+    public Guid ClinicId
+    {
+        get
+        {
+            EnsureMember();
+            return current.ClinicId ?? throw new ApiException(ErrorCodes.Forbidden);
+        }
+    }
 
-    public bool IsDoctor => current.Role == UserRole.Doctor;
+    public bool IsDoctor
+    {
+        get
+        {
+            EnsureMember();
+            return current.Role == UserRole.Doctor;
+        }
+    }
+
+    /// <summary>
+    /// The clinic a session answers for is the membership behind it. Taking that membership away ends the session there
+    /// and then: a token minted a minute ago answers 403 on the next call instead of working until it expires.
+    /// </summary>
+    private void EnsureMember()
+    {
+        var clinicId = current.ClinicId;
+        if (clinicId is not { } id)
+        {
+            return;
+        }
+
+        _member ??= db.Memberships.Any(m => m.UserId == current.Id && m.ClinicId == id);
+        if (_member != true)
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+    }
+
+    private bool? _member;
 
     public IQueryable<Doctor> Doctors()
     {

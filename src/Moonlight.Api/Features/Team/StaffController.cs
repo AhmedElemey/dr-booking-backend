@@ -56,6 +56,21 @@ public class StaffController(StaffService staff) : ControllerBase
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<StaffDto> Update(Guid id, UpdateStaffDto request, CancellationToken ct) => staff.UpdateAsync(id, request, ct);
 
+    /// <summary>
+    /// Take this person's login off the clinic, from the staff record the team screen already has. Only the membership
+    /// goes; the record, its salary and its history stay.
+    /// </summary>
+    [HttpDelete("{id:guid}/membership")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> RemoveMembership(Guid id, CancellationToken ct)
+    {
+        await staff.RemoveMembershipOfStaffAsync(id, ct);
+        return NoContent();
+    }
+
     /// <summary>Work ended on that day. The record and its history stay; the person can still be listed.</summary>
     [HttpPost("{id:guid}/end")]
     [ProducesResponseType(typeof(StaffDto), StatusCodes.Status200OK)]
