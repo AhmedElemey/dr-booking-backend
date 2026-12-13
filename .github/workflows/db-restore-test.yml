@@ -10,7 +10,7 @@ name: Database restore test
 
 on:
   schedule:
-    - cron: "0 3 1 * *" # 03:00 UTC on the first of each month
+    - cron: "0 3 * * 1" # 03:00 UTC every Monday
   workflow_dispatch:
     inputs:
       # Proves the alert path on demand: a run with this set fails on purpose, so the failure alert has to open an
