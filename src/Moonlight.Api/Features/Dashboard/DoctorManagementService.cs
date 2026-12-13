@@ -14,7 +14,11 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
 
     public async Task<List<ManagedDoctorDto>> ListAsync(CancellationToken ct)
     {
-        var doctors = await scope.Doctors().AsNoTracking().OrderBy(d => d.NameEn).ThenBy(d => d.Id).ToListAsync(ct);
+        // The list is the clinic's team as it stands. A doctor whose user is no longer on this clinic keeps his row, his
+        // services and every visit written under his name, but he is not on the team the screen works with.
+        var doctors = await scope.Doctors().AsNoTracking()
+            .Where(d => db.Memberships.Any(m => m.UserId == d.UserId && m.ClinicId == d.ClinicId))
+            .OrderBy(d => d.NameEn).ThenBy(d => d.Id).ToListAsync(ct);
         var accepted = await insurance.AcceptedByDoctorAsync(doctors.Select(d => d.Id).ToList(), ct);
         return doctors.Select(d => ToDto(d, accepted.GetValueOrDefault(d.Id) ?? [])).ToList();
     }
@@ -41,6 +45,13 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
         if (scope.IsDoctor)
         {
             EnsureDoctorEditsOnlyHisOwnWords(doctor, request);
+        }
+
+        // Publishing puts him on the public site, where patients book him. A doctor who is off the clinic's team has
+        // nobody working his diary, so the row stays for the history and cannot go back up until he is added again.
+        if (request.IsPublished == true && !await HasMembershipAsync(doctor, ct))
+        {
+            throw new ApiException(ErrorCodes.DoctorNotOnClinic);
         }
 
         var errors = new ValidationErrors()
@@ -200,6 +211,9 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private Task<bool> HasMembershipAsync(Doctor doctor, CancellationToken ct) =>
+        db.Memberships.AnyAsync(m => m.UserId == doctor.UserId && m.ClinicId == doctor.ClinicId, ct);
 
     private async Task<ManagedDoctorDto> ToDtoAsync(Doctor d, CancellationToken ct)
     {

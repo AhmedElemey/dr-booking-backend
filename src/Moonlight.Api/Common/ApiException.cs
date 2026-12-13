@@ -53,6 +53,9 @@ public static class ErrorCodes
 
     /// <summary>Removing the membership would leave booked patients with no doctor to answer for them.</summary>
     public const string MemberHasAppointments = "MEMBER_HAS_APPOINTMENTS";
+
+    /// <summary>The doctor is off the clinic's team: his row keeps the history, but he cannot go back on the public site.</summary>
+    public const string DoctorNotOnClinic = "DOCTOR_NOT_ON_CLINIC";
     public const string BookingLimit = "BOOKING_LIMIT";
     public const string FeatureDisabled = "FEATURE_DISABLED";
     public const string RateLimited = "RATE_LIMITED";
@@ -101,6 +104,7 @@ public static class ErrorCodes
         [LastAdmin] = new(409, "Last super admin", "آخر مشرف عام", "You cannot deactivate yourself or the last active super admin.", "لا يمكنك تعطيل نفسك أو آخر مشرف عام نشط."),
         [MembershipExists] = new(409, "Already on this clinic", "موجود في هذه العيادة بالفعل", "This person is already on this clinic's team.", "هذا الشخص موجود في فريق هذه العيادة بالفعل."),
         [MemberHasAppointments] = new(409, "Appointments still booked", "لا تزال هناك مواعيد محجوزة", "This doctor still has appointments booked. Cancel or move them first.", "لا يزال لدى هذا الطبيب مواعيد محجوزة. ألغِها أو انقلها أولا."),
+        [DoctorNotOnClinic] = new(409, "Doctor is off the clinic", "الطبيب خارج العيادة", "This doctor is no longer on the clinic's team, so he cannot be published. Add him back to the clinic first.", "هذا الطبيب لم يعد ضمن فريق العيادة، لذلك لا يمكن نشره. أضفه إلى العيادة أولا."),
         [BookingLimit] = new(409, "Booking limit reached", "تم الوصول للحد الأقصى للحجوزات", "You have reached the booking limit. Cancel an upcoming booking or pick another day.", "وصلت للحد الأقصى للحجوزات. ألغِ حجزا قادما أو اختر يوما آخر."),
         [FeatureDisabled] = new(403, "Feature unavailable", "الخدمة غير متاحة", "This feature is turned off for this clinic. Please call the clinic.", "هذه الخدمة غير مفعلة لدى العيادة. من فضلك اتصل بالعيادة."),
         [RateLimited] = new(429, "Too many requests", "طلبات كثيرة", "Too many requests. Please try again later.", "طلبات كثيرة جدا. حاول مرة أخرى لاحقا."),

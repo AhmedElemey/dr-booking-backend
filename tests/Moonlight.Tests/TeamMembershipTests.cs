@@ -236,6 +236,52 @@ public class TeamMembershipTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_removed_doctor_leaves_the_doctors_screen()
+    {
+        Enable(FeatureKeys.TeamManagement);
+        Assert.Contains(Doctor.Id.ToString(), (await ClinicAdmin.GetAsync("/api/v1/dashboard/doctors")).Body.GetRawText());
+
+        Assert.Equal(204, (await Remove(ClinicAdmin, Doctor.UserId)).StatusCode);
+
+        // Off the doctors screen: the list is the team as it stands, not everyone who ever worked here.
+        var list = await ClinicAdmin.GetAsync("/api/v1/dashboard/doctors");
+        Assert.Equal(200, list.StatusCode);
+        Assert.DoesNotContain(Doctor.Id.ToString(), list.Body.GetRawText());
+
+        // The row itself is still there: his record is not the membership.
+        Assert.True(await World.WithDbAsync(d => d.Doctors.AnyAsync(x => x.Id == Doctor.Id)));
+    }
+
+    [Fact]
+    public async Task A_doctor_who_is_off_the_clinic_cannot_be_published_again()
+    {
+        Enable(FeatureKeys.TeamManagement);
+        Assert.Equal(204, (await Remove(ClinicAdmin, Doctor.UserId)).StatusCode);
+
+        // The row he left behind cannot go back on the public site from the dashboard.
+        var refused = await ClinicAdmin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
+        {
+            nameAr = Doctor.NameAr,
+            nameEn = Doctor.NameEn,
+            specialtyId = Doctor.SpecialtyId,
+            isPublished = true,
+        });
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("DOCTOR_NOT_ON_CLINIC", refused.Code);
+        Assert.False(await World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == Doctor.Id).Select(x => x.IsPublished).FirstAsync()));
+
+        // Everything else on his row is still the clinic admin's to edit.
+        var bio = await ClinicAdmin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
+        {
+            nameAr = Doctor.NameAr,
+            nameEn = Doctor.NameEn,
+            bioEn = "Left the clinic in December",
+            specialtyId = Doctor.SpecialtyId,
+        });
+        Assert.Equal(200, bio.StatusCode);
+    }
+
+    [Fact]
     public async Task The_doctors_list_carries_the_user_a_removal_is_addressed_to()
     {
         Enable(FeatureKeys.TeamManagement);
