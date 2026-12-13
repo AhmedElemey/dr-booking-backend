@@ -20,6 +20,14 @@ public sealed class ApiException(string code, string? detail = null, IDictionary
 
     public static ApiException NotFound() => new(ErrorCodes.NotFound);
 
+    /// <summary>
+    /// A booking over a cap, naming which cap: <c>clinicLimit</c> (three upcoming in one clinic),
+    /// <c>accountLimit</c> (six upcoming across the platform) or <c>sameDoctorDay</c> (already booked with this doctor
+    /// that day). The patient cannot act on one combined sentence, so the client is told which rule it hit.
+    /// </summary>
+    public static ApiException BookingLimit(string reason) =>
+        new(ErrorCodes.BookingLimit, extensions: new Dictionary<string, object?> { ["reason"] = reason });
+
     /// <summary>A well-formed request that breaks a business rule: VALIDATION_FAILED with status 422.</summary>
     public static ApiException Unprocessable(string field, string message) =>
         new(ErrorCodes.ValidationFailed, errors: new Dictionary<string, string[]> { [field] = [message] }) { StatusOverride = 422 };

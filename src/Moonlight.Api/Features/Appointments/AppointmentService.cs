@@ -725,12 +725,12 @@ public sealed class AppointmentService(
         var upcoming = account.Where(a => a.Slot!.StartsAt > now);
         if (await upcoming.CountAsync(a => a.ClinicId == slot.ClinicId, ct) >= Booking.MaxUpcomingPerClinic)
         {
-            throw new ApiException(ErrorCodes.BookingLimit);
+            throw ApiException.BookingLimit("clinicLimit");
         }
 
         if (checkTotal && await upcoming.CountAsync(ct) >= Booking.MaxUpcomingPerAccount)
         {
-            throw new ApiException(ErrorCodes.BookingLimit);
+            throw ApiException.BookingLimit("accountLimit");
         }
 
         var clinicTimezone = await db.Doctors.Where(d => d.Id == slot.DoctorId).Select(d => d.Clinic!.Timezone).FirstAsync(ct);
@@ -740,7 +740,7 @@ public sealed class AppointmentService(
         var sameDay = await active.AnyAsync(a => a.Slot!.DoctorId == slot.DoctorId && a.Slot.StartsAt >= start && a.Slot.StartsAt < end, ct);
         if (sameDay)
         {
-            throw new ApiException(ErrorCodes.BookingLimit);
+            throw ApiException.BookingLimit("sameDoctorDay");
         }
     }
 
