@@ -150,6 +150,17 @@ public sealed class AdminService(
         await db.Clinics.AsNoTracking().OrderBy(c => c.NameEn).ThenBy(c => c.Id).ToPagedAsync(
             page, rows => Task.FromResult<IReadOnlyList<ClinicDto>>(rows.Select(ClinicManagementService.ToDto).ToList()), ct);
 
+    /// <summary>
+    /// One clinic by its id. The console's clinic page used to find its row by reading the first hundred clinics, so a
+    /// clinic past that point opened under a generic title (QA C-17), and an id that does not exist drew an empty page
+    /// instead of saying so (QA C-18).
+    /// </summary>
+    public async Task<ClinicDto> GetClinicAsync(Guid id, CancellationToken ct)
+    {
+        var clinic = await db.Clinics.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw ApiException.NotFound();
+        return ClinicManagementService.ToDto(clinic);
+    }
+
     public async Task<ClinicDto> CreateClinicAsync(CreateClinicDto request, CancellationToken ct)
     {
         // Adding a clinic is platform work (the console), not a clinic feature: multiBranch only decides whether the

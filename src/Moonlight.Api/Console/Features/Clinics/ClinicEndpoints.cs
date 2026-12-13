@@ -25,6 +25,10 @@ public static class ClinicEndpoints
             ReferenceData.Cities.Select(city => new CityReferenceDto(city, ReferenceData.RegionOf(city))).ToList(),
             ReferenceData.Regions));
 
+        // One clinic's own row: the clinic page reads it by id instead of scanning the first hundred (QA C-17, C-18).
+        clinics.MapGet("{id:guid}", (Guid id, AdminService admin, CancellationToken ct) =>
+            admin.GetClinicAsync(id, ct));
+
         clinics.MapGet("{id:guid}/features", (Guid id, AdminService admin, CancellationToken ct) =>
             admin.GetFeaturesAsync(id, ct));
 

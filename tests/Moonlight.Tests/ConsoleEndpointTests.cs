@@ -225,6 +225,42 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         }
     }
 
+    // QA C-17 and C-18: the clinic page found its own row by reading the first hundred clinics, so a clinic past that
+    // point opened under a generic title, and an id that does not exist drew an empty page instead of saying so.
+    [Fact]
+    public async Task The_console_reads_one_clinic_by_its_id_and_says_so_when_it_is_missing()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var phone = await CreateAdminAsync(factory, NewPhone());
+        using var client = factory.CreateClient();
+        var (challengeToken, secret) = await StartSignInAsync(client, factory, phone);
+        var verify = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeFor(secret) });
+        var session = await verify.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.GetProperty("token").GetString());
+
+        var created = await client.PostAsJsonAsync("/api/v1/console/clinics", new
+        {
+            nameAr = "عيادة",
+            nameEn = "Clinic by id",
+            addressAr = "شارع",
+            addressEn = "Street",
+            city = "Cairo",
+            phone = "0221234567",
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString();
+
+        var one = await client.GetAsync($"/api/v1/console/clinics/{id}");
+        Assert.Equal(HttpStatusCode.OK, one.StatusCode);
+        var body = await one.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Clinic by id", body.GetProperty("nameEn").GetString());
+        Assert.Equal("Cairo", body.GetProperty("city").GetString());
+
+        // An id that is not a clinic is a 404 the console can show, not an empty page.
+        var missing = await client.GetAsync($"/api/v1/console/clinics/{Guid.NewGuid()}");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
     // The same authenticator code inside its own thirty seconds is a replay, not a second sign-in.
     [Fact]
     public async Task The_same_authenticator_code_cannot_sign_in_twice()
