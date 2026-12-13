@@ -19,6 +19,40 @@ public class HealthTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         var body = await response.Content.ReadFromJsonAsync<HealthBody>();
         Assert.Equal("Healthy", body?.Status);
         Assert.Equal("Healthy", body?.Checks["database"]);
+
+        // Liveness only: the deployment's counters, OTP budget and commit are not published here.
+        var raw = await response.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("commit", raw);
+        Assert.DoesNotContain("otp", raw);
+        Assert.DoesNotContain("errors", raw);
+    }
+
+    [Fact]
+    public async Task The_details_endpoint_is_closed_without_the_ops_token()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        var client = factory.CreateClient();
+
+        // No token configured: nothing to read.
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/health/details")).StatusCode);
+
+        await using var configured = new MoonlightApiFactory(
+            db.ConnectionString,
+            settings: new Dictionary<string, string?> { ["Ops:HealthToken"] = "s3cret" });
+        var withToken = configured.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound, (await withToken.GetAsync("/health/details")).StatusCode);
+
+        withToken.DefaultRequestHeaders.Add("X-Ops-Token", "wrong");
+        Assert.Equal(HttpStatusCode.NotFound, (await withToken.GetAsync("/health/details")).StatusCode);
+
+        withToken.DefaultRequestHeaders.Remove("X-Ops-Token");
+        withToken.DefaultRequestHeaders.Add("X-Ops-Token", "s3cret");
+        var ok = await withToken.GetAsync("/health/details");
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var body = await ok.Content.ReadFromJsonAsync<DetailsBody>();
+        Assert.Equal("Healthy", body?.Status);
+        Assert.NotNull(body?.Errors);
+        Assert.NotNull(body?.Commit);
     }
 
     [Fact]
@@ -41,4 +75,6 @@ public class HealthTests(PostgresFixture db) : IClassFixture<PostgresFixture>
     }
 
     private sealed record HealthBody(string Status, Dictionary<string, string> Checks);
+
+    private sealed record DetailsBody(string Status, Dictionary<string, string> Checks, object Errors, string Commit);
 }

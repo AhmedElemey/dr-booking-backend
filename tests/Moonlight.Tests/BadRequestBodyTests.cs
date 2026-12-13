@@ -16,16 +16,23 @@ public class BadRequestBodyTests(PostgresFixture db) : IClassFixture<PostgresFix
         "/api/v1/auth/refresh",
     ];
 
+    private const string OpsToken = "test-ops-token";
+
+    // The 5xx counter lives on the ops endpoint, behind its token.
     private static async Task<int> ServerErrorsAsync(Session session)
     {
-        var health = await session.GetAsync("/health");
+        session.Client.DefaultRequestHeaders.Remove("X-Ops-Token");
+        session.Client.DefaultRequestHeaders.Add("X-Ops-Token", OpsToken);
+        var health = await session.GetAsync("/health/details");
         return health["errors"].GetProperty("sinceStart").GetInt32();
     }
 
     [Fact]
     public async Task An_empty_body_is_a_400_with_the_usual_problem_and_not_a_server_error()
     {
-        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        await using var factory = new MoonlightApiFactory(
+            db.ConnectionString,
+            settings: new Dictionary<string, string?> { ["Ops:HealthToken"] = OpsToken });
         var session = new Session(factory.CreateClient());
         var errorsBefore = await ServerErrorsAsync(session);
 
@@ -52,7 +59,9 @@ public class BadRequestBodyTests(PostgresFixture db) : IClassFixture<PostgresFix
     [Fact]
     public async Task A_body_that_is_not_json_is_a_400_too()
     {
-        await using var factory = new MoonlightApiFactory(db.ConnectionString);
+        await using var factory = new MoonlightApiFactory(
+            db.ConnectionString,
+            settings: new Dictionary<string, string?> { ["Ops:HealthToken"] = OpsToken });
         var session = new Session(factory.CreateClient());
 
         using var notJson = new StringContent("{phone:", Encoding.UTF8, "application/json");

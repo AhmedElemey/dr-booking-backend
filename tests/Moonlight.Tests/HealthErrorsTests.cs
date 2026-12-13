@@ -9,11 +9,24 @@ using Moonlight.Api.Common;
 
 namespace Moonlight.Tests;
 
-// The 5xx counter behind /health: the total since start, a rolling last hour built from one-minute slots, and the
-// numbers the hourly monitor reads off the endpoint.
+// The 5xx counter behind /health/details: the total since start, a rolling last hour built from one-minute slots, and
+// the numbers the hourly monitor reads off the endpoint. /health itself is liveness only now, so the counters live
+// behind the ops token.
 public class HealthErrorsTests(PostgresFixture db) : IClassFixture<PostgresFixture>
 {
     private static readonly DateTime Start = new(2026, 12, 4, 10, 0, 0, DateTimeKind.Utc);
+
+    private const string OpsToken = "test-ops-token";
+
+    // A client that reads the ops endpoint the way the hourly monitor does.
+    private static HttpClient Ops(MoonlightApiFactory factory)
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Ops-Token", OpsToken);
+        return client;
+    }
+
+    private static Dictionary<string, string?> WithOpsToken => new() { ["Ops:HealthToken"] = OpsToken };
 
     [Fact]
     public void Errors_in_the_same_minute_are_added_up()
@@ -58,12 +71,12 @@ public class HealthErrorsTests(PostgresFixture db) : IClassFixture<PostgresFixtu
     [Fact]
     public async Task Health_reports_the_counters()
     {
-        await using var factory = new MoonlightApiFactory(db.ConnectionString);
-        var client = factory.CreateClient();
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithOpsToken);
+        var client = Ops(factory);
 
-        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/details")).StatusCode);
 
-        var body = await client.GetFromJsonAsync<Body>("/health");
+        var body = await client.GetFromJsonAsync<Body>("/health/details");
         Assert.NotNull(body);
         Assert.NotNull(body!.Errors);
         Assert.True(body.Errors.SinceStart >= 0);
@@ -73,14 +86,14 @@ public class HealthErrorsTests(PostgresFixture db) : IClassFixture<PostgresFixtu
     [Fact]
     public async Task A_success_or_a_client_error_is_not_counted()
     {
-        await using var factory = new MoonlightApiFactory(db.ConnectionString);
-        var client = factory.CreateClient();
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithOpsToken);
+        var client = Ops(factory);
 
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/no-such-route")).StatusCode);
 
-        // Neither a 2xx nor a 404 is a 5xx, so the next /health must still report a clean counter.
-        var body = await client.GetFromJsonAsync<Body>("/health");
+        // Neither a 2xx nor a 404 is a 5xx, so the next read must still report a clean counter.
+        var body = await client.GetFromJsonAsync<Body>("/health/details");
         Assert.NotNull(body);
         Assert.Equal(0L, body!.Errors.SinceStart);
         Assert.Equal(0L, body.Errors.LastHour);
@@ -91,14 +104,15 @@ public class HealthErrorsTests(PostgresFixture db) : IClassFixture<PostgresFixtu
     {
         await using var factory = new MoonlightApiFactory(
             "Host=127.0.0.1;Port=1;Database=none;Username=none;Password=none;Timeout=2",
+            settings: WithOpsToken,
             configureServices: HealthTests.WithoutFeatureRefresher);
-        var client = factory.CreateClient();
+        var client = Ops(factory);
 
-        // The database is unreachable, so /health answers 503 - a 5xx the middleware counts. The count is written after
-        // the handler returns, so the first response still reports zeros in its own body; the second one reports it.
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health")).StatusCode);
+        // The database is unreachable, so the check answers 503 - a 5xx the middleware counts. The count is written
+        // after the handler returns, so the first response still reports zeros in its own body; the second one reports it.
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health/details")).StatusCode);
 
-        var second = await client.GetAsync("/health");
+        var second = await client.GetAsync("/health/details");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, second.StatusCode);
         var body = await second.Content.ReadFromJsonAsync<Body>();
         Assert.NotNull(body);
@@ -111,16 +125,17 @@ public class HealthErrorsTests(PostgresFixture db) : IClassFixture<PostgresFixtu
     {
         await using var factory = new MoonlightApiFactory(
             db.ConnectionString,
+            settings: WithOpsToken,
             configureServices: services => services.AddControllers().AddApplicationPart(typeof(ThrowingTestController).Assembly));
-        var client = factory.CreateClient();
+        var client = Ops(factory);
 
-        var before = await client.GetFromJsonAsync<Body>("/health");
+        var before = await client.GetFromJsonAsync<Body>("/health/details");
         Assert.NotNull(before);
 
         using var boom = await client.GetAsync("/test-only/throw");
         Assert.Equal(HttpStatusCode.InternalServerError, boom.StatusCode);
 
-        var after = await client.GetFromJsonAsync<Body>("/health");
+        var after = await client.GetFromJsonAsync<Body>("/health/details");
         Assert.NotNull(after);
         Assert.Equal(before!.Errors.SinceStart + 1, after!.Errors.SinceStart);
         Assert.Equal(before.Errors.LastHour + 1, after.Errors.LastHour);
@@ -143,7 +158,8 @@ public sealed class ThrowingTestController : ControllerBase
 
 // A business error is answered with a 4xx by the exception handler, so it is not a server failure. The booking that loses
 // the slot race gets 409 SLOT_TAKEN through an ApiException, and the counter behind /health must not move.
-public sealed class BookingConflictErrorCountTests(PostgresFixture db) : AppointmentTestBase(db)
+public sealed class BookingConflictErrorCountTests(PostgresFixture db)
+    : AppointmentTestBase(db, new Dictionary<string, string?> { ["Ops:HealthToken"] = "test-ops-token" })
 {
     [Fact]
     public async Task A_slot_taken_conflict_is_not_counted_as_an_error()
@@ -165,7 +181,10 @@ public sealed class BookingConflictErrorCountTests(PostgresFixture db) : Appoint
 
     private async Task<(long SinceStart, long LastHour)> CountersAsync()
     {
-        var body = await Factory.CreateClient().GetFromJsonAsync<HealthBodyWithErrors>("/health");
+        // The counters are on the ops endpoint now, behind the token.
+        var client = Factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Ops-Token", "test-ops-token");
+        var body = await client.GetFromJsonAsync<HealthBodyWithErrors>("/health/details");
         Assert.NotNull(body);
         Assert.Equal("Healthy", body!.Status);
         return (body.Errors.SinceStart, body.Errors.LastHour);

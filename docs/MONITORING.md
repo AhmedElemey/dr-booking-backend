@@ -19,9 +19,24 @@ GitHub pauses scheduled workflows after 60 days without repository activity. Any
 
 To point the monitor at another service, set the repository variable `HEALTH_URL`. No code change is needed.
 
-## Error counters on /health
+## Error counters on /health/details
 
-`GET /health` still answers 200 (healthy) or 503 (unhealthy), and now also reports in-process tallies:
+`GET /health` is liveness only: it answers 200 (healthy) or 503 (unhealthy) with `status` and `checks`, and nothing
+about the deployment. The tallies, the day's OTP budget and the running commit are on `GET /health/details`, which
+answers 404 unless the request carries `X-Ops-Token` equal to the service's `Ops:HealthToken` setting (and always 404
+when that setting is empty). To keep the counters in the hourly probe, set `Ops:HealthToken` on the service, add the
+same value as the repository secret `HEALTH_TOKEN`, and point `HEALTH_URL` at `/health/details`; the workflow sends
+the header when the secret exists.
+
+```json
+{
+  "status": "Healthy",
+  "checks": { "database": "Healthy" },
+  "errors": { "sinceStart": 0, "lastHour": 0 }
+}
+```
+
+The body below is the details endpoint's:
 
 ```json
 {
