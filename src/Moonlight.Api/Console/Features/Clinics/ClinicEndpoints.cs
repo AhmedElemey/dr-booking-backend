@@ -41,6 +41,11 @@ public static class ClinicEndpoints
             return Results.Created($"/api/v1/console/clinics/{created.Id}", created);
         });
 
+        // Correcting a clinic's own row: a wrong phone, a wrong address or a city the platform does not serve used to
+        // stay that way for good, because the console could only change switches and suspension (QA C-19).
+        clinics.MapPut("{id:guid}", (Guid id, CreateClinicDto request, AdminService admin, CancellationToken ct) =>
+            admin.UpdateClinicAsync(id, request, ct));
+
         clinics.MapPost("{id:guid}/suspend", (Guid id, AdminService admin, CancellationToken ct) =>
             admin.SetClinicActiveAsync(id, false, ct));
 

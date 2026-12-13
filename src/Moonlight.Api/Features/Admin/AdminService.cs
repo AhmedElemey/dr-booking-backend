@@ -187,44 +187,16 @@ public sealed class AdminService(
     {
         // Adding a clinic is platform work (the console), not a clinic feature: multiBranch only decides whether the
         // dashboard shows more than one branch, so it must never block creating the second clinic here.
-        var city = ReferenceData.Cities.FirstOrDefault(c => c.Equals(request.City?.Trim(), StringComparison.OrdinalIgnoreCase));
-        // The clinic's line is a phone number, not free text: "123" used to be accepted and then shown to patients.
-        var phoneOk = PhoneNumber.TryNormalizeClinic(request.Phone, out var phone);
-        var timezone = string.IsNullOrWhiteSpace(request.Timezone) ? Clinic.DefaultTimezone : request.Timezone.Trim();
-        // A clinic that names only its city sits in that city's governorate; naming a region overrides it.
-        var region = string.IsNullOrWhiteSpace(request.Region) ? (city is null ? null : ReferenceData.RegionOf(city)) : request.Region.Trim();
-        // A slug the supervisor typed is theirs: if another clinic already has it, say so instead of publishing this
-        // clinic under a different short link than the one typed (QA C-07). A slug derived from the name is made
-        // unique instead, because nobody chose it.
-        var requestedSlug = string.IsNullOrWhiteSpace(request.Slug) ? null : Slug.From(request.Slug, "clinic");
-        var errors = new ValidationErrors()
-            .Require(region is not null && ReferenceData.Regions.Contains(region), "region", "region must be one of: " + string.Join(", ", ReferenceData.Regions))
-            .RequireText(request.NameAr, "nameAr", 200)
-            .RequireText(request.NameEn, "nameEn", 200)
-            .RequireText(request.AddressAr, "addressAr", 500)
-            .RequireText(request.AddressEn, "addressEn", 500)
-            .Require(phoneOk, "phone", "Enter a valid Egyptian phone number, for example 0221234567 or 01012345678.")
-            .Require(city is not null, "city", "city must be one of: " + string.Join(", ", ReferenceData.Cities))
-            .Require(ClinicTime.IsValidZone(timezone), "timezone", "timezone must be a valid IANA time zone id.")
-            .Require(request.Latitude is null or (>= -90 and <= 90), "latitude", "latitude must be between -90 and 90.")
-            .Require(request.Longitude is null or (>= -180 and <= 180), "longitude", "longitude must be between -180 and 180.")
-            .Require((request.Latitude is null) == (request.Longitude is null), "latitude", "latitude and longitude must be set together.");
-        if (requestedSlug is not null && await db.Clinics.AnyAsync(c => c.Slug == requestedSlug, ct))
-        {
-            errors.Add("slug", "slug is already used by another clinic.");
-        }
-
-        errors.ThrowIfAny();
-
+        var (city, region, phone, timezone, slug) = await ValidClinicFieldsAsync(request, null, ct);
         var clinic = new Clinic
         {
             NameAr = request.NameAr!.Trim(),
             NameEn = request.NameEn!.Trim(),
-            Slug = requestedSlug ?? await UniqueClinicSlugAsync(request.NameEn!, ct),
-            Region = region!,
+            Slug = slug ?? await UniqueClinicSlugAsync(request.NameEn!, ct),
+            Region = region,
             AddressAr = request.AddressAr!.Trim(),
             AddressEn = request.AddressEn!.Trim(),
-            City = city!,
+            City = city,
             Phone = phone,
             Latitude = request.Latitude,
             Longitude = request.Longitude,
@@ -244,6 +216,106 @@ public sealed class AdminService(
         // The cached "only clinic of the deployment" changes with the first clinic.
         await overrides.RefreshAsync(ct);
         return ClinicManagementService.ToDto(clinic);
+    }
+
+    /// <summary>
+    /// Correcting a clinic's own row: the console could change a clinic's switches and suspend it, and nothing else,
+    /// so a clinic with a wrong phone or a city the platform does not serve stayed that way for patients (QA C-19).
+    /// The rules are the create rules, and the change goes into the audit trail with what it replaced.
+    /// </summary>
+    public async Task<ClinicDto> UpdateClinicAsync(Guid id, CreateClinicDto request, CancellationToken ct)
+    {
+        var clinic = await db.Clinics.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw ApiException.NotFound();
+        var (city, region, phone, timezone, slug) = await ValidClinicFieldsAsync(request, clinic, ct);
+        var before = new
+        {
+            nameAr = clinic.NameAr,
+            nameEn = clinic.NameEn,
+            slug = clinic.Slug,
+            city = clinic.City,
+            region = clinic.Region,
+            phone = clinic.Phone,
+            timezone = clinic.Timezone,
+            addressAr = clinic.AddressAr,
+            addressEn = clinic.AddressEn,
+        };
+
+        clinic.NameAr = request.NameAr!.Trim();
+        clinic.NameEn = request.NameEn!.Trim();
+        // A slug left empty keeps the short link the clinic already publishes; a new one has to be free.
+        clinic.Slug = slug ?? clinic.Slug;
+        clinic.Region = region;
+        clinic.AddressAr = request.AddressAr!.Trim();
+        clinic.AddressEn = request.AddressEn!.Trim();
+        clinic.City = city;
+        clinic.Phone = phone;
+        clinic.Latitude = request.Latitude;
+        clinic.Longitude = request.Longitude;
+        clinic.Timezone = timezone;
+
+        audit.Add(await ActorAsync(ct), "clinic.updated", clinic.Id, new
+        {
+            before,
+            after = new
+            {
+                nameAr = clinic.NameAr,
+                nameEn = clinic.NameEn,
+                slug = clinic.Slug,
+                city = clinic.City,
+                region = clinic.Region,
+                phone = clinic.Phone,
+                timezone = clinic.Timezone,
+                addressAr = clinic.AddressAr,
+                addressEn = clinic.AddressEn,
+            },
+        });
+        await db.SaveChangesAsync(ct);
+        return ClinicManagementService.ToDto(clinic);
+    }
+
+    /// <summary>
+    /// The fields a clinic is created or corrected with, checked against the platform's own lists. `existing` is the
+    /// clinic being corrected: its own slug is not a clash with itself, and a form that leaves the time zone empty
+    /// keeps the zone the clinic already answers in.
+    /// </summary>
+    private async Task<(string City, string Region, string Phone, string Timezone, string? Slug)> ValidClinicFieldsAsync(
+        CreateClinicDto request,
+        Clinic? existing,
+        CancellationToken ct)
+    {
+        var city = ReferenceData.Cities.FirstOrDefault(c => c.Equals(request.City?.Trim(), StringComparison.OrdinalIgnoreCase));
+        // The clinic's line is a phone number, not free text: "123" used to be accepted and then shown to patients.
+        var phoneOk = PhoneNumber.TryNormalizeClinic(request.Phone, out var phone);
+        // A clinic in Alexandria is not moved to the platform default by a form that did not carry its zone.
+        var timezone = string.IsNullOrWhiteSpace(request.Timezone)
+            ? existing?.Timezone ?? Clinic.DefaultTimezone
+            : request.Timezone.Trim();
+        // A clinic that names only its city sits in that city's governorate; naming a region overrides it.
+        var region = string.IsNullOrWhiteSpace(request.Region) ? (city is null ? null : ReferenceData.RegionOf(city)) : request.Region.Trim();
+        // A slug the supervisor typed is theirs: if another clinic already has it, say so instead of publishing this
+        // clinic under a different short link than the one typed (QA C-07). A slug derived from the name is made
+        // unique instead, because nobody chose it.
+        var requestedSlug = string.IsNullOrWhiteSpace(request.Slug) ? null : Slug.From(request.Slug, "clinic");
+        var errors = new ValidationErrors()
+            .Require(region is not null && ReferenceData.Regions.Contains(region), "region", "region must be one of: " + string.Join(", ", ReferenceData.Regions))
+            .RequireText(request.NameAr, "nameAr", 200)
+            .RequireText(request.NameEn, "nameEn", 200)
+            .RequireText(request.AddressAr, "addressAr", 500)
+            .RequireText(request.AddressEn, "addressEn", 500)
+            .Require(phoneOk, "phone", "Enter a valid Egyptian phone number, for example 0221234567 or 01012345678.")
+            .Require(city is not null, "city", "city must be one of: " + string.Join(", ", ReferenceData.Cities))
+            .Require(ClinicTime.IsValidZone(timezone), "timezone", "timezone must be a valid IANA time zone id.")
+            .Require(request.Latitude is null or (>= -90 and <= 90), "latitude", "latitude must be between -90 and 90.")
+            .Require(request.Longitude is null or (>= -180 and <= 180), "longitude", "longitude must be between -180 and 180.")
+            .Require((request.Latitude is null) == (request.Longitude is null), "latitude", "latitude and longitude must be set together.");
+        if (requestedSlug is not null
+            && await db.Clinics.AnyAsync(c => c.Slug == requestedSlug && (existing == null || c.Id != existing.Id), ct))
+        {
+            errors.Add("slug", "slug is already used by another clinic.");
+        }
+
+        errors.ThrowIfAny();
+        return (city!, region!, phone, timezone, requestedSlug);
     }
 
     public async Task<ClinicDto> SetClinicActiveAsync(Guid id, bool? isActive, CancellationToken ct)
