@@ -296,7 +296,7 @@ public class RecordAttachmentTests(PostgresFixture db) : Phase2TestBase(db, new 
         Enable(FeatureKeys.PatientRecords);
         var patient = await World.NewPatientAsync();
         await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
-        var entry = await (author ?? Staff).PostAsync($"/api/v1/dashboard/patients/{patient.User!.Id}/records", new { kind = "Attachment", title = "X-ray", visibleToPatient = visible });
+        var entry = await (author ?? DoctorSession).PostAsync($"/api/v1/dashboard/patients/{patient.User!.Id}/records", new { kind = "Attachment", title = "X-ray", visibleToPatient = visible });
         Assert.Equal(201, entry.StatusCode);
         return (patient, patient.User.Id, entry.Id);
     }
@@ -311,7 +311,7 @@ public class RecordAttachmentTests(PostgresFixture db) : Phase2TestBase(db, new 
             request.Headers.Host = host;
         }
 
-        using var response = await Staff.Client.SendAsync(request);
+        using var response = await DoctorSession.Client.SendAsync(request);
         var text = await response.Content.ReadAsStringAsync();
         return new Resp(response.StatusCode, JsonDocument.Parse(text).RootElement.Clone());
     }
@@ -347,7 +347,7 @@ public class RecordAttachmentTests(PostgresFixture db) : Phase2TestBase(db, new 
         var otherClinicStaff = await World.LoginAsync(await World.NewStaffAsync(await World.NewClinicAsync("Other")));
         Assert.Equal(404, (int)(await otherClinicStaff.Client.GetAsync($"/api/v1/dashboard/records/{entry}/attachment")).StatusCode);
 
-        var share = await Staff.PutAsync($"/api/v1/dashboard/records/{entry}", new { kind = "Attachment", title = "X-ray", visibleToPatient = true });
+        var share = await DoctorSession.PutAsync($"/api/v1/dashboard/records/{entry}", new { kind = "Attachment", title = "X-ray", visibleToPatient = true });
         Assert.Equal(200, share.StatusCode);
         var mine = await patient.Client.GetAsync($"/api/v1/me/records/{entry}/attachment");
         Assert.Equal(200, (int)mine.StatusCode);
@@ -365,7 +365,7 @@ public class RecordAttachmentTests(PostgresFixture db) : Phase2TestBase(db, new 
         await UploadAsync(entry, "%PDF-1.4\n%second\n"u8.ToArray());
         Assert.Equal(1, FileCount());
 
-        Assert.Equal(204, (await Staff.DeleteAsync($"/api/v1/dashboard/records/{entry}")).StatusCode);
+        Assert.Equal(204, (await DoctorSession.DeleteAsync($"/api/v1/dashboard/records/{entry}")).StatusCode);
         Assert.Equal(0, FileCount());
     }
 
@@ -383,7 +383,7 @@ public class RecordAttachmentTests(PostgresFixture db) : Phase2TestBase(db, new 
         File.SetUnixFileMode(RecordsDir, UnixFileMode.UserRead | UnixFileMode.UserExecute);
         try
         {
-            Assert.Equal(204, (await Staff.DeleteAsync($"/api/v1/dashboard/records/{entry}")).StatusCode);
+            Assert.Equal(204, (await DoctorSession.DeleteAsync($"/api/v1/dashboard/records/{entry}")).StatusCode);
             Assert.Equal(1, FileCount()); // orphaned, not deleted
         }
         finally
@@ -406,7 +406,7 @@ public class FamilySoftDeleteTests(PostgresFixture db) : Phase2TestBase(db)
         var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(2))).Id, familyMemberId = member.Id });
         Assert.Equal(201, booked.StatusCode);
         var userId = patient.User!.Id;
-        var diagnosis = await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { familyMemberId = member.Id, kind = "Diagnosis", title = "Caries", visibleToPatient = true });
+        var diagnosis = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/records", new { familyMemberId = member.Id, kind = "Diagnosis", title = "Caries", visibleToPatient = true });
         Assert.Equal(201, diagnosis.StatusCode);
         await Staff.PutAsync($"/api/v1/dashboard/patients/{userId}/medical-info", new { familyMemberId = member.Id, bloodType = "A-" });
         Assert.Equal(201, (await patient.PostAsync("/api/v1/waiting-list", new { doctorId = Doctor.Id, date = Today(Now).AddDays(5).ToString("yyyy-MM-dd"), familyMemberId = member.Id })).StatusCode);

@@ -201,6 +201,7 @@ public sealed partial class RecordsService(
 
     public async Task<RecordDto> CreateRecordAsync(Guid userId, RecordInputDto request, CancellationToken ct)
     {
+        RequireDoctor();
         ValidateRecord(request);
         await RequirePatientAsync(userId, ct);
         var signedByGuardian = false;
@@ -252,6 +253,7 @@ public sealed partial class RecordsService(
 
     public async Task<RecordDto> UpdateRecordAsync(Guid id, RecordInputDto request, CancellationToken ct)
     {
+        RequireDoctor();
         ValidateRecord(request);
         var entry = await LoadEditableAsync(id, ct);
         EnsureNotLocked(entry);
@@ -267,6 +269,7 @@ public sealed partial class RecordsService(
 
     public async Task DeleteRecordAsync(Guid id, CancellationToken ct)
     {
+        RequireDoctor();
         var entry = await LoadEditableAsync(id, ct);
         EnsureNotLocked(entry);
         var file = entry.AttachmentFile;
@@ -281,6 +284,7 @@ public sealed partial class RecordsService(
 
     public async Task<string> UploadAttachmentAsync(Guid id, IFormFile? file, CancellationToken ct)
     {
+        RequireDoctor();
         var entry = await LoadEditableAsync(id, ct);
         EnsureNotLocked(entry);
         if (file is null || file.Length == 0)
@@ -515,6 +519,16 @@ public sealed partial class RecordsService(
     }
 
     // The author or clinic staff may change an entry; other doctors may read it only.
+    // Writing the record itself is the doctor's work. Reception and the clinic admin can read a patient's record and
+    // its access log; the entries, their edits, their deletions and their files are written by a doctor.
+    private void RequireDoctor()
+    {
+        if (!scope.IsDoctor)
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+    }
+
     private async Task<PatientRecordEntry> LoadEditableAsync(Guid id, CancellationToken ct)
     {
         var clinicId = scope.ClinicId;
