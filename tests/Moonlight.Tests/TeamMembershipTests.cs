@@ -207,4 +207,43 @@ public class TeamMembershipTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.NotEqual(201, attempt.StatusCode);
         Assert.False(await World.WithDbAsync(d => d.Slots.AnyAsync(x => x.Id == slot.Id)));
     }
+
+    [Fact]
+    public async Task A_slot_whose_only_booking_was_cancelled_is_blocked_not_left_open()
+    {
+        Enable(FeatureKeys.TeamManagement);
+        var patient = await World.NewPatientAsync();
+        var slot = await SlotAsync(TimeSpan.FromHours(5), Doctor);
+        var appointment = await World.BookAsync(patient, slot);
+        Assert.Equal(200, (await ClinicAdmin.PostAsync($"{Dash(appointment)}/cancel", new { reason = "test" })).StatusCode);
+
+        Assert.Equal(204, (await Remove(ClinicAdmin, Doctor.UserId)).StatusCode);
+
+        // The cancelled booking is history and stays; the slot it sat in is closed so nobody books on a doctor who is
+        // no longer at the clinic.
+        var stored = await World.WithDbAsync(d => d.Slots.AsNoTracking().FirstAsync(x => x.Id == slot.Id));
+        Assert.Equal(SlotStatus.Blocked, stored.Status);
+        var cancelled = await World.WithDbAsync(d => d.Appointments.AsNoTracking().FirstAsync(a => a.Id == appointment));
+        Assert.Equal(AppointmentStatus.Cancelled, cancelled.Status);
+
+        // And the staff cannot book on it any more.
+        var staffAttempt = await Staff.PostAsync("/api/v1/dashboard/appointments", new
+        {
+            patientUserId = patient.User!.Id,
+            slotId = slot.Id,
+        });
+        Assert.NotEqual(201, staffAttempt.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_doctors_list_carries_the_user_a_removal_is_addressed_to()
+    {
+        Enable(FeatureKeys.TeamManagement);
+
+        var list = await ClinicAdmin.GetAsync("/api/v1/dashboard/doctors");
+
+        Assert.Equal(200, list.StatusCode);
+        var mine = list.Body.EnumerateArray().First(d => d.GetProperty("id").GetGuid() == Doctor.Id);
+        Assert.Equal(Doctor.UserId, mine.GetProperty("userId").GetGuid());
+    }
 }

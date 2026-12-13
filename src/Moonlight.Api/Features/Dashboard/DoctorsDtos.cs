@@ -3,6 +3,8 @@ namespace Moonlight.Api.Features.Dashboard;
 public sealed record ManagedDoctorDto(
     Guid Id,
     Guid ClinicId,
+    // The person behind the doctor: what a removal of their membership is addressed to.
+    Guid UserId,
     Guid SpecialtyId,
     string Slug,
     string NameAr,
