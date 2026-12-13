@@ -15,8 +15,8 @@ public static class ClinicEndpoints
     {
         var clinics = api.MapGroup("clinics").WithTags("Clinics");
 
-        clinics.MapGet("", (AdminService admin, int? page, int? pageSize, CancellationToken ct) =>
-            admin.ListClinicsAsync(PageRequest.Create(page, pageSize), ct));
+        clinics.MapGet("", (AdminService admin, int? page, int? pageSize, string? q, bool? isActive, CancellationToken ct) =>
+            admin.ListClinicsAsync(PageRequest.Create(page, pageSize), q, isActive, ct));
 
         // What a new clinic's city and governorate may be, and which governorate each city sits in. The console offers
         // these as lists instead of free text (QA C-02): a city typed by hand was only refused after submit, and the

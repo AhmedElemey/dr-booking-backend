@@ -322,6 +322,57 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         Assert.Equal("smile-care-clinic-2", (await third.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("slug").GetString());
     }
 
+    // QA C-20: the console listed every clinic with no way to search or to filter by state, so with more than a
+    // screenful managing them meant scrolling.
+    [Fact]
+    public async Task The_console_searches_and_filters_the_clinic_list()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var phone = await CreateAdminAsync(factory, NewPhone());
+        using var client = factory.CreateClient();
+        var (challengeToken, secret) = await StartSignInAsync(client, factory, phone);
+        var verify = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeFor(secret) });
+        var session = await verify.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.GetProperty("token").GetString());
+
+        // The database is shared with the other cases in this class, so the term is unique to this one.
+        var token = Guid.NewGuid().ToString("N")[..8];
+
+        async Task<string> Create(string nameEn, string city)
+        {
+            var created = await client.PostAsJsonAsync("/api/v1/console/clinics", new
+            {
+                nameAr = "عيادة",
+                nameEn,
+                addressAr = "شارع",
+                addressEn = "Street",
+                city,
+                phone = "0221234567",
+            });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+        }
+
+        var smile = await Create($"Smile Care {token}", "Cairo");
+        var other = await Create($"Night Dental {token}", "Mansoura");
+        await client.PostAsync($"/api/v1/console/clinics/{other}/suspend", null);
+
+        // The term matches the name; the total follows the filter rather than the whole platform.
+        var byName = await client.GetFromJsonAsync<JsonElement>($"/api/v1/console/clinics?q={token}");
+        Assert.Equal(2, byName.GetProperty("totalCount").GetInt32());
+        Assert.Equal(2, byName.GetProperty("items").GetArrayLength());
+
+        // The city is searchable too, whatever the case.
+        var byCity = await client.GetFromJsonAsync<JsonElement>("/api/v1/console/clinics?q=MANSOurA");
+        Assert.Contains(byCity.GetProperty("items").EnumerateArray(), c => c.GetProperty("id").GetString() == other);
+
+        // The state filter answers only the clinics in that state.
+        var active = await client.GetFromJsonAsync<JsonElement>($"/api/v1/console/clinics?q={token}&isActive=true");
+        Assert.Equal(new[] { smile }, active.GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetString()).ToArray());
+        var suspended = await client.GetFromJsonAsync<JsonElement>($"/api/v1/console/clinics?q={token}&isActive=false");
+        Assert.Equal(new[] { other }, suspended.GetProperty("items").EnumerateArray().Select(c => c.GetProperty("id").GetString()).ToArray());
+    }
+
     // The same authenticator code inside its own thirty seconds is a replay, not a second sign-in.
     [Fact]
     public async Task The_same_authenticator_code_cannot_sign_in_twice()

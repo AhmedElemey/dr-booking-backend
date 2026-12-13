@@ -24,8 +24,8 @@ public class AdminController(AdminService admin) : ControllerBase
     [HttpGet("clinics")]
     [ProducesResponseType(typeof(PagedResult<ClinicDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
-    public Task<PagedResult<ClinicDto>> ListClinics(int? page, int? pageSize, CancellationToken ct) =>
-        admin.ListClinicsAsync(PageRequest.Create(page, pageSize), ct);
+    public Task<PagedResult<ClinicDto>> ListClinics(int? page, int? pageSize, string? q, bool? isActive, CancellationToken ct) =>
+        admin.ListClinicsAsync(PageRequest.Create(page, pageSize), q, isActive, ct);
 
     /// <summary>Effective feature flags of one clinic: deployment defaults plus the super admin's overrides, and its deposit amount.</summary>
     [HttpGet("clinics/{id:guid}/features")]
