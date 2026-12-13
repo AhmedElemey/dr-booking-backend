@@ -1094,4 +1094,101 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
             HttpStatusCode.NotFound,
             (await client.DeleteAsync($"/api/v1/admin/users/{userId}/clinics/{console.ClinicId}")).StatusCode);
     }
+
+    // QA C-19: the console could change a clinic's switches and suspend it, and nothing else, so a clinic whose phone
+    // number could not be reached stayed that way for patients and support, with no screen to correct it.
+    [Fact]
+    public async Task The_console_corrects_a_clinic_row_and_records_what_it_replaced()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var phone = await CreateAdminAsync(factory, NewPhone());
+        using var client = factory.CreateClient();
+        var (challengeToken, secret) = await StartSignInAsync(client, factory, phone);
+        var verify = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeFor(secret) });
+        var session = await verify.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.GetProperty("token").GetString());
+
+        var created = await client.PostAsJsonAsync("/api/v1/console/clinics", new
+        {
+            nameAr = "عيادة",
+            nameEn = "Clinic to correct",
+            addressAr = "شارع",
+            addressEn = "Street",
+            city = "Cairo",
+            phone = "0221234567",
+            slug = "clinic-to-correct",
+            timezone = "Africa/Tripoli",
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var clinic = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var id = clinic.GetProperty("id").GetString();
+        // The clinic's line is stored as a number, not as it was typed.
+        Assert.Equal("+20221234567", clinic.GetProperty("phone").GetString());
+
+        var updated = await client.PutAsJsonAsync($"/api/v1/console/clinics/{id}", new
+        {
+            nameAr = "عيادة مصححة",
+            nameEn = "Clinic corrected",
+            addressAr = "شارع آخر",
+            addressEn = "Another street",
+            city = "Mansoura",
+            phone = "0501234567",
+        });
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        var body = await updated.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("+20501234567", body.GetProperty("phone").GetString());
+        Assert.Equal("Mansoura", body.GetProperty("city").GetString());
+        // The governorate follows the new city, the short link it already publishes is untouched, and a form that
+        // carried no time zone did not move the clinic back to the platform default.
+        Assert.Equal("Dakahlia", body.GetProperty("region").GetString());
+        Assert.Equal("clinic-to-correct", body.GetProperty("slug").GetString());
+        Assert.Equal("Africa/Tripoli", body.GetProperty("timezone").GetString());
+
+        // The change is in the clinic's audit trail, with the phone it replaced.
+        var trail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/console/audit?clinicId={id}");
+        var entry = trail.GetProperty("items").EnumerateArray().First(e => e.GetProperty("action").GetString() == "clinic.updated");
+        var details = entry.GetProperty("details").GetRawText();
+        Assert.Contains("+20221234567", details);
+        Assert.Contains("+20501234567", details);
+
+        // "123" is not a phone number on an edit either (the create rules apply here too).
+        var notAPhone = await client.PutAsJsonAsync($"/api/v1/console/clinics/{id}", new
+        {
+            nameAr = "عيادة",
+            nameEn = "Clinic corrected",
+            addressAr = "شارع",
+            addressEn = "Street",
+            city = "Cairo",
+            phone = "123",
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, notAPhone.StatusCode);
+        var refused = await notAPhone.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("VALIDATION_FAILED", refused.GetProperty("code").GetString());
+        Assert.True(refused.GetProperty("errors").TryGetProperty("phone", out _), "the phone field carries the reason");
+
+        // A city the platform does not serve is refused, like it is on create.
+        var bad = await client.PutAsJsonAsync($"/api/v1/console/clinics/{id}", new
+        {
+            nameAr = "عيادة",
+            nameEn = "Clinic corrected",
+            addressAr = "شارع",
+            addressEn = "Street",
+            city = "Nowhere",
+            phone = "0501234567",
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", (await bad.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        // An unknown clinic is a 404, not a new clinic.
+        var missing = await client.PutAsJsonAsync($"/api/v1/console/clinics/{Guid.NewGuid()}", new
+        {
+            nameAr = "عيادة",
+            nameEn = "Clinic",
+            addressAr = "شارع",
+            addressEn = "Street",
+            city = "Cairo",
+            phone = "0221234567",
+        });
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
 }
