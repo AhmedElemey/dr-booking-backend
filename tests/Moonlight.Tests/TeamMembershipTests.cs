@@ -207,4 +207,89 @@ public class TeamMembershipTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.NotEqual(201, attempt.StatusCode);
         Assert.False(await World.WithDbAsync(d => d.Slots.AnyAsync(x => x.Id == slot.Id)));
     }
+
+    [Fact]
+    public async Task A_slot_whose_only_booking_was_cancelled_is_blocked_not_left_open()
+    {
+        Enable(FeatureKeys.TeamManagement);
+        var patient = await World.NewPatientAsync();
+        var slot = await SlotAsync(TimeSpan.FromHours(5), Doctor);
+        var appointment = await World.BookAsync(patient, slot);
+        Assert.Equal(200, (await ClinicAdmin.PostAsync($"{Dash(appointment)}/cancel", new { reason = "test" })).StatusCode);
+
+        Assert.Equal(204, (await Remove(ClinicAdmin, Doctor.UserId)).StatusCode);
+
+        // The cancelled booking is history and stays; the slot it sat in is closed so nobody books on a doctor who is
+        // no longer at the clinic.
+        var stored = await World.WithDbAsync(d => d.Slots.AsNoTracking().FirstAsync(x => x.Id == slot.Id));
+        Assert.Equal(SlotStatus.Blocked, stored.Status);
+        var cancelled = await World.WithDbAsync(d => d.Appointments.AsNoTracking().FirstAsync(a => a.Id == appointment));
+        Assert.Equal(AppointmentStatus.Cancelled, cancelled.Status);
+
+        // And the staff cannot book on it any more.
+        var staffAttempt = await Staff.PostAsync("/api/v1/dashboard/appointments", new
+        {
+            patientUserId = patient.User!.Id,
+            slotId = slot.Id,
+        });
+        Assert.NotEqual(201, staffAttempt.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_removed_doctor_leaves_the_doctors_screen()
+    {
+        Enable(FeatureKeys.TeamManagement);
+        Assert.Contains(Doctor.Id.ToString(), (await ClinicAdmin.GetAsync("/api/v1/dashboard/doctors")).Body.GetRawText());
+
+        Assert.Equal(204, (await Remove(ClinicAdmin, Doctor.UserId)).StatusCode);
+
+        // Off the doctors screen: the list is the team as it stands, not everyone who ever worked here.
+        var list = await ClinicAdmin.GetAsync("/api/v1/dashboard/doctors");
+        Assert.Equal(200, list.StatusCode);
+        Assert.DoesNotContain(Doctor.Id.ToString(), list.Body.GetRawText());
+
+        // The row itself is still there: his record is not the membership.
+        Assert.True(await World.WithDbAsync(d => d.Doctors.AnyAsync(x => x.Id == Doctor.Id)));
+    }
+
+    [Fact]
+    public async Task A_doctor_who_is_off_the_clinic_cannot_be_published_again()
+    {
+        Enable(FeatureKeys.TeamManagement);
+        Assert.Equal(204, (await Remove(ClinicAdmin, Doctor.UserId)).StatusCode);
+
+        // The row he left behind cannot go back on the public site from the dashboard.
+        var refused = await ClinicAdmin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
+        {
+            nameAr = Doctor.NameAr,
+            nameEn = Doctor.NameEn,
+            specialtyId = Doctor.SpecialtyId,
+            isPublished = true,
+        });
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("DOCTOR_NOT_ON_CLINIC", refused.Code);
+        Assert.False(await World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == Doctor.Id).Select(x => x.IsPublished).FirstAsync()));
+
+        // Everything else on his row is still the clinic admin's to edit.
+        var bio = await ClinicAdmin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
+        {
+            nameAr = Doctor.NameAr,
+            nameEn = Doctor.NameEn,
+            bioEn = "Left the clinic in December",
+            specialtyId = Doctor.SpecialtyId,
+        });
+        Assert.Equal(200, bio.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_doctors_list_carries_the_user_a_removal_is_addressed_to()
+    {
+        Enable(FeatureKeys.TeamManagement);
+
+        var list = await ClinicAdmin.GetAsync("/api/v1/dashboard/doctors");
+
+        Assert.Equal(200, list.StatusCode);
+        var mine = list.Body.EnumerateArray().First(d => d.GetProperty("id").GetGuid() == Doctor.Id);
+        Assert.Equal(Doctor.UserId, mine.GetProperty("userId").GetGuid());
+    }
 }

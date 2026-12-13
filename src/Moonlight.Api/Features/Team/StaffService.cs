@@ -375,6 +375,22 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
                 .Where(s => s.DoctorId == id && s.StartsAt >= now && !db.Appointments.Any(a => a.SlotId == s.Id))
                 .ToListAsync(ct);
             db.Slots.RemoveRange(openSlots);
+
+            // A slot whose only booking was cancelled still sits in this doctor's day. It stays in the books - the
+            // cancelled appointment is history - but it is blocked, so the staff cannot book anyone onto a doctor the
+            // clinic has taken off.
+            var cancelledOnly = await db.Slots
+                .Where(s => s.DoctorId == id && s.StartsAt >= now
+                    && db.Appointments.Any(a => a.SlotId == s.Id)
+                    && !db.Appointments.Any(a => a.SlotId == s.Id
+                        && (a.Status == AppointmentStatus.Pending
+                            || a.Status == AppointmentStatus.Confirmed
+                            || a.Status == AppointmentStatus.CheckedIn)))
+                .ToListAsync(ct);
+            foreach (var slot in cancelledOnly)
+            {
+                slot.Status = SlotStatus.Blocked;
+            }
         }
 
         var staff = await db.StaffMembers.FirstOrDefaultAsync(s => s.ClinicId == clinicId && s.MembershipId == membership.Id, ct);
