@@ -1,7 +1,7 @@
 # Backup and restore
 
 The clinic database is backed up on two daily scheduled slots, 02:00 and 12:00 UTC, as an encrypted
-dump that you own, and a monthly workflow proves the stored backup can actually be restored. Neither job keeps a copy in GitHub.
+dump that you own, and a weekly workflow proves the stored backup can actually be restored. Neither job keeps a copy in GitHub.
 
 ## The short version
 
@@ -15,7 +15,7 @@ Two layers, because they answer different failures:
    weeks later. It is encrypted on the runner, so the bucket never holds readable patient data.
 
 Every dump is uploaded with a small manifest: the tables it holds and how many rows each one had at
-dump time. A monthly restore test downloads the newest dump and its manifest, decrypts both, restores
+dump time. A weekly restore test downloads the newest dump and its manifest, decrypts both, restores
 the dump into a throwaway database, checks the result against the manifest, and then deletes that
 database whether the test passed or failed. It never connects to production, so a migration deployed
 after the dump cannot fail it (it did, on 2026-12-06: the finance tables landed hours after that
@@ -164,7 +164,7 @@ Run `dotnet ef database update` afterwards if the dump predates a migration prod
 
 ## What the restore test proves
 
-`.github/workflows/db-restore-test.yml` runs on the first of each month at 03:00 UTC and on demand
+`.github/workflows/db-restore-test.yml` runs every Monday at 03:00 UTC and on demand
 with *Run workflow*. It proves the newest dump restores to what it held:
 
 - The manifest that the backup wrote beside the dump (`daily/latest.manifest.age`, refreshed on every
