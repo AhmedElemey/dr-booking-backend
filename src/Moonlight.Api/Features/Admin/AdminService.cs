@@ -146,9 +146,31 @@ public sealed class AdminService(
         await db.Users.AsNoTracking().Where(u => u.Id == current.Id).Select(u => u.Email).FirstOrDefaultAsync(ct)
         ?? current.Id.ToString();
 
-    public async Task<PagedResult<ClinicDto>> ListClinicsAsync(PageRequest page, CancellationToken ct) =>
-        await db.Clinics.AsNoTracking().OrderBy(c => c.NameEn).ThenBy(c => c.Id).ToPagedAsync(
+    /// <summary>
+    /// The platform's clinics, optionally narrowed by a search term (a name, a slug or a city) and by whether the clinic
+    /// is active. The console had neither, so managing more than a screenful meant scrolling (QA C-20).
+    /// </summary>
+    public async Task<PagedResult<ClinicDto>> ListClinicsAsync(PageRequest page, string? search, bool? isActive, CancellationToken ct)
+    {
+        var query = db.Clinics.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim();
+            query = query.Where(c =>
+                EF.Functions.ILike(c.NameEn, $"%{term}%")
+                || EF.Functions.ILike(c.NameAr, $"%{term}%")
+                || EF.Functions.ILike(c.Slug, $"%{term}%")
+                || EF.Functions.ILike(c.City, $"%{term}%"));
+        }
+
+        if (isActive is { } active)
+        {
+            query = query.Where(c => c.IsActive == active);
+        }
+
+        return await query.OrderBy(c => c.NameEn).ThenBy(c => c.Id).ToPagedAsync(
             page, rows => Task.FromResult<IReadOnlyList<ClinicDto>>(rows.Select(ClinicManagementService.ToDto).ToList()), ct);
+    }
 
     /// <summary>
     /// One clinic by its id. The console's clinic page used to find its row by reading the first hundred clinics, so a
