@@ -302,7 +302,8 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         var error = await second.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("VALIDATION_FAILED", error.GetProperty("code").GetString());
         Assert.True(error.GetProperty("errors").TryGetProperty("slug", out var slugErrors));
-        Assert.Contains("already used", slugErrors[0].GetString());
+        // The message the console shows under the field reads as a sentence, capital letter and all.
+        Assert.StartsWith("Slug is already used by another clinic.", slugErrors[0].GetString());
 
         // Nothing was published under the suffixed slug the supervisor never asked for.
         var list = await client.GetFromJsonAsync<JsonElement>("/api/v1/console/clinics");

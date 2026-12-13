@@ -311,7 +311,7 @@ public sealed class AdminService(
         if (requestedSlug is not null
             && await db.Clinics.AnyAsync(c => c.Slug == requestedSlug && (existing == null || c.Id != existing.Id), ct))
         {
-            errors.Add("slug", "slug is already used by another clinic.");
+            errors.Add("slug", "Slug is already used by another clinic.");
         }
 
         errors.ThrowIfAny();
