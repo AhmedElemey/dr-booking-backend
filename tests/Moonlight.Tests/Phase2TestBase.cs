@@ -53,7 +53,8 @@ public abstract class Phase2TestBase(PostgresFixture db, Dictionary<string, stri
             ["isActive"] = true,
         };
         tweak?.Invoke(body);
-        var response = await Staff.PostAsync("/api/v1/dashboard/coupons", body);
+        // A coupon is the clinic admin's write (Ahmed, Dec 13, 2026).
+        var response = await ClinicAdmin.PostAsync("/api/v1/dashboard/coupons", body);
         Assert.Equal(201, response.StatusCode);
         return response.Id;
     }

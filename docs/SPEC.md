@@ -73,7 +73,9 @@ One role per user in v1 (a doctor cannot also be a patient with the same phone).
 | View appointments | – | own | own (their `doctorId`) | all doctors in their clinic | – |
 | Create appointment on behalf of a patient | – | – | own | clinic's doctors | – |
 | Cancel / reschedule / complete / no-show | – | own (cancel/reschedule only, within window) | own | clinic's doctors | – |
-| Edit doctor profile and services; create, bulk-create, block, unblock, remove slots | – | – | own | clinic's doctors | – |
+| Edit doctor profile | – | – | own | clinic's doctors | – |
+| Edit the clinic's services (its price list) | – | – | – | admin only | – |
+| Create, bulk-create, block, unblock, remove slots | – | – | own | clinic's doctors | – |
 | Edit clinic info | – | – | – | own clinic | – |
 | Create clinics, doctor/staff accounts; deactivate | – | – | – | – | yes |
 | Dashboard appointment data | – | – | – | – | no (admin does not see patient data) |
@@ -184,7 +186,7 @@ Cancel and reschedule-out set the slot back to `Open` in the same transaction as
 
 Base path `/api/v1`. JSON, `camelCase`. `Authorization: Bearer <accessToken>`. `Accept-Language: ar|en` selects the language of public read responses (they return a single localized `name`, `bio`, etc.); management endpoints return both `nameAr`/`nameEn`. IDs are UUIDs; doctor reads also accept the `slug`. OpenAPI/Swagger is exposed in Development.
 
-Role legend: **Anon** = no token, **Any** = any authenticated user, **P** Patient, **D** Doctor, **S** ClinicStaff, **A** PlatformAdmin. For D/S "scope" means the D/S only reach their own doctor / clinic's doctors (Section 2).
+Role legend: **Anon** = no token, **Any** = any authenticated user, **P** Patient, **D** Doctor, **S** ClinicStaff, **A** PlatformAdmin. **S admin** = a `ClinicStaff` membership marked `isClinicAdmin` (the doctor who owns the clinic, signed in with the clinic-admin account): reception gets `403 FORBIDDEN`. For D/S "scope" means the D/S only reach their own doctor / clinic's doctors (Section 2).
 
 ### Auth & profile
 
@@ -252,9 +254,9 @@ Appointment DTO: `id`, `status`, `slotId`, `startsAt`, `endsAt`, `startsAtLocal`
 | PUT | `/dashboard/doctors/{id}` | D, S | Update profile fields, `specialtyId`, `isPublished` |
 | PUT | `/dashboard/doctors/{id}/photo` | D, S | Multipart image upload (≤ 2 MB, jpeg/png/webp) → `{photoUrl}` |
 | GET | `/dashboard/doctors/{id}/services` | D, S | List services (incl. inactive) |
-| POST | `/dashboard/doctors/{id}/services` | D, S | Create service |
-| PUT | `/dashboard/doctors/{id}/services/{serviceId}` | D, S | Update service (incl. `isActive`) |
-| DELETE | `/dashboard/doctors/{id}/services/{serviceId}` | D, S | Soft delete (`isActive=false`) |
+| POST | `/dashboard/doctors/{id}/services` | S admin | Create service |
+| PUT | `/dashboard/doctors/{id}/services/{serviceId}` | S admin | Update service (incl. `isActive`) |
+| DELETE | `/dashboard/doctors/{id}/services/{serviceId}` | S admin | Soft delete (`isActive=false`) |
 | GET | `/dashboard/doctors/{id}/slots` | D, S | Slot calendar: `from`, `to` (clinic-local dates, max 31 days), `status?` → array of slots; `Reserved` ones embed `appointmentId`, patient name and phone |
 | POST | `/dashboard/doctors/{id}/slots` | D, S | Create one slot `{startsAt, endsAt}` → `201`; `SLOT_OVERLAP`, or `VALIDATION_FAILED` if in the past / misaligned |
 | POST | `/dashboard/doctors/{id}/slots/bulk` | D, S | Repeat helper `{fromDate, toDate, daysOfWeek[], startTime, endTime, slotMinutes}` → `{created, skipped}` (§3) |

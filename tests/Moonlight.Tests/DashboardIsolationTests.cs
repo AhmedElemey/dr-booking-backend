@@ -75,6 +75,10 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/expenses",
         "GET /api/v1/dashboard/expenses/categories",
         "GET /api/v1/dashboard/expenses/money-out",
+        // A coupon or a recall campaign is created in the caller's own clinic, so the admin gets 201 and the
+        // others are refused by role (Ahmed, Dec 13, 2026).
+        "POST /api/v1/dashboard/coupons",
+        "POST /api/v1/dashboard/recall-campaigns",
     ];
 
     // Writing a record entry is the doctor's work (Ahmed, Dec 13, 2026): reception and the clinic admin are refused by
@@ -127,6 +131,16 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/expenses/{id}",
         "PUT /api/v1/dashboard/expenses/{id}/receipt",
         "GET /api/v1/dashboard/expenses/{id}/receipt",
+        // The clinic's price list, its coupons and its recall campaigns: the admin's writes, and clinic B's
+        // rows are a 404 for the admin (Ahmed, Dec 13, 2026).
+        "POST /api/v1/dashboard/doctors/{id}/services",
+        "PUT /api/v1/dashboard/doctors/{id}/services/{serviceId}",
+        "DELETE /api/v1/dashboard/doctors/{id}/services/{serviceId}",
+        "PUT /api/v1/dashboard/coupons/{id}",
+        "DELETE /api/v1/dashboard/coupons/{id}",
+        "PUT /api/v1/dashboard/recall-campaigns/{id}",
+        "DELETE /api/v1/dashboard/recall-campaigns/{id}",
+        "POST /api/v1/dashboard/recall-campaigns/{id}/send-now",
     ];
 
     // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.

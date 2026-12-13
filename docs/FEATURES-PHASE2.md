@@ -173,6 +173,8 @@ doctorId?, serviceId?, isPublic, isActive, redemptionsCount, createdAt }` and `C
   reason ∈ `NotFound|Expired|NotStarted|Exhausted|PerPatientLimit|NotApplicable|NoPrice`
 - Booking accepts `couponCode`; invalid → 422 `COUPON_INVALID` with `reason`. Cancelling releases the redemption.
 - Dashboard CRUD `/api/v1/dashboard/coupons`, `GET /api/v1/dashboard/coupons/{id}/redemptions`.
+  **Writes are the clinic admin's** (Ahmed, Dec 13, 2026): `POST/PUT/DELETE /api/v1/dashboard/coupons` answer
+  `403 FORBIDDEN` for reception and for a doctor; the lists and the redemption log stay open to staff.
 
 ## 11. Recall campaigns — `recallCampaigns`
 Entity `RecallCampaign { id, clinicId, name, messageAr, messageEn, channel: Auto|Sms|WhatsApp|Push, monthsSinceLastVisit,
@@ -184,6 +186,8 @@ within 30 days. Recurring campaigns run daily (background service, 10:00 clinic 
 Message placeholders `{name}`, `{doctor}`, `{clinic}`, `{link}`.
 - Dashboard CRUD `/api/v1/dashboard/recall-campaigns`, `POST .../{id}/preview` → `{audienceCount, sample: [{name, phone, lastVisitAt}]}`,
   `POST .../{id}/send-now` → `{sent, failed, skipped}`, `GET .../{id}/sends?page=`.
+  **Writes and `send-now` are the clinic admin's** (Ahmed, Dec 13, 2026): creating, changing, deleting or sending a
+  campaign answers `403 FORBIDDEN` for reception and for a doctor; the list, the preview and the send log stay open to staff.
 
 ## 12. Reports — `reports`
 - `GET /api/v1/dashboard/reports/bookings?from=&to=&doctorId=&groupBy=Day|Week|Month` →
