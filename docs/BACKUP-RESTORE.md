@@ -175,6 +175,26 @@ with *Run workflow*. It proves the newest dump restores to what it held:
 - It never reads production: the run needs the bucket secrets and the age private key, and no
   database connection.
 
+### The runs so far
+
+A run's log is deleted after 90 days, so its result is written down here. Add a row after every run,
+with the link.
+
+| Run (UTC) | Commit | Result | What it showed |
+| --- | --- | --- | --- |
+| [2026-12-04 00:18](https://github.com/AhmedElemey/dr-booking-backend/actions/runs/47235057039) | `f68c42b` | passed | 32 tables and 1,331 rows restored. The test still compared the restore with production then |
+| [2026-12-06 16:29](https://github.com/AhmedElemey/dr-booking-backend/actions/runs/47673241210) | `ccfd596` | failed | "The restored database does not have the same tables as production": the finance tables landed hours after that night's dump. The backup was whole; the comparison was the problem, and that is what the manifest replaced |
+| [2026-12-08 14:56](https://github.com/AhmedElemey/dr-booking-backend/actions/runs/48087292731) | `1d35cfc` | passed | 47 tables and 3,750 rows restored, exactly the manifest's 3,750 |
+| [2026-12-11 15:20](https://github.com/AhmedElemey/dr-booking-backend/actions/runs/48812238425) | `704d0ee` | passed | 47 tables and 4,751 rows restored, exactly the manifest's 4,751 |
+
+The test refuses a dump whose `daily/latest.dump.age` pointer is older than two days, so a row above
+also says the nightly backup was current on the day it was checked. The Actions tab has the newest
+state; this table is the part that survives the log.
+
+A failed run opens an issue assigned to the owner and comments on it while it keeps failing (the last
+steps of both workflows). The restore workflow's `simulate_failure` input proves that alert path on
+demand: a run with it set fails on purpose, and the next run without it closes the issue.
+
 ## Recovery expectations
 
 - **Recovery point objective:** minutes, thanks to Neon's 6-hour history window; 24 hours for the
