@@ -284,6 +284,7 @@ Editing services never alters existing appointments. Slots that have started are
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | GET | `/health` | Anon | Liveness + DB check |
+| GET | `/health/details` | Ops token | Liveness, error counters, OTP budget, commit; 404 without `X-Ops-Token` |
 
 ### Authentication
 

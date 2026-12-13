@@ -158,7 +158,8 @@ public sealed class ThrowingTestController : ControllerBase
 
 // A business error is answered with a 4xx by the exception handler, so it is not a server failure. The booking that loses
 // the slot race gets 409 SLOT_TAKEN through an ApiException, and the counter behind /health must not move.
-public sealed class BookingConflictErrorCountTests(PostgresFixture db) : AppointmentTestBase(db)
+public sealed class BookingConflictErrorCountTests(PostgresFixture db)
+    : AppointmentTestBase(db, new Dictionary<string, string?> { ["Ops:HealthToken"] = "test-ops-token" })
 {
     [Fact]
     public async Task A_slot_taken_conflict_is_not_counted_as_an_error()
@@ -180,7 +181,10 @@ public sealed class BookingConflictErrorCountTests(PostgresFixture db) : Appoint
 
     private async Task<(long SinceStart, long LastHour)> CountersAsync()
     {
-        var body = await Factory.CreateClient().GetFromJsonAsync<HealthBodyWithErrors>("/health");
+        // The counters are on the ops endpoint now, behind the token.
+        var client = Factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Ops-Token", "test-ops-token");
+        var body = await client.GetFromJsonAsync<HealthBodyWithErrors>("/health/details");
         Assert.NotNull(body);
         Assert.Equal("Healthy", body!.Status);
         return (body.Errors.SinceStart, body.Errors.LastHour);
