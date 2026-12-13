@@ -261,6 +261,67 @@ public class ConsoleEndpointTests(PostgresFixture db) : IClassFixture<PostgresFi
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
+    // QA C-07: a slug the supervisor typed that another clinic already had was silently changed to smile-care-clinic-2,
+    // so the short link they believed they had belonged to a different clinic. A typed slug that is taken is now
+    // refused with the field named; a slug derived from the name still gets a suffix, because nobody chose it.
+    [Fact]
+    public async Task A_slug_another_clinic_already_has_is_refused_instead_of_changed()
+    {
+        await using var factory = new MoonlightApiFactory(db.ConnectionString, settings: WithKeys());
+        var phone = await CreateAdminAsync(factory, NewPhone());
+        using var client = factory.CreateClient();
+        var (challengeToken, secret) = await StartSignInAsync(client, factory, phone);
+        var verify = await client.PostAsJsonAsync("/api/v1/console/session/totp", new { challengeToken, code = CodeFor(secret) });
+        var session = await verify.Content.ReadFromJsonAsync<JsonElement>();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.GetProperty("token").GetString());
+
+        var first = await client.PostAsJsonAsync("/api/v1/console/clinics", new
+        {
+            nameAr = "عيادة سمايل",
+            nameEn = "Smile care clinic",
+            addressAr = "شارع",
+            addressEn = "Street",
+            city = "Cairo",
+            phone = "0221234567",
+            slug = "smile-care-clinic",
+        });
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal("smile-care-clinic", (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("slug").GetString());
+
+        var second = await client.PostAsJsonAsync("/api/v1/console/clinics", new
+        {
+            nameAr = "عيادة سمايل الثانية",
+            nameEn = "Smile care clinic second",
+            addressAr = "شارع",
+            addressEn = "Street",
+            city = "Cairo",
+            phone = "0221234568",
+            slug = "smile-care-clinic",
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, second.StatusCode);
+        var error = await second.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("VALIDATION_FAILED", error.GetProperty("code").GetString());
+        Assert.True(error.GetProperty("errors").TryGetProperty("slug", out var slugErrors));
+        Assert.Contains("already used", slugErrors[0].GetString());
+
+        // Nothing was published under the suffixed slug the supervisor never asked for.
+        var list = await client.GetFromJsonAsync<JsonElement>("/api/v1/console/clinics");
+        Assert.DoesNotContain(list.GetProperty("items").EnumerateArray(), c => c.GetProperty("slug").GetString() == "smile-care-clinic-2");
+
+        // A slug derived from the name is still made unique without asking, because the supervisor did not pick it.
+        var third = await client.PostAsJsonAsync("/api/v1/console/clinics", new
+        {
+            nameAr = "عيادة سمايل الثالثة",
+            nameEn = "Smile care clinic",
+            addressAr = "شارع",
+            addressEn = "Street",
+            city = "Cairo",
+            phone = "0221234569",
+        });
+        Assert.Equal(HttpStatusCode.Created, third.StatusCode);
+        Assert.Equal("smile-care-clinic-2", (await third.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("slug").GetString());
+    }
+
     // The same authenticator code inside its own thirty seconds is a replay, not a second sign-in.
     [Fact]
     public async Task The_same_authenticator_code_cannot_sign_in_twice()
