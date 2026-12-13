@@ -19,7 +19,9 @@ public static class Problems
         var status = statusOverride ?? ErrorCodes.StatusOf(code);
         var body = new Dictionary<string, object?>
         {
-            ["type"] = $"https://moonlight.example/errors/{code.ToLowerInvariant().Replace('_', '-')}",
+            // The type URI is an identifier, and it was left pointing at a domain this platform does not use. It now
+            // names the request's own host, so a client that logs or de-duplicates on it sees a real address (QA C-09).
+            ["type"] = $"{context.Request.Scheme}://{context.Request.Host}/errors/{code.ToLowerInvariant().Replace('_', '-')}",
             ["title"] = ErrorCodes.TitleOf(code, lang),
             ["status"] = status,
             ["code"] = code,

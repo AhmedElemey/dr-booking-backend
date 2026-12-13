@@ -210,7 +210,11 @@ public class AuthTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IAs
 
         Assert.Equal("OTP_INVALID", response.Code);
         Assert.Equal(400, response["status"].GetInt32());
-        Assert.StartsWith("https://moonlight.example/errors/otp-invalid", response["type"].GetString());
+        // QA C-09: the type URI used to name moonlight.example, a domain this platform does not serve.
+        var type = response["type"].GetString();
+        Assert.EndsWith("/errors/otp-invalid", type);
+        Assert.DoesNotContain("moonlight.example", type);
+        Assert.StartsWith("http", type);
         Assert.False(string.IsNullOrEmpty(response["traceId"].GetString()));
 
         var english = await anon.SendAsync(HttpMethod.Post, "/api/v1/auth/otp/verify", new { phone = TestWorld.NewPhone(), code = "999999" }, "en");
