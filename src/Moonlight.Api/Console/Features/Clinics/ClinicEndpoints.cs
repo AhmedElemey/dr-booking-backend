@@ -1,5 +1,6 @@
 using Moonlight.Api.Common;
 using Moonlight.Api.Features.Admin;
+using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Console.Features.Clinics;
 
@@ -16,6 +17,13 @@ public static class ClinicEndpoints
 
         clinics.MapGet("", (AdminService admin, int? page, int? pageSize, CancellationToken ct) =>
             admin.ListClinicsAsync(PageRequest.Create(page, pageSize), ct));
+
+        // What a new clinic's city and governorate may be, and which governorate each city sits in. The console offers
+        // these as lists instead of free text (QA C-02): a city typed by hand was only refused after submit, and the
+        // same town typed two ways split the patient search.
+        clinics.MapGet("reference", () => new ClinicReferenceDto(
+            ReferenceData.Cities.Select(city => new CityReferenceDto(city, ReferenceData.RegionOf(city))).ToList(),
+            ReferenceData.Regions));
 
         clinics.MapGet("{id:guid}/features", (Guid id, AdminService admin, CancellationToken ct) =>
             admin.GetFeaturesAsync(id, ct));
@@ -36,3 +44,9 @@ public static class ClinicEndpoints
             admin.SetClinicActiveAsync(id, true, ct));
     }
 }
+
+/// <summary>A city a clinic may be in, with the governorate it sits in.</summary>
+public sealed record CityReferenceDto(string Name, string Region);
+
+/// <summary>The platform's approved cities and governorates, for the console's clinic form.</summary>
+public sealed record ClinicReferenceDto(IReadOnlyList<CityReferenceDto> Cities, IReadOnlyList<string> Regions);
