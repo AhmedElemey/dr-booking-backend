@@ -297,6 +297,107 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
         return ToDto(staff);
     }
 
+    /// <summary>
+    /// Remove a person's membership of this clinic. Only the membership goes: the staff record, its salary history, its
+    /// advances, its attendance and every record or appointment the person wrote stay exactly as they are, so the clinic
+    /// keeps its history and its books. The login goes with the membership: the sessions that answered for this clinic
+    /// are revoked here, and the access token stops answering because the membership it names is gone.
+    /// </summary>
+    public async Task RemoveMembershipAsync(Guid userId, CancellationToken ct)
+    {
+        await scope.RequireClinicAdminAsync(ct);
+        var membership = await db.Memberships.FirstOrDefaultAsync(m => m.UserId == userId && m.ClinicId == scope.ClinicId, ct)
+            ?? throw ApiException.NotFound();
+        await RemoveMembershipCoreAsync(membership, "userId", ct);
+    }
+
+    /// <summary>
+    /// The same removal, asked for from the staff record the team screen shows. A record with no login has nothing to
+    /// remove, and says so instead of failing quietly.
+    /// </summary>
+    public async Task RemoveMembershipOfStaffAsync(Guid staffId, CancellationToken ct)
+    {
+        await scope.RequireClinicAdminAsync(ct);
+        var staff = await RequireStaffAsync(staffId, ct);
+        if (staff.MembershipId is not { } membershipId)
+        {
+            throw ApiException.Unprocessable("id", "This person has no login on this clinic.");
+        }
+
+        var membership = await db.Memberships.FirstOrDefaultAsync(m => m.Id == membershipId && m.ClinicId == staff.ClinicId, ct)
+            ?? throw ApiException.NotFound();
+        await RemoveMembershipCoreAsync(membership, "id", ct);
+    }
+
+    private async Task RemoveMembershipCoreAsync(Membership membership, string field, CancellationToken ct)
+    {
+        var clinicId = membership.ClinicId;
+        var userId = membership.UserId;
+
+        // Taking your own membership away locks you out of the screen that would put it back.
+        if (userId == current.Id)
+        {
+            throw ApiException.Unprocessable(field, "You cannot remove your own membership.");
+        }
+
+        // A clinic with no admin left cannot add one back, so the last one stays.
+        if (membership.IsClinicAdmin
+            && await db.Memberships.CountAsync(m => m.ClinicId == clinicId && m.IsClinicAdmin, ct) <= 1)
+        {
+            throw new ApiException(ErrorCodes.LastAdmin, "A clinic needs one admin. Give the role to someone else first.");
+        }
+
+        // A doctor's patients are booked against his slots: losing the membership would leave them with nobody.
+        var now = clock.GetUtcNow().UtcDateTime;
+        var doctorId = await db.Doctors.Where(d => d.UserId == userId && d.ClinicId == clinicId)
+            .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
+        if (doctorId is { } id)
+        {
+            var booked = await db.Appointments.CountAsync(
+                a => a.Slot!.DoctorId == id
+                    && a.Slot.StartsAt >= now
+                    && (a.Status == AppointmentStatus.Pending
+                        || a.Status == AppointmentStatus.Confirmed
+                        || a.Status == AppointmentStatus.CheckedIn), ct);
+            if (booked > 0)
+            {
+                throw new ApiException(
+                    ErrorCodes.MemberHasAppointments,
+                    $"This doctor still has {booked} appointment(s) booked. Cancel or move them first.");
+            }
+
+            // A doctor the clinic has taken off stops being bookable in the same breath: his card leaves the public
+            // list, and the empty slots he was still offering are withdrawn so no patient can book a doctor who is
+            // no longer here. Slots a patient already booked are not touched - there are none left, by the check above.
+            var doctor = await db.Doctors.FirstAsync(d => d.Id == id, ct);
+            doctor.IsPublished = false;
+            var openSlots = await db.Slots
+                .Where(s => s.DoctorId == id && s.StartsAt >= now && !db.Appointments.Any(a => a.SlotId == s.Id))
+                .ToListAsync(ct);
+            db.Slots.RemoveRange(openSlots);
+        }
+
+        var staff = await db.StaffMembers.FirstOrDefaultAsync(s => s.ClinicId == clinicId && s.MembershipId == membership.Id, ct);
+        if (staff is not null)
+        {
+            // The staff row stays, it just stops pointing at a membership that no longer exists.
+            var before = Snapshot(staff);
+            staff.MembershipId = null;
+            staff.UpdatedAt = now;
+            db.ClinicAuditLog.Add(ClinicAudit.Record(clinicId, current.Id, ClinicAudit.StaffEntity, staff.Id, "membershipRemoved", now, before, Snapshot(staff)));
+        }
+
+        // The same row the console writes when a platform admin takes someone off a clinic.
+        db.ClinicAuditLog.Add(ClinicAudit.Record(clinicId, current.Id, ClinicAudit.MembershipEntity, userId, "removed", now,
+            new { userId, role = membership.Role.ToString(), isClinicAdmin = membership.IsClinicAdmin },
+            new { removed = true }));
+
+        db.Memberships.Remove(membership);
+        await db.RefreshTokens.Where(t => t.UserId == userId && t.ClinicId == clinicId && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), ct);
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>Memberships of this clinic that no staff record points at yet: who could be linked.</summary>
     public async Task<List<LinkableMembershipDto>> LinkableAsync(CancellationToken ct)
     {

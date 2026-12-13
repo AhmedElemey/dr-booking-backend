@@ -176,6 +176,8 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/dashboard/staff/{id}/reactivate",
         "PUT /api/v1/dashboard/staff/{id}/link",
         "DELETE /api/v1/dashboard/staff/{id}/link",
+        "DELETE /api/v1/dashboard/staff/{id}/membership",
+        "DELETE /api/v1/dashboard/team/{userId}",
         "GET /api/v1/dashboard/staff/linkable",
         "GET /api/v1/dashboard/staff/{id}/salary-history",
         "GET /api/v1/dashboard/staff/{id}/audit",
