@@ -26,6 +26,9 @@ jobs:
     timeout-minutes: 10
     env:
       HEALTH_URL: ${{ vars.HEALTH_URL || 'https://moonlight-backend-test.onrender.com/health' }}
+      # The error counters, OTP budget and commit now live on /health/details, which answers only to this token
+      # (Ops:HealthToken on the service). Without the secret the probe still checks liveness on /health.
+      HEALTH_TOKEN: ${{ secrets.HEALTH_TOKEN }}
       GH_TOKEN: ${{ github.token }}
       # No checkout in this job, so gh cannot read the repo from a git remote and exits 1 before it looks at the issues.
       GH_REPO: ${{ github.repository }}
@@ -39,7 +42,7 @@ jobs:
           set -uo pipefail
           body="$(mktemp)"
           # curl prints nothing when it cannot connect at all, so the fallback is applied to the variable, not appended.
-          code="$(curl -sS -o "$body" -w '%{http_code}' --max-time 90 --retry 2 --retry-delay 15 "$HEALTH_URL" || true)"
+          code="$(curl -sS -o "$body" -w '%{http_code}' --max-time 90 --retry 2 --retry-delay 15 ${HEALTH_TOKEN:+-H "X-Ops-Token: $HEALTH_TOKEN"} "$HEALTH_URL" || true)"
           code="${code:-000}"
           status="$(jq -r '.status // "unreadable"' "$body" 2>/dev/null)"
           errors="$(jq -c '.errors // "not reported"' "$body" 2>/dev/null)"
