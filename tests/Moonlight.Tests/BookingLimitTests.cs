@@ -60,6 +60,54 @@ public class BookingLimitTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_clinic_cap_tells_the_patient_it_is_the_clinic_cap()
+    {
+        var patient = await World.NewPatientAsync();
+        for (var day = 2; day < 5; day++)
+        {
+            Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(day, 9)).Id })).StatusCode);
+        }
+
+        var fourth = await patient.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(6, 9)).Id });
+
+        Assert.Equal("BOOKING_LIMIT", fourth.Code);
+        Assert.Equal("clinicLimit", fourth["reason"].GetString());
+    }
+
+    [Fact]
+    public async Task The_platform_cap_tells_the_patient_it_is_the_platform_cap()
+    {
+        var patient = await World.NewPatientAsync();
+        var second = await World.NewDoctorAsync(await World.NewClinicAsync("Second Clinic"));
+        foreach (var doctor in new[] { Doctor, second })
+        {
+            for (var day = 2; day < 5; day++)
+            {
+                Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = (await World.NewSlotAsync(doctor, TimeSpan.FromDays(day))).Id })).StatusCode);
+            }
+        }
+
+        var third = await World.NewDoctorAsync(await World.NewClinicAsync("Third Clinic"));
+        var seventh = await patient.PostAsync("/api/v1/appointments", new { slotId = (await World.NewSlotAsync(third, TimeSpan.FromDays(2))).Id });
+
+        Assert.Equal("BOOKING_LIMIT", seventh.Code);
+        Assert.Equal("accountLimit", seventh["reason"].GetString());
+    }
+
+    [Fact]
+    public async Task A_second_visit_with_the_same_doctor_that_day_names_that_rule()
+    {
+        var patient = await World.NewPatientAsync();
+        Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(2, 9)).Id })).StatusCode);
+
+        // A different time with the same doctor, the same day: the day rule, not a cap.
+        var again = await patient.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(2, 11)).Id });
+
+        Assert.Equal("BOOKING_LIMIT", again.Code);
+        Assert.Equal("sameDoctorDay", again["reason"].GetString());
+    }
+
+    [Fact]
     public async Task A_doctor_booking_as_a_patient_is_not_told_the_phone_is_in_use()
     {
         var phone = await World.WithDbAsync(d => d.Users.Where(u => u.Id == Doctor.UserId).Select(u => u.Phone).FirstAsync());
