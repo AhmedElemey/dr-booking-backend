@@ -171,7 +171,11 @@ public sealed class AdminService(
         var timezone = string.IsNullOrWhiteSpace(request.Timezone) ? Clinic.DefaultTimezone : request.Timezone.Trim();
         // A clinic that names only its city sits in that city's governorate; naming a region overrides it.
         var region = string.IsNullOrWhiteSpace(request.Region) ? (city is null ? null : ReferenceData.RegionOf(city)) : request.Region.Trim();
-        new ValidationErrors()
+        // A slug the supervisor typed is theirs: if another clinic already has it, say so instead of publishing this
+        // clinic under a different short link than the one typed (QA C-07). A slug derived from the name is made
+        // unique instead, because nobody chose it.
+        var requestedSlug = string.IsNullOrWhiteSpace(request.Slug) ? null : Slug.From(request.Slug, "clinic");
+        var errors = new ValidationErrors()
             .Require(region is not null && ReferenceData.Regions.Contains(region), "region", "region must be one of: " + string.Join(", ", ReferenceData.Regions))
             .RequireText(request.NameAr, "nameAr", 200)
             .RequireText(request.NameEn, "nameEn", 200)
@@ -182,14 +186,19 @@ public sealed class AdminService(
             .Require(ClinicTime.IsValidZone(timezone), "timezone", "timezone must be a valid IANA time zone id.")
             .Require(request.Latitude is null or (>= -90 and <= 90), "latitude", "latitude must be between -90 and 90.")
             .Require(request.Longitude is null or (>= -180 and <= 180), "longitude", "longitude must be between -180 and 180.")
-            .Require((request.Latitude is null) == (request.Longitude is null), "latitude", "latitude and longitude must be set together.")
-            .ThrowIfAny();
+            .Require((request.Latitude is null) == (request.Longitude is null), "latitude", "latitude and longitude must be set together.");
+        if (requestedSlug is not null && await db.Clinics.AnyAsync(c => c.Slug == requestedSlug, ct))
+        {
+            errors.Add("slug", "slug is already used by another clinic.");
+        }
+
+        errors.ThrowIfAny();
 
         var clinic = new Clinic
         {
             NameAr = request.NameAr!.Trim(),
             NameEn = request.NameEn!.Trim(),
-            Slug = await UniqueClinicSlugAsync(request.Slug ?? request.NameEn!, ct),
+            Slug = requestedSlug ?? await UniqueClinicSlugAsync(request.NameEn!, ct),
             Region = region!,
             AddressAr = request.AddressAr!.Trim(),
             AddressEn = request.AddressEn!.Trim(),
