@@ -59,6 +59,23 @@ public class MessageFallbackTests(PostgresFixture db) : IClassFixture<PostgresFi
         Assert.Equal("WhatsApp:Failed,Sms:Sent", await OutboxAsync(world, patient.User.Id));
     }
 
+    // D-10: with no WhatsApp provider configured, سجل الرسائل showed a Failed WhatsApp row beside the SMS
+    // row that actually went out. Nothing is attempted now, so only the real delivery is in the outbox.
+    [Fact]
+    public async Task Booking_message_skips_whatsapp_when_no_provider_is_configured()
+    {
+        await using var factory = NewFactory();
+        factory.WhatsApp.IsConfigured = false;
+        var world = new TestWorld(factory);
+        var patient = await world.NewPatientAsync();
+
+        await BookAsync(world, patient);
+
+        Assert.Empty(factory.WhatsApp.Sent);
+        Assert.Equal(patient.User!.Phone, Assert.Single(factory.Sms.Sent).Phone);
+        Assert.Equal("Sms:Sent", await OutboxAsync(world, patient.User.Id));
+    }
+
     [Fact]
     public async Task Booking_message_goes_by_sms_when_the_patient_opted_out_of_whatsapp()
     {
