@@ -14,15 +14,17 @@ In **Development** the API migrates the `moonlight` database on startup and seed
 
 ### Demo data and accounts (Development only)
 
-Everything logs in with phone OTP. In Development and Staging the fixed code **`123456`** is accepted (`Auth:FixedOtp`); the API refuses to start in Production if that setting is present, and in Production the code is simply rejected. The SMS sender is a stub that logs the real code.
+Everything logs in with phone OTP. In Development and Staging the fixed code **`123456`** is accepted (`Auth:FixedOtp`); the API refuses to start in Production if that setting is present, and in Production the code is simply rejected. The SMS sender is a stub: it writes the message to the log with the six-digit code masked to its last two digits (`123456` appears as `****56`), so the code cannot be read back from the log.
+
+Every demo number below works in either form, the `+20…` international one or the 11-digit local one that starts with `0`; the API accepts both and stores the `+20…` form. Type one of those two: dropping the `+` from the international number leaves 12 digits, which is the mistake that has been costing login attempts.
 
 | Role | Name | Phone | Notes |
 |---|---|---|---|
 | `PlatformAdmin` | `<clinic name> Admin` (Dr booking Admin by default) | `+201000000001` (`01000000001`) | admin endpoints |
-| `ClinicStaff` | Mona Reception | `+201000000002` | Smile Care Clinic |
-| `Doctor` | Dr. Amr Hassan | `+201000000011` | General Dentistry, slug `dr-amr-hassan` |
-| `Doctor` | Dr. Sara Mahmoud | `+201000000012` | Orthodontics, slug `dr-sara-mahmoud` |
-| `Doctor` | Dr. Youssef Nabil | `+201000000013` | Pediatric Dentistry, slug `dr-youssef-nabil` |
+| `ClinicStaff` | Mona Reception | `+201000000002` (`01000000002`) | Smile Care Clinic |
+| `Doctor` | Dr. Amr Hassan | `+201000000011` (`01000000011`) | General Dentistry, slug `dr-amr-hassan` |
+| `Doctor` | Dr. Sara Mahmoud | `+201000000012` (`01000000012`) | Orthodontics, slug `dr-sara-mahmoud` |
+| `Doctor` | Dr. Youssef Nabil | `+201000000013` (`01000000013`) | Pediatric Dentistry, slug `dr-youssef-nabil` |
 | `Patient` | any other Egyptian mobile | e.g. `01011112222` | created on first OTP login |
 
 The seed creates the six specialties (also shipped by the migration), the demo clinic *Smile Care Clinic* in Cairo (`Africa/Cairo`), three published doctors with services, and 30-minute open slots (10:00-14:00 and 17:00-20:00, Saturday to Thursday) for the next 14 clinic-local days. Restarting the API tops the slots up again.
