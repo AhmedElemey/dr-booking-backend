@@ -12,6 +12,12 @@ public sealed record WhatsAppResult(string? ProviderRef);
 
 public interface IWhatsAppSender
 {
+    /// <summary>
+    /// False when no provider is configured at all: every send would fail, so callers skip WhatsApp
+    /// instead of recording an attempt that never happened.
+    /// </summary>
+    bool IsConfigured { get; }
+
     /// <summary>Sends an approved template message. Throws when the provider rejects it; callers log the failure.</summary>
     Task<WhatsAppResult> SendAsync(string phone, string templateName, string language, IReadOnlyList<string> parameters, CancellationToken ct = default);
 }
@@ -19,6 +25,8 @@ public interface IWhatsAppSender
 // Development / staging-demo stub: nothing is delivered. Only a masked number and the template name are logged, never the content.
 public sealed class MockWhatsAppSender(ILogger<MockWhatsAppSender> logger) : IWhatsAppSender
 {
+    public bool IsConfigured => true;
+
     public Task<WhatsAppResult> SendAsync(string phone, string templateName, string language, IReadOnlyList<string> parameters, CancellationToken ct = default)
     {
         logger.LogInformation("WhatsApp (mock) to {Phone}: template {Template} [{Language}]", PhoneNumber.Mask(phone), templateName, language);
@@ -29,6 +37,8 @@ public sealed class MockWhatsAppSender(ILogger<MockWhatsAppSender> logger) : IWh
 // Used when no real provider is configured (Mock outside Development without WhatsApp:AllowMock): every send fails, so the outbox shows Failed.
 public sealed class UnconfiguredWhatsAppSender : IWhatsAppSender
 {
+    public bool IsConfigured => false;
+
     public Task<WhatsAppResult> SendAsync(string phone, string templateName, string language, IReadOnlyList<string> parameters, CancellationToken ct = default) =>
         throw new InvalidOperationException("not configured");
 }
@@ -36,6 +46,8 @@ public sealed class UnconfiguredWhatsAppSender : IWhatsAppSender
 // WhatsApp Business Cloud API: POST {ApiBaseUrl}/{PhoneNumberId}/messages with a template message.
 public sealed class MetaWhatsAppSender(HttpClient http, IOptions<WhatsAppOptions> options, ILogger<MetaWhatsAppSender> logger) : IWhatsAppSender
 {
+    public bool IsConfigured => true;
+
     public async Task<WhatsAppResult> SendAsync(string phone, string templateName, string language, IReadOnlyList<string> parameters, CancellationToken ct = default)
     {
         var settings = options.Value;

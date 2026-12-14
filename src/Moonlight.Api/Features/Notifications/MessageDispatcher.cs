@@ -151,8 +151,10 @@ public sealed class MessageDispatcher(
     private bool EnabledFor(string key, Guid? clinicId) =>
         clinicId is { } id ? features.IsEnabled(key, id) : features.IsEnabled(key);
 
+    // No provider configured: an attempt would fail every time and leave a Failed row beside the SMS
+    // row that did go out, which reads in سجل الرسائل as a second message that was sent and failed.
     private bool WhatsAppAllowed(User patient, Guid? clinicId) =>
-        EnabledFor(FeatureKeys.WhatsappReminders, clinicId) && patient.WhatsAppOptIn;
+        whatsApp.IsConfigured && EnabledFor(FeatureKeys.WhatsappReminders, clinicId) && patient.WhatsAppOptIn;
 
     private async Task<DeliveryOutcome> PushAsync(User patient, Guid? clinicId, IReadOnlyList<string> tokens, OutboundContent content, CancellationToken ct)
     {

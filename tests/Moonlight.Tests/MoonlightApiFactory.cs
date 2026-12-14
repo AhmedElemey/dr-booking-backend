@@ -200,6 +200,9 @@ public sealed class RecordingWhatsAppSender : IWhatsAppSender
 
     public bool Fail { get; set; }
 
+    /// <summary>Stands in for "no provider configured": the dispatcher then never calls SendAsync.</summary>
+    public bool IsConfigured { get; set; } = true;
+
     public IReadOnlyList<(string Phone, string Template, string Language, IReadOnlyList<string> Parameters)> Sent
     {
         get
