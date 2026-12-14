@@ -493,6 +493,11 @@ public sealed class AppointmentService(
         appointment.ClosedAt = Now;
         if (target == AppointmentStatus.Completed)
         {
+            // A visit closed straight from Confirmed never went through the queue, so the arrival and the start would
+            // read as never having happened. Closing it is the moment both happened, so both are recorded here; a
+            // check-in or a start that really happened keeps its own time, and a no-show records neither.
+            appointment.CheckedInAt ??= Now;
+            appointment.StartedAt ??= Now;
             appointment.CompletedAt = Now;
         }
 
