@@ -45,6 +45,61 @@ public class FeatureGateTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, on.StatusCode);
     }
 
+    // Coupons and recall campaigns: a read is gated exactly like a write, one case per endpoint of each controller.
+    public static IEnumerable<object[]> CouponRoutes()
+    {
+        static object[] Route(string method, string url) => [method, url];
+
+        yield return Route("GET", "/api/v1/dashboard/coupons");
+        yield return Route("GET", $"/api/v1/dashboard/coupons/{Id}");
+        yield return Route("POST", "/api/v1/dashboard/coupons");
+        yield return Route("PUT", $"/api/v1/dashboard/coupons/{Id}");
+        yield return Route("DELETE", $"/api/v1/dashboard/coupons/{Id}");
+        yield return Route("GET", $"/api/v1/dashboard/coupons/{Id}/redemptions");
+    }
+
+    public static IEnumerable<object[]> RecallCampaignRoutes()
+    {
+        static object[] Route(string method, string url) => [method, url];
+
+        yield return Route("GET", "/api/v1/dashboard/recall-campaigns");
+        yield return Route("GET", $"/api/v1/dashboard/recall-campaigns/{Id}");
+        yield return Route("POST", "/api/v1/dashboard/recall-campaigns");
+        yield return Route("PUT", $"/api/v1/dashboard/recall-campaigns/{Id}");
+        yield return Route("DELETE", $"/api/v1/dashboard/recall-campaigns/{Id}");
+        yield return Route("POST", $"/api/v1/dashboard/recall-campaigns/{Id}/preview");
+        yield return Route("POST", $"/api/v1/dashboard/recall-campaigns/{Id}/send-now");
+        yield return Route("GET", $"/api/v1/dashboard/recall-campaigns/{Id}/sends");
+    }
+
+    [Theory]
+    [MemberData(nameof(CouponRoutes))]
+    public async Task Every_coupon_endpoint_answers_403_while_promotions_is_off_and_gets_through_when_on(string method, string url) =>
+        await AssertGateAsync(FeatureKeys.Promotions, method, url);
+
+    [Theory]
+    [MemberData(nameof(RecallCampaignRoutes))]
+    public async Task Every_recall_campaign_endpoint_answers_403_while_its_feature_is_off_and_gets_through_when_on(string method, string url) =>
+        await AssertGateAsync(FeatureKeys.RecallCampaigns, method, url);
+
+    // Off: 403 FEATURE_DISABLED naming the feature, for a read and a write alike. On: the route gets past the gate and
+    // answers for itself, which for an empty body or an id that does not exist is not 200, so the proof on that side is
+    // that the gate no longer answers.
+    private async Task AssertGateAsync(string feature, string method, string url)
+    {
+        object? body = method is "POST" or "PUT" ? new { } : null;
+
+        var off = await ClinicAdmin.SendAsync(new HttpMethod(method), url, body);
+        Assert.Equal(403, off.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", off.Code);
+        Assert.Equal(feature, off["feature"].GetString());
+
+        Enable(feature);
+        var on = await ClinicAdmin.SendAsync(new HttpMethod(method), url, body);
+        Assert.NotEqual(403, on.StatusCode);
+        Assert.NotEqual("FEATURE_DISABLED", on.Code);
+    }
+
     // The online-only payment routes, which are the ones that move money over the internet. onlinePayments is off for
     // the whole platform (FeatureKeys.ForcedOff) until each clinic has its own Paymob account, so these answer 403 and
     // there is no "on" side to test. Cash is the other half of the rule and stays open: the payments list, recording a
