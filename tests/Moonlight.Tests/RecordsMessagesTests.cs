@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -51,6 +53,54 @@ public class RecordsTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(2, (await patient.GetAsync("/api/v1/me/records"))["entries"].GetArrayLength());
         Assert.Equal(204, (await DoctorSession.DeleteAsync($"/api/v1/dashboard/records/{hidden.Id}")).StatusCode);
         Assert.Equal(1, (await patient.GetAsync("/api/v1/me/records"))["entries"].GetArrayLength());
+    }
+
+    // D-01: saving the medical info writes only what the body carries. An empty body used to answer 200 and store nulls.
+    [Fact]
+    public async Task Medical_info_saves_only_the_fields_the_body_carries()
+    {
+        Enable(FeatureKeys.PatientRecords);
+        var (_, userId) = await PatientWithVisitAsync();
+        var url = $"/api/v1/dashboard/patients/{userId}/medical-info";
+
+        var first = await Staff.PutAsync(url, new { bloodType = "O+", allergies = "Penicillin", medications = "Metformin" });
+        Assert.Equal(200, first.StatusCode);
+
+        // A field the body leaves out keeps its stored value, and the one it carries is written.
+        var partial = await Staff.PutAsync(url, new { chronicConditions = "Asthma" });
+        Assert.Equal(200, partial.StatusCode);
+        Assert.Equal("O+", partial["bloodType"].GetString());
+        Assert.Equal("Penicillin", partial["allergies"].GetString());
+        Assert.Equal("Metformin", partial["medications"].GetString());
+        Assert.Equal("Asthma", partial["chronicConditions"].GetString());
+
+        // An empty body is refused, and the row is left exactly as it was.
+        var empty = await Staff.PutAsync(url, new { });
+        Assert.Equal(400, empty.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", empty.Code);
+
+        var stored = (await Staff.GetAsync($"/api/v1/dashboard/patients/{userId}"))["medicalInfo"];
+        Assert.Equal("O+", stored.GetProperty("bloodType").GetString());
+        Assert.Equal("Penicillin", stored.GetProperty("allergies").GetString());
+        Assert.Equal("Asthma", stored.GetProperty("chronicConditions").GetString());
+        Assert.Equal("Metformin", stored.GetProperty("medications").GetString());
+
+        // Sending every field as null is a doctor clearing every box and pressing save, so it is accepted and clears
+        // all four: presence decides, not nullness.
+        var clearedAll = await Staff.PutAsync(url, new { bloodType = (string?)null, allergies = (string?)null, chronicConditions = (string?)null, medications = (string?)null });
+        Assert.Equal(200, clearedAll.StatusCode);
+        foreach (var field in new[] { "bloodType", "allergies", "chronicConditions", "medications" })
+        {
+            Assert.Equal(JsonValueKind.Null, clearedAll[field].ValueKind);
+        }
+
+        // An explicit null next to a value clears that one field, and only that one.
+        await Staff.PutAsync(url, new { bloodType = "A-", allergies = "None", medications = "None" });
+        var cleared = await Staff.PutAsync(url, new { medications = (string?)null, allergies = "Penicillin 500mg" });
+        Assert.Equal(200, cleared.StatusCode);
+        Assert.Equal(JsonValueKind.Null, cleared["medications"].ValueKind);
+        Assert.Equal("Penicillin 500mg", cleared["allergies"].GetString());
+        Assert.Equal("A-", cleared["bloodType"].GetString());
     }
 
     [Fact]

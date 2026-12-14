@@ -1,4 +1,5 @@
 using System.Net.Mime;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 using Microsoft.AspNetCore.Authorization;
@@ -22,7 +23,17 @@ public sealed record PatientListItemDto(Guid Id, string? FullName, string Phone,
 
 public sealed record MedicalInfoDto(Guid? FamilyMemberId, string? BloodType, string? Allergies, string? ChronicConditions, string? Medications, DateTime UpdatedAt);
 
-public sealed record MedicalInfoInputDto(Guid? FamilyMemberId, string? BloodType, string? Allergies, string? ChronicConditions, string? Medications);
+/// <summary>
+/// The medical info to save. Each medical field is optional on its own: a field the body leaves out keeps its stored
+/// value, and one the body sends as <c>null</c> clears it (the dashboard empties a box that way). A body that carries
+/// no field at all is refused, so an empty request can never wipe a file.
+/// </summary>
+/// <param name="FamilyMemberId">The family member whose info this is; null for the patient themself.</param>
+/// <param name="BloodType">Undefined when the body left the field out, Null when it cleared it.</param>
+/// <param name="Allergies">Undefined when the body left the field out, Null when it cleared it.</param>
+/// <param name="ChronicConditions">Undefined when the body left the field out, Null when it cleared it.</param>
+/// <param name="Medications">Undefined when the body left the field out, Null when it cleared it.</param>
+public sealed record MedicalInfoInputDto(Guid? FamilyMemberId, JsonElement BloodType, JsonElement Allergies, JsonElement ChronicConditions, JsonElement Medications);
 
 public sealed record RecordDto(
     Guid Id,
@@ -159,11 +170,25 @@ public sealed partial class RecordsService(
 
     public async Task<MedicalInfoDto> SaveMedicalInfoAsync(Guid userId, MedicalInfoInputDto request, CancellationToken ct)
     {
-        var errors = new ValidationErrors()
-            .RequireText(request.Allergies, "allergies", 2000, required: false)
-            .RequireText(request.ChronicConditions, "chronicConditions", 2000, required: false)
-            .RequireText(request.Medications, "medications", 2000, required: false)
-            .Require(string.IsNullOrWhiteSpace(request.BloodType) || BloodTypePattern().IsMatch(request.BloodType.Trim().ToUpperInvariant()), "bloodType", "bloodType must be one of A+, A-, B+, B-, AB+, AB-, O+, O-.");
+        // Only the fields the body carries are written: a field it leaves out keeps its stored value, and a field it
+        // sends as null is cleared, because a doctor emptying every box and pressing save means it. A body that carries
+        // no field at all (an empty one) is refused, because it used to answer 200 and store a row of nulls, which reads
+        // as "this patient has no medical history" to every clinician who opens the file after.
+        var errors = new ValidationErrors();
+        var bloodType = MedicalInfoField.Read(request.BloodType, "bloodType", errors);
+        var allergies = MedicalInfoField.Read(request.Allergies, "allergies", errors);
+        var chronicConditions = MedicalInfoField.Read(request.ChronicConditions, "chronicConditions", errors);
+        var medications = MedicalInfoField.Read(request.Medications, "medications", errors);
+        if (!bloodType.IsSet && !allergies.IsSet && !chronicConditions.IsSet && !medications.IsSet)
+        {
+            throw ApiException.Validation("medicalInfo", "Send at least one of bloodType, allergies, chronicConditions, medications.");
+        }
+
+        errors
+            .RequireText(allergies.Value, "allergies", 2000, required: false)
+            .RequireText(chronicConditions.Value, "chronicConditions", 2000, required: false)
+            .RequireText(medications.Value, "medications", 2000, required: false)
+            .Require(string.IsNullOrWhiteSpace(bloodType.Value) || BloodTypePattern().IsMatch(bloodType.Value.Trim().ToUpperInvariant()), "bloodType", "bloodType must be one of A+, A-, B+, B-, AB+, AB-, O+, O-.");
         errors.ThrowIfAny();
         await RequirePatientAsync(userId, ct);
         if (request.FamilyMemberId is { } member)
@@ -178,10 +203,26 @@ public sealed partial class RecordsService(
             db.PatientMedicalInfos.Add(info);
         }
 
-        info.BloodType = string.IsNullOrWhiteSpace(request.BloodType) ? null : request.BloodType.Trim().ToUpperInvariant();
-        info.Allergies = Clean(request.Allergies);
-        info.ChronicConditions = Clean(request.ChronicConditions);
-        info.Medications = Clean(request.Medications);
+        if (bloodType.IsSet)
+        {
+            info.BloodType = string.IsNullOrWhiteSpace(bloodType.Value) ? null : bloodType.Value.Trim().ToUpperInvariant();
+        }
+
+        if (allergies.IsSet)
+        {
+            info.Allergies = Clean(allergies.Value);
+        }
+
+        if (chronicConditions.IsSet)
+        {
+            info.ChronicConditions = Clean(chronicConditions.Value);
+        }
+
+        if (medications.IsSet)
+        {
+            info.Medications = Clean(medications.Value);
+        }
+
         info.UpdatedAt = Now;
         try
         {
@@ -591,6 +632,29 @@ public sealed partial class RecordsService(
     private static MedicalInfoDto ToDto(PatientMedicalInfo m) => new(m.FamilyMemberId, m.BloodType, m.Allergies, m.ChronicConditions, m.Medications, m.UpdatedAt);
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    // One medical-info field as the body carried it: IsSet is false when the body left the field out altogether, which
+    // is what keeps a partial save from erasing the rest. A JsonElement carries that apart from a JSON null: the model
+    // binder leaves the field Undefined when it was not sent and Null when it was sent empty. No field here is required
+    // by the schema (all four columns are nullable and the dashboard clears a box by sending null), so a null clears
+    // instead of being refused.
+    private readonly record struct MedicalInfoField(bool IsSet, string? Value)
+    {
+        public static MedicalInfoField Read(JsonElement json, string name, ValidationErrors errors) =>
+            json.ValueKind switch
+            {
+                JsonValueKind.Undefined => default,
+                JsonValueKind.Null => new MedicalInfoField(true, null),
+                JsonValueKind.String => new MedicalInfoField(true, json.GetString()),
+                _ => Unreadable(name, errors),
+            };
+
+        private static MedicalInfoField Unreadable(string name, ValidationErrors errors)
+        {
+            errors.Add(name, $"{name} must be a string.");
+            return new MedicalInfoField(true, null);
+        }
+    }
 
     // Sniffs the file signature rather than trusting the client's content type.
     private static string? Detect(ReadOnlySpan<byte> h)
