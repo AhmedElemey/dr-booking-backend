@@ -244,17 +244,19 @@ public class MockProviderGuardTests(PostgresFixture db) : Phase2TestBase(db, new
         Assert.Empty(await World.WithDbAsync(d => d.Payments.ToListAsync()));
     }
 
+    // D-10: with no provider configured the dispatcher makes no attempt at all, so the outbox holds no
+    // WhatsApp row and nothing marked Failed; a row there would claim a delivery that never happened.
     [Fact]
-    public async Task Whatsapp_sends_are_recorded_as_failed_not_configured()
+    public async Task Whatsapp_is_not_attempted_or_recorded_when_not_configured()
     {
         Enable(FeatureKeys.WhatsappReminders);
         var patient = await World.NewPatientAsync();
         await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
 
-        var row = await World.WithDbAsync(d => d.OutboundMessages.AsNoTracking().FirstAsync(m => m.UserId == patient.User!.Id && m.Channel == MessageChannel.WhatsApp));
+        var rows = await World.WithDbAsync(d => d.OutboundMessages.AsNoTracking().Where(m => m.UserId == patient.User!.Id).ToListAsync());
 
-        Assert.Equal(MessageStatus.Failed, row.Status);
-        Assert.Equal("not configured", row.Error);
+        Assert.DoesNotContain(rows, m => m.Channel == MessageChannel.WhatsApp);
+        Assert.DoesNotContain(rows, m => m.Status == MessageStatus.Failed);
     }
 
     [Fact]
