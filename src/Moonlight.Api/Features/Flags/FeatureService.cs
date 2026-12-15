@@ -91,6 +91,7 @@ public static class FeatureKeys
 
 public static class FeatureSources
 {
+    // Kept for tests only: the host has no console pull any more, so a running server reports defaults or override.
     public const string Console = "console";
     public const string Defaults = "defaults";
 
@@ -98,11 +99,16 @@ public static class FeatureSources
     public const string Override = "override";
 }
 
+/// <summary>The switches in effect, where they came from, and when the running server read them.</summary>
+/// <param name="Source">The deployment-wide source: <c>defaults</c> for the clinic.config.json file. A running host reports nothing else.</param>
+/// <param name="UpdatedAt">When this server process started, not when a switch last changed: it moves on every restart and deploy, and a switch that changes under a running server does not move it. A clinic's switch changes are in the console audit log (<c>feature.changed</c>).</param>
 public sealed record FeatureSnapshot(IReadOnlyDictionary<string, bool> Features, string Source, DateTime UpdatedAt);
 
 /// <summary>
-/// The feature switches in effect right now: the clinic.config.json defaults until a console pull (or the cached copy of
-/// one) replaces them. Thread-safe; readers always see a complete snapshot.
+/// The feature switches in effect right now: the clinic.config.json defaults, with the platform admin's per-clinic
+/// overrides on top for the clinic of the request (table clinic_feature_overrides). Nothing is pulled from the console
+/// while the host runs, so the defaults stand for the life of the process. Thread-safe; readers always see a complete
+/// snapshot.
 /// </summary>
 public sealed class FeatureService
 {
@@ -135,8 +141,8 @@ public sealed class FeatureService
     }
 
     /// <summary>
-    /// The <c>source</c> to report for a clinic: <c>override</c> when the platform admin set any switch for it, else the
-    /// deployment-wide source (<c>console</c>, <c>cache</c> or <c>defaults</c>).
+    /// The <c>source</c> to report for a clinic: <c>override</c> when the platform admin set any switch for it, else
+    /// <c>defaults</c> (the clinic.config.json platform default).
     /// </summary>
     public string SourceFor(Guid? clinicId)
     {
@@ -144,7 +150,7 @@ public sealed class FeatureService
         return id is { } clinic && _overrides?.HasAny(clinic) == true ? FeatureSources.Override : _current.Source;
     }
 
-    // A forced-off key answers false whatever the defaults, the console pull or the cache say.
+    // A forced-off key answers false whatever the defaults or a clinic override say.
     private bool IsGlobalEnabled(string key) =>
         !FeatureKeys.ForcedOff.Contains(key) && _current.Features.TryGetValue(key, out var on) && on;
 
@@ -174,6 +180,10 @@ public sealed class FeatureService
     /// <summary>Known keys only; keys missing from <paramref name="incoming"/> take the clinic.config.json default.</summary>
     public IReadOnlyDictionary<string, bool> Merge(IReadOnlyDictionary<string, bool>? incoming) => Normalize(incoming, _defaults);
 
+    /// <summary>
+    /// Replaces the deployment-wide switches and the time they are reported as read. Tests use it to turn a feature on;
+    /// the host itself never calls it, so the clinic.config.json defaults stand for the life of the process.
+    /// </summary>
     public void Apply(IReadOnlyDictionary<string, bool>? features, string source, DateTime updatedAt) =>
         _current = new FeatureSnapshot(Merge(features), source, updatedAt);
 
