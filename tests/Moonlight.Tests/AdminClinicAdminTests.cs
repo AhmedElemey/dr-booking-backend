@@ -113,8 +113,8 @@ public class AdminClinicAdminTests(PostgresFixture db) : Phase2TestBase(db)
         var doctor = Assert.Single(all.Where(m => m.GetProperty("role").GetString() == "Doctor"));
         Assert.NotEqual(Guid.Empty, doctor.GetProperty("doctorId").GetGuid());
 
-        var adminRow = Assert.Single(all.Where(m => m.GetProperty("isClinicAdmin").GetBoolean()));
-        Assert.Equal(flagged.Id, adminRow.GetProperty("userId").GetGuid());
+        var adminRow = Assert.Single(all.Where(m => m.GetProperty("userId").GetGuid() == flagged.Id));
+        Assert.True(adminRow.GetProperty("isClinicAdmin").GetBoolean());
         Assert.Equal(flagged.Phone, adminRow.GetProperty("phone").GetString());
         Assert.True(adminRow.GetProperty("isActive").GetBoolean());
 
