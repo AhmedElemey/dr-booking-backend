@@ -61,10 +61,6 @@ Environment variables use `__` for nesting (`Jwt__Key`).
 | `Storage__Path` | `uploads` | local disk for doctor photos (object storage lands in M6) |
 | `Auth__FixedOtp` | dev: `123456` | development bypass, startup fails if set in Production |
 | `ClinicConfig__Path` | auto | path of `clinic.config.json`; by default found next to the binaries (copied on build/publish), then the repo root |
-| `Console__Url` | `console.url` in `clinic.config.json` | base URL of the super admin console; the runtime pull is off unless Url, ClinicId and ApiKey are all set |
-| `Console__ClinicId` | `console.clinicId` in `clinic.config.json` | this clinic's id in the console |
-| `Console__ApiKey` | empty | sent as `X-Clinic-Key`; keep it a secret, never put it in the config file |
-| `Console__RefreshSeconds` | 300 | how often the console is pulled (at least 1) |
 | `Payments__Provider` | `Mock` | `Mock` (backend-served checkout page) or `Paymob`; startup fails if Paymob is chosen without its keys. Outside Development, Mock is refused unless `Payments__AllowMock=true`: payments then answer 409 `PAYMENT_NOT_ALLOWED` ("not configured") |
 | `Payments__AllowMock` | `false` | staging demos only: allows the unsigned Mock provider outside Development |
 | `Payments__PublicBaseUrl` | empty | public URL of this API for checkout links; **required outside Development** (the request host is only used in Development) |
@@ -131,7 +127,7 @@ It sets the clinic name (Arabic and English), tagline, colours, logo, support ph
 
 Public endpoints (anonymous):
 
-- `GET /api/v1/features` returns `{ features: { ... }, source, updatedAt }`, never cached (`Cache-Control: no-store`). `source` is `override` (the platform admin set switches for the clinic that was asked about), `console` (pulled live), `cache` (last copy of a console pull, used after a restart while the console is unreachable) or `defaults` (`clinic.config.json`). `?clinicId=` answers for that clinic; a signed-in patient gets the switches of the clinic that last saw them, because a patient's token carries no clinic and the deployment value would hide a switch their own clinic turned on.
+- `GET /api/v1/features` returns `{ features: { ... }, source, updatedAt }`, never cached (`Cache-Control: no-store`). `source` is `override` (the platform admin set at least one switch for the clinic that was asked about) or `defaults` (`clinic.config.json`, the platform default). `updatedAt` is when this server started, not when a switch last changed (see **Feature switches** below). `?clinicId=` answers for that clinic; a signed-in patient gets the switches of the clinic that last saw them, because a patient's token carries no clinic and the deployment value would hide a switch their own clinic turned on.
 - `GET /api/v1/branding` returns `{ slug, name, tagline, colors, supportPhone, logoUrl }`; `GET /api/v1/branding/logo` serves the logo file.
 
 | Feature | When off |
@@ -161,9 +157,9 @@ A disabled feature returns `application/problem+json` with `code: "FEATURE_DISAB
 
 **Who signs in where.** A platform admin has no door through `/api/v1/auth`: the ordinary sign-in refuses that role whatever code it was given, and a refresh token for it is refused with its whole family revoked. `/api/v1/admin` answers to a console session only: the admin's email and password first, then a code from the authenticator, which is enrolled through a QR on the first sign-in and has recovery codes shown once. No phone code opens the console, so nothing about it depends on an SMS provider being configured. Wrong passwords and wrong authenticator codes both count against the account and lock it for a while. The first admin is seeded from `SuperAdmin__Email` and `SuperAdmin__Password` while no platform admin has a password yet; after that, the password changed in the console is the one that counts.
 
-**Console pull.** When `Console__Url`, `Console__ClinicId` and `Console__ApiKey` are all set, a background service calls `GET {Url}/api/v1/clinics/{clinicId}/runtime-config` (header `X-Clinic-Key`) every `Console__RefreshSeconds` and expects `{ "features": { ... }, "updatedAt": "..." }`. Unknown keys are ignored and missing keys take the `clinic.config.json` default. Each good response is saved in the single-row `feature_state` table, so a restart while the console is down keeps the last switches. A failing console (timeout, error status, bad JSON) is logged and never affects the API: the previous switches stay in force. This build's console does not serve that route yet, so the pull stays off.
+**Feature switches: two sources, and nothing else.** The switches come from `clinic.config.json` (the platform default, shipped with this repo) and `clinic_feature_overrides` in the database (the switches the platform admin set for one clinic in the console, loaded at startup and written to the audit log as `feature.changed`). Nothing is pulled from the console while the API runs, and no copy of the switches is kept between restarts: a restart reads the file and the table again. `onlinePayments` is forced off and answers `false` whatever the file or a clinic override says, because one Paymob account cannot sit behind several clinics.
 
-**A stack with the pull unconfigured** (any of the three settings missing) is a deliberate state, and the test stack is left that way: the deployment-wide switches are the `feature_state` row when one exists, otherwise `clinic.config.json`, and they do not change between restarts. Per-clinic overrides live in the database (`clinic_feature_overrides`) and are loaded at startup. A signed-in patient's `/api/v1/features` answer follows the clinic of their latest appointment by slot date (`PatientClinic.OfAsync`), falling back to the clinic of their latest record entry, so a new booking at another clinic changes what that patient's app shows.
+**What `updatedAt` means.** `/api/v1/features` answers with the time this server process started, not the time a switch last changed: it moves on every restart and deploy, and a switch that changes under a running server does not move it. When a clinic's switch changed, and who changed it, is a question for the console's audit log, where `feature.changed` records the key, the old value, the new value and the actor.
 
 ## Phase 2 features
 
@@ -209,7 +205,7 @@ Use a non-Development environment so the app does not migrate and seed while the
 
 ## Layout
 
-- `src/Moonlight.Api` — the API: `Features/` (Auth, Me, Catalog, Appointments, Dashboard, Admin, Notifications, Flags for features and the console pull, Branding, plus one folder per Phase 2 feature: Holidays, Templates, WaitingList, Family, Payments, Insurance, Records, Reviews, Promotions, Recall, Reports, Video), `Domain/` (entities, `SlotGenerator`, `AppointmentRules`), `Infrastructure/` (DbContext, migrations, JWT, SMS, FCM, WhatsApp, Payments, Video, storage, dev seed), `Common/` (problem details, paging, rate limiting, clinic config)
+- `src/Moonlight.Api` — the API: `Features/` (Auth, Me, Catalog, Appointments, Dashboard, Admin, Notifications, Flags for features, Branding, plus one folder per Phase 2 feature: Holidays, Templates, WaitingList, Family, Payments, Insurance, Records, Reviews, Promotions, Recall, Reports, Video), `Domain/` (entities, `SlotGenerator`, `AppointmentRules`), `Infrastructure/` (DbContext, migrations, JWT, SMS, FCM, WhatsApp, Payments, Video, storage, dev seed), `Common/` (problem details, paging, rate limiting, clinic config)
 - `tests/Moonlight.Tests` — unit tests (slot generator, transition rules, phone parsing) and integration tests against Postgres
 
 See [DEPLOYMENT.md](DEPLOYMENT.md) for production steps, including the required Render forwarding settings.
