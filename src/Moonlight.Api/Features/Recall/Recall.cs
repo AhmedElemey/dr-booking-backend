@@ -8,11 +8,11 @@ using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Notifications;
 using Moonlight.Api.Infrastructure;
-using Moonlight.Api.Features.Auth;
 
 namespace Moonlight.Api.Features.Recall;
 

@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
-using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Auth;
+using Moonlight.Api.Features.Flags;
 
 namespace Moonlight.Api.Features.Holidays;
 
