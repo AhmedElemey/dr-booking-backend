@@ -44,7 +44,6 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<DeviceToken> DeviceTokens => Set<DeviceToken>();
 
-    public DbSet<FeatureState> FeatureStates => Set<FeatureState>();
 
     public DbSet<ClinicFeatureOverride> ClinicFeatureOverrides => Set<ClinicFeatureOverride>();
 
@@ -679,13 +678,6 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(t => t.FcmToken).HasMaxLength(512);
             e.Property(t => t.Platform).HasConversion<string>().HasMaxLength(20);
             e.HasOne<User>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<FeatureState>(e =>
-        {
-            e.ToTable("feature_state", t => t.HasCheckConstraint("ck_feature_state_singleton", "id = 1"));
-            e.Property(f => f.Id).ValueGeneratedNever();
-            e.Property(f => f.Features).HasColumnType("jsonb");
         });
 
         // Second line of defence (plan point 10): every clinic-owned table is filtered by the clinic of the request, so a

@@ -92,7 +92,6 @@ public static class FeatureKeys
 public static class FeatureSources
 {
     public const string Console = "console";
-    public const string Cache = "cache";
     public const string Defaults = "defaults";
 
     /// <summary>A per-clinic override from the platform admin is in force for the clinic that was asked about.</summary>

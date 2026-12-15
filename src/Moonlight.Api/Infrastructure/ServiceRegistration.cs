@@ -211,17 +211,6 @@ public static class ServiceRegistration
             services.AddHostedService<MaintenanceBackgroundService>();
         }
 
-        // Runtime feature switches pulled from the super admin console (only when Console:Url/ClinicId/ApiKey are all set).
-        var console = ConsoleSettings.Resolve(configuration, clinic);
-        services.AddSingleton(console);
-        services.AddHttpClient(ConsoleSettings.HttpClientName);
-        services.AddSingleton<IFeatureStateStore, EfFeatureStateStore>();
-        services.AddSingleton<ConsolePuller>();
-        if (console.IsConfigured)
-        {
-            services.AddHostedService<ConsolePullService>();
-        }
-
         // Features
         services.AddScoped<AuthService>();
         services.AddScoped<CatalogService>();
