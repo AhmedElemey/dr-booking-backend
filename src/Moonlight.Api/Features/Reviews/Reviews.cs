@@ -233,13 +233,13 @@ public class DashboardReviewsController(ReviewService reviews) : ControllerBase
 
     /// <summary>Hide a review from the public list. Clinic staff only (doctors may reply but not moderate).</summary>
     [HttpPost("{id:guid}/hide")]
-    [Authorize(Policy = ClinicAdminPolicy.Name)]
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(typeof(DashboardReviewDto), StatusCodes.Status200OK)]
     public Task<DashboardReviewDto> Hide(Guid id, CancellationToken ct) => reviews.SetStatusAsync(id, ReviewStatus.Hidden, ct);
 
     /// <summary>Publish a hidden review again. Clinic staff only.</summary>
     [HttpPost("{id:guid}/publish")]
-    [Authorize(Policy = ClinicAdminPolicy.Name)]
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(typeof(DashboardReviewDto), StatusCodes.Status200OK)]
     public Task<DashboardReviewDto> Publish(Guid id, CancellationToken ct) => reviews.SetStatusAsync(id, ReviewStatus.Published, ct);
 

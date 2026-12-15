@@ -467,7 +467,7 @@ public class PromotionsController(CouponService coupons) : ControllerBase
 
 [ApiController]
 [Route("api/v1/dashboard/coupons")]
-[Authorize(Policy = ClinicAdminPolicy.Name)]
+[Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
 [RequireFeature(FeatureKeys.Promotions)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]

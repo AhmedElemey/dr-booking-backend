@@ -46,3 +46,47 @@ public sealed class ClinicAdminHandler(MoonlightDbContext db) : AuthorizationHan
         }
     }
 }
+
+/// <summary>
+/// Endpoints that were open to every staff member before the admin flag meant anything, and that a doctor who owns the
+/// clinic must reach as well: any ClinicStaff passes as it always did, and a Doctor passes only when his membership
+/// carries <c>IsClinicAdmin</c>. Nothing that worked yesterday stops working today.
+/// </summary>
+public static class ClinicAdminOrStaffPolicy
+{
+    public const string Name = "ClinicAdminOrStaff";
+}
+
+public sealed class ClinicAdminOrStaffRequirement : IAuthorizationRequirement;
+
+public sealed class ClinicAdminOrStaffHandler(MoonlightDbContext db) : AuthorizationHandler<ClinicAdminOrStaffRequirement>
+{
+    protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, ClinicAdminOrStaffRequirement requirement)
+    {
+        var principal = context.User;
+        if (principal.Identity?.IsAuthenticated != true
+            || !Enum.TryParse<UserRole>(principal.FindFirst("role")?.Value, out var role))
+        {
+            return;
+        }
+
+        if (role == UserRole.ClinicStaff)
+        {
+            context.Succeed(requirement);
+            return;
+        }
+
+        if (role != UserRole.Doctor
+            || !Guid.TryParse(principal.FindFirst("sub")?.Value, out var userId)
+            || !Guid.TryParse(principal.FindFirst("clinicId")?.Value, out var clinicId))
+        {
+            return;
+        }
+
+        var ct = (context.Resource as HttpContext)?.RequestAborted ?? CancellationToken.None;
+        if (await db.IsClinicAdminAsync(userId, clinicId, ct))
+        {
+            context.Succeed(requirement);
+        }
+    }
+}

@@ -360,7 +360,7 @@ public sealed class RecallService(
 
 [ApiController]
 [Route("api/v1/dashboard/recall-campaigns")]
-[Authorize(Policy = ClinicAdminPolicy.Name)]
+[Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
 [RequireFeature(FeatureKeys.RecallCampaigns)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]

@@ -152,7 +152,7 @@ public class WorkingHoursTemplatesController(TemplateService templates) : Contro
 
     /// <summary>Create a weekly template: a slot length and rules <c>{dayOfWeek, start "HH:mm", end "HH:mm"}</c>.</summary>
     [HttpPost]
-    [Authorize(Policy = ClinicAdminPolicy.Name)]
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(typeof(WorkingHoursTemplateDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create(TemplateInputDto request, CancellationToken ct)
@@ -163,7 +163,7 @@ public class WorkingHoursTemplatesController(TemplateService templates) : Contro
 
     /// <summary>Replace a template.</summary>
     [HttpPut("{id:guid}")]
-    [Authorize(Policy = ClinicAdminPolicy.Name)]
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(typeof(WorkingHoursTemplateDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -171,7 +171,7 @@ public class WorkingHoursTemplatesController(TemplateService templates) : Contro
 
     /// <summary>Delete a template (slots already created from it stay).</summary>
     [HttpDelete("{id:guid}")]
-    [Authorize(Policy = ClinicAdminPolicy.Name)]
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)

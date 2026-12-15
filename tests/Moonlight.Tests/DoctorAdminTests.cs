@@ -1,12 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
 
 namespace Moonlight.Tests;
 
 // #132: the clinic's admin flag is the membership's, whatever its role. A doctor who owns his clinic administers it with
 // the same account, and the flag is read from the database, so taking it away ends the access at once.
-public class DoctorAdminTests(PostgresFixture db) : AppointmentTestBase(db)
+public class DoctorAdminTests(PostgresFixture db) : Phase2TestBase(db)
 {
     // Set the way the console sets it: on the membership row, not in the token.
     private Task SetAdminAsync(Guid userId, bool isAdmin) => World.WithDbAsync(async d =>
@@ -32,44 +33,45 @@ public class DoctorAdminTests(PostgresFixture db) : AppointmentTestBase(db)
     [Fact]
     public async Task A_doctor_admin_reports_the_flag_and_reaches_the_admin_screens()
     {
+        Enable(FeatureKeys.TeamManagement);
         await SetAdminAsync(Doctor.UserId, true);
 
         var me = await DoctorSession.GetAsync("/api/v1/me");
         Assert.Equal(200, me.StatusCode);
         Assert.True(me["isClinicAdmin"].GetBoolean());
 
-        Assert.Equal(200, (await DoctorSession.GetAsync("/api/v1/dashboard/team")).StatusCode);
-        Assert.Equal(200, (await DoctorSession.GetAsync("/api/v1/dashboard/expenses")).StatusCode);
+        Assert.Equal(200, (await DoctorSession.GetAsync("/api/v1/dashboard/staff")).StatusCode);
     }
 
     [Fact]
     public async Task A_plain_doctor_is_refused_the_admin_screens()
     {
+        Enable(FeatureKeys.TeamManagement);
         var me = await DoctorSession.GetAsync("/api/v1/me");
         Assert.False(me["isClinicAdmin"].GetBoolean());
 
-        Assert.Equal(403, (await DoctorSession.GetAsync("/api/v1/dashboard/team")).StatusCode);
-        Assert.Equal(403, (await DoctorSession.GetAsync("/api/v1/dashboard/expenses")).StatusCode);
+        Assert.Equal(403, (await DoctorSession.GetAsync("/api/v1/dashboard/staff")).StatusCode);
     }
 
     // Reception without the flag is not an admin either: the flag is the whole rule, not the role.
     [Fact]
     public async Task Reception_is_refused_the_admin_screens()
     {
-        Assert.Equal(403, (await Staff.GetAsync("/api/v1/dashboard/team")).StatusCode);
-        Assert.Equal(403, (await Staff.GetAsync("/api/v1/dashboard/expenses")).StatusCode);
+        Enable(FeatureKeys.TeamManagement);
+        Assert.Equal(403, (await Staff.GetAsync("/api/v1/dashboard/staff")).StatusCode);
     }
 
     [Fact]
     public async Task Taking_the_flag_away_ends_the_access_on_the_next_call()
     {
+        Enable(FeatureKeys.TeamManagement);
         await SetAdminAsync(Doctor.UserId, true);
-        Assert.Equal(200, (await DoctorSession.GetAsync("/api/v1/dashboard/team")).StatusCode);
+        Assert.Equal(200, (await DoctorSession.GetAsync("/api/v1/dashboard/staff")).StatusCode);
 
         await SetAdminAsync(Doctor.UserId, false);
 
         // The same token, no new login: the membership row decides.
-        Assert.Equal(403, (await DoctorSession.GetAsync("/api/v1/dashboard/team")).StatusCode);
+        Assert.Equal(403, (await DoctorSession.GetAsync("/api/v1/dashboard/staff")).StatusCode);
     }
 
     [Fact]

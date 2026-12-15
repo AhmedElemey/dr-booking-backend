@@ -44,7 +44,7 @@ public class DashboardHolidaysController(HolidayService holidays) : ControllerBa
 
     /// <summary>Add a closed day (staff only). Existing appointments on it are untouched; see the conflicts endpoint.</summary>
     [HttpPost]
-    [Authorize(Policy = ClinicAdminPolicy.Name)]
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(typeof(HolidayDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create(CreateHolidayDto request, CancellationToken ct)
@@ -55,7 +55,7 @@ public class DashboardHolidaysController(HolidayService holidays) : ControllerBa
 
     /// <summary>Remove a closed day (staff only).</summary>
     [HttpDelete("{id:guid}")]
-    [Authorize(Policy = ClinicAdminPolicy.Name)]
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
@@ -66,7 +66,7 @@ public class DashboardHolidaysController(HolidayService holidays) : ControllerBa
 
     /// <summary>Import the Egyptian public holidays of a year (existing dates are skipped). Moveable holidays are bundled estimates for 2026-2028.</summary>
     [HttpPost("import-egypt")]
-    [Authorize(Policy = ClinicAdminPolicy.Name)]
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(typeof(ImportHolidaysResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public Task<ImportHolidaysResultDto> Import(ImportHolidaysDto request, CancellationToken ct) => holidays.ImportEgyptAsync(request, ct);
