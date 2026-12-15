@@ -1,11 +1,6 @@
 using System.Net;
 using System.Text.Json.Nodes;
 
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-
-using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
 
 namespace Moonlight.Tests;
@@ -41,23 +36,6 @@ public sealed class FeaturesEndpointTests : IAsyncLifetime
         throw new InvalidOperationException("Repository root not found.");
     }
 
-    private static readonly Dictionary<string, string?> ConsoleSettingsMap = new()
-    {
-        ["Console:Url"] = "https://console.test",
-        ["Console:ClinicId"] = "clinic-7",
-        ["Console:ApiKey"] = "key-123",
-    };
-
-    private MoonlightApiFactory WithConsole(FakeConsoleHandler handler) =>
-        new(_db.ConnectionString, settings: ConsoleSettingsMap, configureServices: services =>
-            services.AddHttpClient(ConsoleSettings.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => handler));
-
-    private static async Task<Resp> FeaturesAfterFirstPullAsync(MoonlightApiFactory factory)
-    {
-        var service = factory.Services.GetServices<IHostedService>().OfType<ConsolePullService>().Single();
-        await service.FirstPullCompleted.WaitAsync(TimeSpan.FromSeconds(30));
-        return await new TestWorld(factory).Anonymous().GetAsync("/api/v1/features");
-    }
 
     [Fact]
     public async Task A_signed_in_clinic_gets_switches_no_shared_cache_may_keep()
@@ -126,83 +104,33 @@ public sealed class FeaturesEndpointTests : IAsyncLifetime
         Assert.Contains("<svg", await logo.Content.ReadAsStringAsync());
     }
 
+
+    // The switches live in one place: the platform default in clinic.config.json and a clinic's own overrides. The console's
+    // admin screen and the public endpoint must therefore answer the same effective value for every key of a clinic.
     [Fact]
-    public async Task A_console_pull_replaces_the_defaults_and_is_saved_in_the_database()
+    public async Task The_admin_screen_and_the_features_endpoint_agree_on_every_switch()
     {
-        var handler = new FakeConsoleHandler();
-        handler.Ok("""{ "guestBrowsing": false, "smsNotifications": true, "telepathy": true }""", "2026-11-14T17:30:00Z");
-        await using var factory = WithConsole(handler);
+        var world = new TestWorld(_plain);
+        var clinic = await world.NewClinicAsync("Agreement Clinic");
+        var admin = await world.LoginAsync(await world.NewAdminAsync());
 
-        var response = await FeaturesAfterFirstPullAsync(factory);
+        // One override, so the comparison is not only defaults against defaults.
+        var set = await admin.PutAsync($"/api/v1/admin/clinics/{clinic.Id}/features", new { features = new Dictionary<string, bool?> { ["reports"] = false } });
+        Assert.Equal(200, set.StatusCode);
 
-        Assert.Equal("console", response["source"].GetString());
-        Assert.Equal(DateTime.Parse("2026-11-14T17:30:00Z").ToUniversalTime(), response["updatedAt"].GetDateTime().ToUniversalTime());
-        Assert.False(response["features"].GetProperty("guestBrowsing").GetBoolean());
-        Assert.True(response["features"].GetProperty("smsNotifications").GetBoolean());
-        Assert.True(response["features"].GetProperty("patientSelfService").GetBoolean());
-        Assert.False(response["features"].TryGetProperty("telepathy", out _));
-        var request = Assert.Single(handler.Requests);
-        Assert.Equal("https://console.test/api/v1/clinics/clinic-7/runtime-config", request.Uri!.ToString());
-        Assert.Equal("key-123", request.Key);
+        var fromAdmin = await admin.GetAsync($"/api/v1/admin/clinics/{clinic.Id}/features");
+        Assert.Equal(200, fromAdmin.StatusCode);
 
-        var row = await new TestWorld(factory).WithDbAsync(d => d.FeatureStates.AsNoTracking().SingleAsync());
-        Assert.Equal(FeatureState.SingletonId, row.Id);
-        Assert.Contains("\"guestBrowsing\": false", row.Features);
-    }
+        var publicView = await world.Anonymous().GetAsync($"/api/v1/features?clinicId={clinic.Id}");
+        Assert.Equal(200, publicView.StatusCode);
+        Assert.Equal("override", publicView["source"].GetString());
 
-    [Fact]
-    public async Task After_a_restart_with_the_console_down_the_last_copy_from_the_database_is_served()
-    {
-        var first = new FakeConsoleHandler();
-        first.Ok("""{ "patientSelfService": false }""");
-        await using (var factory = WithConsole(first))
+        var adminFeatures = fromAdmin["features"];
+        var publicFeatures = publicView["features"];
+        foreach (var key in publicFeatures.EnumerateObject().Select(p => p.Name))
         {
-            Assert.Equal("console", (await FeaturesAfterFirstPullAsync(factory))["source"].GetString());
+            Assert.True(adminFeatures.TryGetProperty(key, out var adminValue), $"the admin screen has no {key}");
+            Assert.Equal(adminValue.GetProperty("effective").GetBoolean(), publicFeatures.GetProperty(key).GetBoolean());
         }
-
-        var down = new FakeConsoleHandler();
-        down.Respond(HttpStatusCode.ServiceUnavailable, "maintenance");
-        await using var restarted = WithConsole(down);
-        var response = await FeaturesAfterFirstPullAsync(restarted);
-
-        Assert.Equal("cache", response["source"].GetString());
-        Assert.False(response["features"].GetProperty("patientSelfService").GetBoolean());
-        Assert.True(response["features"].GetProperty("guestBrowsing").GetBoolean());
-        Assert.Single(down.Requests);
-    }
-
-    [Fact]
-    public async Task With_no_cache_and_the_console_down_the_api_serves_the_defaults()
-    {
-        await using (var cleanup = new MoonlightApiFactory(_db.ConnectionString))
-        {
-            await new TestWorld(cleanup).WithDbAsync(d => d.FeatureStates.ExecuteDeleteAsync());
-        }
-
-        var down = new FakeConsoleHandler();
-        down.Throw(new HttpRequestException("connection refused"));
-        await using var factory = WithConsole(down);
-        var response = await FeaturesAfterFirstPullAsync(factory);
-
-        Assert.Equal(200, response.StatusCode);
-        Assert.Equal("defaults", response["source"].GetString());
-        Assert.True(response["features"].GetProperty("guestBrowsing").GetBoolean());
-        Assert.Equal(200, (await new TestWorld(factory).Anonymous().GetAsync("/health")).StatusCode);
-    }
-
-    [Fact]
-    public async Task Without_console_settings_a_stale_cache_is_ignored_and_no_puller_runs()
-    {
-        var seed = new FakeConsoleHandler();
-        seed.Ok("""{ "website": false }""");
-        await using (var factory = WithConsole(seed))
-        {
-            await FeaturesAfterFirstPullAsync(factory);
-        }
-
-        Assert.Empty(_plain.Services.GetServices<IHostedService>().OfType<ConsolePullService>());
-        var response = await new TestWorld(_plain).Anonymous().GetAsync("/api/v1/features");
-        Assert.Equal("defaults", response["source"].GetString());
-        Assert.True(response["features"].GetProperty("website").GetBoolean());
     }
 }

@@ -13,8 +13,6 @@ public sealed record ClinicWebsite(string Domain);
 
 public sealed record ClinicMobile(string AndroidApplicationId, string IosBundleId);
 
-public sealed record ClinicConsoleRef(string Url, string ClinicId);
-
 /// <summary>The clinic's identity and default feature switches, loaded once from <c>clinic.config.json</c>.</summary>
 public sealed record ClinicConfig(
     string Slug,
@@ -25,7 +23,6 @@ public sealed record ClinicConfig(
     string SupportPhone,
     ClinicWebsite Website,
     ClinicMobile Mobile,
-    ClinicConsoleRef Console,
     IReadOnlyDictionary<string, bool> Features)
 {
     /// <summary>Absolute path of the logo file; set by the loader.</summary>
@@ -164,15 +161,6 @@ public static partial class ClinicConfigLoader
         }
 
         Text(config.Mobile?.IosBundleId, "mobile.iosBundleId");
-        if (config.Console is null)
-        {
-            errors.Add("console is required (use empty strings to disable the runtime pull).");
-        }
-        else if (!string.IsNullOrWhiteSpace(config.Console.Url)
-            && !(Uri.TryCreate(config.Console.Url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"))
-        {
-            errors.Add("console.url must be an absolute http(s) URL or empty.");
-        }
 
         if (config.Features is null)
         {

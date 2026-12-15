@@ -82,7 +82,7 @@ public sealed class ClinicConfigTests : IDisposable
         Assert.Equal(FeatureKeys.All.Order(), features.GetProperty("required").EnumerateArray().Select(e => e.GetString()!).Order());
         Assert.Equal(FeatureKeys.All.Order(), features.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal(
-            ["colors", "console", "features", "logo", "mobile", "name", "slug", "supportPhone", "tagline", "website"],
+            ["colors", "features", "logo", "mobile", "name", "slug", "supportPhone", "tagline", "website"],
             schema.GetProperty("required").EnumerateArray().Select(e => e.GetString()!).Order());
     }
 
@@ -136,10 +136,9 @@ public sealed class ClinicConfigTests : IDisposable
     }
 
     [Fact]
-    public void A_missing_logo_file_and_a_bad_console_url_are_rejected()
+    public void A_missing_logo_file_is_rejected()
     {
         Assert.Contains("logo", LoadError(json => json["logo"] = "branding/missing.svg"));
-        Assert.Contains("console.url", LoadError(json => json["console"]!["url"] = "not a url"));
     }
 
     [Fact]

@@ -21,7 +21,6 @@ public class PlatformKeyTests(PostgresFixture db) : Phase2TestBase(db)
         "+201000000000",
         new ClinicWebsite("example.test"),
         new ClinicMobile("com.drbooking.app", "com.drbooking.app"),
-        new ClinicConsoleRef("https://console.test", "clinic"),
         features);
 
     private async Task OverrideAsync(Guid clinicId, string key, bool enabled)
