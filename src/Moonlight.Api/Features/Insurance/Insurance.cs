@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Infrastructure;
@@ -184,7 +185,7 @@ public class PublicInsuranceController(InsuranceService insurance) : ControllerB
 
 [ApiController]
 [Route("api/v1/dashboard/insurance-providers")]
-[Authorize(AuthenticationSchemes = Moonlight.Api.Console.ConsoleRegistration.ClinicOrConsole, Roles = Roles.ClinicStaff + "," + Roles.PlatformAdmin)]
+[Authorize(AuthenticationSchemes = Moonlight.Api.Console.ConsoleRegistration.ClinicOrConsole, Policy = ClinicStaffOrAdminOrPlatformPolicy.Name)]
 [RequireFeature(FeatureKeys.Insurance)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]

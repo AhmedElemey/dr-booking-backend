@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Flags;
 
 namespace Moonlight.Api.Features.Attendance;
@@ -15,7 +16,7 @@ namespace Moonlight.Api.Features.Attendance;
 /// </summary>
 [ApiController]
 [Route("api/v1/dashboard/attendance")]
-[Authorize(Roles = Roles.ClinicStaff)]
+[Authorize(Policy = ClinicAdminPolicy.Name)]
 [RequireFeature(FeatureKeys.TeamManagement)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]

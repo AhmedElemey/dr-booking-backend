@@ -49,16 +49,22 @@ public class AdminClinicAdminTests(PostgresFixture db) : Phase2TestBase(db)
             await World.WithDbAsync(d => d.Doctors.Where(x => x.User!.Phone == "+201000000321").Select(x => x.SpecialtyId).FirstAsync()));
     }
 
+    // The flag is the membership's, not the role's (#132): the doctor who owns a clinic carries it on his Doctor membership,
+    // so the console can create him as the admin and can promote and demote him afterwards.
     [Fact]
-    public async Task The_admin_flag_is_rejected_for_doctors_on_create_and_toggle()
+    public async Task The_admin_flag_can_be_set_on_a_doctor_membership()
     {
         var admin = await AdminAsync();
 
         var create = await admin.PostAsync($"/api/v1/admin/clinics/{Clinic.Id}/users", new { phone = "+201000000303", fullName = "Doc", role = "Doctor", nameAr = "د", nameEn = "D", specialtyId = ReferenceData.GeneralDentistryId, isAdmin = true });
-        Assert.Equal(400, create.StatusCode);
+        Assert.Equal(201, create.StatusCode);
+        Assert.True(create["isAdmin"].GetBoolean());
+        Assert.True(await World.WithDbAsync(d => d.Memberships.Where(m => m.User!.Phone == "+201000000303").Select(m => m.IsClinicAdmin).FirstAsync()));
 
         var toggle = await admin.PatchAsync($"/api/v1/admin/users/{Doctor.UserId}/admin", new { isAdmin = true });
-        Assert.Equal(400, toggle.StatusCode);
+        Assert.Equal(200, toggle.StatusCode);
+        Assert.True(toggle["isAdmin"].GetBoolean());
+        Assert.True(await World.WithDbAsync(d => d.Memberships.Where(m => m.UserId == Doctor.UserId && m.ClinicId == Clinic.Id).Select(m => m.IsClinicAdmin).FirstAsync()));
     }
 
     [Fact]

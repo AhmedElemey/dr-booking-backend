@@ -282,10 +282,28 @@ public static class ServiceRegistration
                 },
             };
         });
-        services.AddAuthorization(options => options.AddPolicy(ConsoleRegistration.AdminPolicy, policy => policy
-            .AddAuthenticationSchemes(ConsoleOptions.Scheme)
-            .RequireAuthenticatedUser()
-            .RequireClaim("role", UserRole.PlatformAdmin.ToString())));
+        services.AddAuthorization(options =>
+        {
+            options.AddPolicy(ConsoleRegistration.AdminPolicy, policy => policy
+                .AddAuthenticationSchemes(ConsoleOptions.Scheme)
+                .RequireAuthenticatedUser()
+                .RequireClaim("role", UserRole.PlatformAdmin.ToString()));
+            // A clinic's admin screens: the membership's admin flag, read from the database on every request.
+            options.AddPolicy(Moonlight.Api.Features.Auth.ClinicAdminPolicy.Name, policy => policy
+                .RequireAuthenticatedUser()
+                .AddRequirements(new Moonlight.Api.Features.Auth.ClinicAdminRequirement()));
+            // The screens every staff member already had, now open to the doctor who administers the clinic too.
+            options.AddPolicy(Moonlight.Api.Features.Auth.ClinicAdminOrStaffPolicy.Name, policy => policy
+                .RequireAuthenticatedUser()
+                .AddRequirements(new Moonlight.Api.Features.Auth.ClinicAdminOrStaffRequirement()));
+            // The two endpoints that also take the console's token keep that scheme and add the doctor-admin to the gate.
+            options.AddPolicy(Moonlight.Api.Features.Auth.ClinicStaffOrAdminOrPlatformPolicy.Name, policy => policy
+                .RequireAuthenticatedUser()
+                .AddRequirements(new Moonlight.Api.Features.Auth.ClinicStaffOrAdminOrPlatformRequirement()));
+        });
+        services.AddScoped<IAuthorizationHandler, Moonlight.Api.Features.Auth.ClinicAdminHandler>();
+        services.AddScoped<IAuthorizationHandler, Moonlight.Api.Features.Auth.ClinicAdminOrStaffHandler>();
+        services.AddScoped<IAuthorizationHandler, Moonlight.Api.Features.Auth.ClinicStaffOrAdminOrPlatformHandler>();
 
         // Console: its own scheme and its own key. Without a key nothing is served and no token is ever accepted, rather
         // than the console quietly signing sessions with the mobile key.

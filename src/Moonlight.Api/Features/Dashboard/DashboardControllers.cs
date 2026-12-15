@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Auth;
 
 namespace Moonlight.Api.Features.Dashboard;
 
@@ -158,7 +159,7 @@ public class DashboardClinicController(ClinicManagementService clinic) : Control
 
     /// <summary>Update clinic name, address, city, phone and coordinates (staff only).</summary>
     [HttpPut]
-    [Authorize(Roles = Roles.ClinicStaff)]
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(typeof(ClinicDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public Task<ClinicDto> Update(UpdateClinicDto request, CancellationToken ct) => clinic.UpdateAsync(request, ct);

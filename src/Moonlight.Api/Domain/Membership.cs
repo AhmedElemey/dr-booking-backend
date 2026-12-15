@@ -20,7 +20,11 @@ public class Membership
     /// <summary>Doctor or ClinicStaff: the role this person holds in this clinic.</summary>
     public UserRole Role { get; set; }
 
-    /// <summary>True for the clinic's own admin (the dashboard's admin screens); doctors are never clinic admins.</summary>
+    /// <summary>
+    /// True for the clinic's own admin (the dashboard's admin screens). It is a capability of the membership, not of the
+    /// role: the doctor who owns a clinic carries it on his Doctor membership, and the admin screens are the clinic's
+    /// while his own screens stay his.
+    /// </summary>
     public bool IsClinicAdmin { get; set; }
 
     public DateTime CreatedAt { get; set; }

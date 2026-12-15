@@ -25,7 +25,8 @@ public sealed record CreateClinicDto(
 
 public sealed record SetActiveDto(bool? IsActive);
 
-public sealed record SetAdminDto(bool? IsAdmin);
+/// <summary>The clinic the flag is about. Optional while a person holds one membership; required once they hold more.</summary>
+public sealed record SetAdminDto(bool? IsAdmin, Guid? ClinicId = null);
 
 public sealed record CreateUserDto(string? Phone, string? FullName, UserRole? Role, string? NameAr, string? NameEn, Guid? SpecialtyId, bool? IsAdmin);
 
@@ -343,7 +344,6 @@ public sealed class AdminService(
         var clinic = await db.Clinics.FirstOrDefaultAsync(c => c.Id == clinicId, ct) ?? throw ApiException.NotFound();
         var errors = new ValidationErrors()
             .Require(request.Role is UserRole.Doctor or UserRole.ClinicStaff, "role", "role must be 'Doctor' or 'ClinicStaff'.")
-            .Require(request.IsAdmin != true || request.Role == UserRole.ClinicStaff, "isAdmin", "Only clinic staff can be clinic admins.")
             .RequireText(request.FullName, "fullName", 200);
         var phone = PhoneNumber.TryNormalize(request.Phone, out var normalized) ? normalized : null;
         errors.Require(phone is not null, "phone", "Enter a valid Egyptian mobile number, for example 01012345678.");
@@ -385,7 +385,7 @@ public sealed class AdminService(
                 CreatedAt = now,
             };
             db.Doctors.Add(doctor);
-            db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.Doctor, CreatedAt = now });
+            db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.Doctor, IsClinicAdmin = request.IsAdmin == true, CreatedAt = now });
         }
         else
         {
@@ -411,7 +411,7 @@ public sealed class AdminService(
             throw new ApiException(ErrorCodes.PhoneInUse);
         }
 
-        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, doctor is null ? request.IsAdmin == true : null, doctor?.SpecialtyId);
+        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, request.IsAdmin == true, doctor?.SpecialtyId);
     }
 
     /// <summary>
@@ -448,7 +448,7 @@ public sealed class AdminService(
                 CreatedAt = now,
             };
             db.Doctors.Add(doctor);
-            db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.Doctor, CreatedAt = now });
+            db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.Doctor, IsClinicAdmin = request.IsAdmin == true, CreatedAt = now });
         }
         else
         {
@@ -474,7 +474,7 @@ public sealed class AdminService(
             throw new ApiException(ErrorCodes.MembershipExists);
         }
 
-        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, doctor is null ? request.IsAdmin == true : null, doctor?.SpecialtyId);
+        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, request.IsAdmin == true, doctor?.SpecialtyId);
     }
 
     public async Task<AdminUserDto> SetUserActiveAsync(Guid id, bool? isActive, CancellationToken ct)
@@ -511,40 +511,57 @@ public sealed class AdminService(
         var specialtyId = doctorId is { } doctor
             ? await db.Doctors.Where(d => d.Id == doctor).Select(d => (Guid?)d.SpecialtyId).FirstOrDefaultAsync(ct)
             : null;
-        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinicId, doctorId, user.Role == UserRole.ClinicStaff ? isClinicAdmin : null, specialtyId);
+        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinicId, doctorId, isClinicAdmin, specialtyId);
     }
 
-    /// <summary>Promote or demote a clinic staff member as clinic admin. Only staff rows carry the flag; doctors and patients are rejected.</summary>
-    public async Task<AdminUserDto> SetStaffAdminAsync(Guid id, bool? isAdmin, CancellationToken ct)
+    /// <summary>
+    /// Promote or demote a clinic member as clinic admin. The flag lives on the membership, so it can be set on the doctor
+    /// who owns the clinic as well as on a staff member; a patient is rejected.
+    /// </summary>
+    public async Task<AdminUserDto> SetStaffAdminAsync(Guid id, bool? isAdmin, Guid? clinicId, CancellationToken ct)
     {
         new ValidationErrors().Require(isAdmin is not null, "isAdmin", "isAdmin is required.").ThrowIfAny();
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct) ?? throw ApiException.NotFound();
         var staff = await db.ClinicStaff.FirstOrDefaultAsync(s => s.UserId == id, ct);
-        if (user.Role != UserRole.ClinicStaff || staff is null)
+        var memberships = await db.Memberships.Where(m => m.UserId == id).ToListAsync(ct);
+        if (user.Role is not (UserRole.ClinicStaff or UserRole.Doctor) || memberships.Count == 0)
         {
-            throw ApiException.Validation("isAdmin", "Only clinic staff can be clinic admins.");
+            throw ApiException.Validation("isAdmin", "Only a clinic member can be a clinic admin.");
         }
 
-        var wasAdmin = staff.IsAdmin;
-        staff.IsAdmin = isAdmin!.Value;
-        var membership = await db.Memberships.FirstOrDefaultAsync(m => m.UserId == id && m.ClinicId == staff.ClinicId, ct);
-        if (membership is not null)
+        // A person can hold a membership in more than one clinic, so the clinic the flag is about is named rather than
+        // guessed: the oldest membership is not necessarily the one the console is looking at.
+        var membership = clinicId is { } asked
+            ? memberships.FirstOrDefault(m => m.ClinicId == asked)
+            : staff is not null
+                ? memberships.FirstOrDefault(m => m.ClinicId == staff.ClinicId)
+                : memberships.Count == 1 ? memberships[0] : null;
+        if (membership is null)
         {
-            membership.IsClinicAdmin = staff.IsAdmin;
+            throw ApiException.Validation("clinicId", memberships.Count > 1
+                ? "This person belongs to more than one clinic: send the clinicId the flag is about."
+                : "This person does not belong to that clinic.");
+        }
+
+        var wasAdmin = membership.IsClinicAdmin;
+        membership.IsClinicAdmin = isAdmin!.Value;
+        if (staff is not null)
+        {
+            staff.IsAdmin = membership.IsClinicAdmin;
         }
 
         // The clinic admin holds the clinic's money permissions, so handing that over is written down by name.
-        if (wasAdmin != staff.IsAdmin)
+        if (wasAdmin != membership.IsClinicAdmin)
         {
             audit.Add(
                 await ActorAsync(ct),
                 "clinic.admin.changed",
-                staff.ClinicId,
-                new { userId = user.Id, from = wasAdmin, to = staff.IsAdmin });
+                membership.ClinicId,
+                new { userId = user.Id, from = wasAdmin, to = membership.IsClinicAdmin });
         }
 
         await db.SaveChangesAsync(ct);
-        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, staff.ClinicId, null, staff.IsAdmin);
+        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, membership.ClinicId, null, membership.IsClinicAdmin);
     }
 
     /// <summary>

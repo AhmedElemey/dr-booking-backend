@@ -946,6 +946,13 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/payslips/{id}/print",
     ];
 
+    private static readonly string[] AdminPolicies =
+    [
+        Moonlight.Api.Features.Auth.ClinicAdminPolicy.Name,
+        Moonlight.Api.Features.Auth.ClinicAdminOrStaffPolicy.Name,
+        Moonlight.Api.Features.Auth.ClinicStaffOrAdminOrPlatformPolicy.Name,
+    ];
+
     [Fact]
     public async Task The_routes_the_doctor_role_is_rejected_on_are_exactly_the_listed_ones()
     {
@@ -961,9 +968,13 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             }
 
             var methods = endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods ?? [];
-            var roleLists = endpoint.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>()
-                .Select(a => a.Roles).Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
-            var doctorAllowed = roleLists.All(r => r!.Split(',').Select(x => x.Trim()).Contains(Roles.Doctor));
+            var authorizeData = endpoint.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>();
+            var roleLists = authorizeData.Select(a => a.Roles).Where(r => !string.IsNullOrWhiteSpace(r)).ToList();
+            // A route can be closed to a plain doctor by a role list or by one of the admin policies, which read the
+            // membership instead of the role. Both count as refused.
+            var policyLists = authorizeData.Select(a => a.Policy).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+            var doctorAllowed = roleLists.All(r => r!.Split(',').Select(x => x.Trim()).Contains(Roles.Doctor))
+                && !policyLists.Any(p => AdminPolicies.Contains(p!));
             if (doctorAllowed)
             {
                 continue;

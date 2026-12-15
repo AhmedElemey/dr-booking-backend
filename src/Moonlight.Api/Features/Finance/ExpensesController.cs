@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Records;
 
@@ -16,7 +17,7 @@ namespace Moonlight.Api.Features.Finance;
 /// </summary>
 [ApiController]
 [Route("api/v1/dashboard/expenses")]
-[Authorize(Roles = Roles.ClinicStaff)]
+[Authorize(Policy = ClinicAdminPolicy.Name)]
 [RequireFeature(FeatureKeys.ClinicFinance)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]

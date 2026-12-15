@@ -90,11 +90,11 @@ public class AdminController(AdminService admin) : ControllerBase
         return NoContent();
     }
 
-    /// <summary>Grant or revoke the clinic-admin flag on a clinic staff account. Only ClinicStaff accounts carry the flag.</summary>
+    /// <summary>Grant or revoke the clinic-admin flag on a membership. <c>clinicId</c> names the clinic when the person belongs to more than one.</summary>
     [HttpPatch("users/{id:guid}/admin")]
     [ProducesResponseType(typeof(AdminUserDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<AdminUserDto> SetStaffAdmin(Guid id, SetAdminDto request, CancellationToken ct) =>
-        admin.SetStaffAdminAsync(id, request.IsAdmin, ct);
+        admin.SetStaffAdminAsync(id, request.IsAdmin, request.ClinicId, ct);
 }

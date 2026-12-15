@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Catalog;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
@@ -232,13 +233,13 @@ public class DashboardReviewsController(ReviewService reviews) : ControllerBase
 
     /// <summary>Hide a review from the public list. Clinic staff only (doctors may reply but not moderate).</summary>
     [HttpPost("{id:guid}/hide")]
-    [Authorize(Roles = Roles.ClinicStaff)]
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(typeof(DashboardReviewDto), StatusCodes.Status200OK)]
     public Task<DashboardReviewDto> Hide(Guid id, CancellationToken ct) => reviews.SetStatusAsync(id, ReviewStatus.Hidden, ct);
 
     /// <summary>Publish a hidden review again. Clinic staff only.</summary>
     [HttpPost("{id:guid}/publish")]
-    [Authorize(Roles = Roles.ClinicStaff)]
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(typeof(DashboardReviewDto), StatusCodes.Status200OK)]
     public Task<DashboardReviewDto> Publish(Guid id, CancellationToken ct) => reviews.SetStatusAsync(id, ReviewStatus.Published, ct);
 

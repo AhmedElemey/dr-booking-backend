@@ -36,13 +36,16 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
         // runs before the body is validated, so a refused caller learns nothing from a 400.
         // The role is checked first, so reception is refused by role (403) rather than learning from a 404 whether the
         // id exists; a doctor then reaches only his own row.
-        if (!scope.IsDoctor)
+        // The doctor-scoped rule is for a doctor acting as one. The doctor who administers the clinic manages the
+        // clinic's doctors the way any other admin does: fees, publishing and the rest.
+        var actsAsDoctor = scope.IsDoctor && !scope.IsClinicAdmin;
+        if (!actsAsDoctor)
         {
             await scope.RequireClinicAdminAsync(ct);
         }
 
         var doctor = await scope.RequireDoctorAsync(id, ct);
-        if (scope.IsDoctor)
+        if (actsAsDoctor)
         {
             EnsureDoctorEditsOnlyHisOwnWords(doctor, request);
         }

@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Infrastructure;
@@ -466,7 +467,7 @@ public class PromotionsController(CouponService coupons) : ControllerBase
 
 [ApiController]
 [Route("api/v1/dashboard/coupons")]
-[Authorize(Roles = Roles.ClinicStaff)]
+[Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
 [RequireFeature(FeatureKeys.Promotions)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]

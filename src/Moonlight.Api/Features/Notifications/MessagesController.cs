@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Infrastructure;
@@ -26,7 +27,7 @@ public sealed record OutboundMessageDto(
 
 [ApiController]
 [Route("api/v1/dashboard/messages")]
-[Authorize(AuthenticationSchemes = Moonlight.Api.Console.ConsoleRegistration.ClinicOrConsole, Roles = Roles.ClinicStaff + "," + Roles.PlatformAdmin)]
+[Authorize(AuthenticationSchemes = Moonlight.Api.Console.ConsoleRegistration.ClinicOrConsole, Policy = ClinicStaffOrAdminOrPlatformPolicy.Name)]
 [RequireFeature(FeatureKeys.WhatsappReminders)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
@@ -42,7 +43,8 @@ public class DashboardMessagesController(MoonlightDbContext db, CurrentUser curr
         var request = PageRequest.Create(page, pageSize);
         var query = db.OutboundMessages.AsNoTracking();
         var timezone = Clinic.DefaultTimezone;
-        if (current.Role == UserRole.ClinicStaff)
+        // A clinic's outbox is the clinic's: staff and a doctor-admin see their own, only the platform admin sees all.
+        if (current.Role != UserRole.PlatformAdmin)
         {
             var clinic = await scope.RequireClinicAsync(ct);
             timezone = clinic.Timezone;

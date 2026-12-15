@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Notifications;
@@ -359,7 +360,7 @@ public sealed class RecallService(
 
 [ApiController]
 [Route("api/v1/dashboard/recall-campaigns")]
-[Authorize(Roles = Roles.ClinicStaff)]
+[Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
 [RequireFeature(FeatureKeys.RecallCampaigns)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
