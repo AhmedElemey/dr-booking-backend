@@ -144,4 +144,31 @@ public class AdminClinicAdminTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(404, (await admin.GetAsync($"/api/v1/admin/clinics/{Guid.NewGuid()}/users")).StatusCode);
     }
+
+    // The phone is stored normalized (+20...), and reception types it the local way (010...). The search normalizes what it
+    // is given the same way the create path does, so either form finds the member.
+    [Fact]
+    public async Task The_clinic_members_search_finds_a_local_phone_number()
+    {
+        var admin = await AdminAsync();
+        var stored = Staff.User!.Phone;
+        Assert.StartsWith("+20", stored);
+        var local = "0" + stored[3..];
+
+        var byLocal = await admin.GetAsync($"/api/v1/admin/clinics/{Clinic.Id}/users?q={Uri.EscapeDataString(local)}");
+        Assert.Equal(200, byLocal.StatusCode);
+        Assert.Equal(1, byLocal["totalCount"].GetInt32());
+        Assert.Equal(stored, byLocal["items"][0].GetProperty("phone").GetString());
+
+        var byStored = await admin.GetAsync($"/api/v1/admin/clinics/{Clinic.Id}/users?q={Uri.EscapeDataString(stored)}");
+        Assert.Equal(1, byStored["totalCount"].GetInt32());
+    }
+
+    // The route answers to the console's scheme and nothing else: a clinic admin's own token is not a credential here.
+    [Fact]
+    public async Task A_clinic_admin_token_is_refused_on_the_members_route()
+    {
+        Assert.Equal(401, (await ClinicAdmin.GetAsync($"/api/v1/admin/clinics/{Clinic.Id}/users")).StatusCode);
+        Assert.Equal(401, (await DoctorSession.GetAsync($"/api/v1/admin/clinics/{Clinic.Id}/users")).StatusCode);
+    }
 }
