@@ -118,6 +118,7 @@ public static class DeletedPatientHistory
                     appointment.CancelledBy = CancelledBy.Patient;
                     // The note belongs to a visit that never happened, so it goes with the cancellation rather than
                     // leaving the patient's own words on a booking the clinic has no reason to keep reading.
+                    var noteCleared = !string.IsNullOrWhiteSpace(appointment.PatientNote);
                     appointment.PatientNote = null;
                     appointment.UpdatedAt = now;
                     // CancelledByDeletion only says yes for a booking that has a slot, which is the slot being freed.
@@ -128,9 +129,15 @@ public static class DeletedPatientHistory
                     }
 
                     await coupons.ReleaseAsync(appointment.Id, ct);
+                    // The audit row says the note went with the cancellation, so the clinic can tell a booking that had one
+                    // from one that did not, without the text itself.
+                    object after = noteCleared
+                        ? new { Status = "Cancelled", PatientNoteCleared = true }
+                        : new { Status = "Cancelled" };
+
                     db.ClinicAuditLog.Add(ClinicAudit.Record(clinic.Key, alias.Id, NoticeEntity, appointment.Id, NoticeAction, now,
                         before: new { Status = oldStatus.ToString() },
-                        after: new { Status = "Cancelled" }));
+                        after: after));
                 }
                 else
                 {

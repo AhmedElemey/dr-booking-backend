@@ -1,8 +1,11 @@
+using System.Text.Json;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Me;
 
 namespace Moonlight.Tests;
 
@@ -116,6 +119,12 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         Assert.Equal<CancelledBy?>(CancelledBy.Patient, cancelled.CancelledBy);
         Assert.Null(cancelled.PatientNote);
         Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(slot.Id));
+        // The audit row says the note went with the cancellation, without carrying the text.
+        var audit = await World.WithDbAsync(d => d.ClinicAuditLog.AsNoTracking()
+            .SingleAsync(a => a.EntityId == id && a.Action == DeletedPatientHistory.NoticeAction));
+        using var after = JsonDocument.Parse(audit.AfterJson!);
+        Assert.Equal("Cancelled", after.RootElement.GetProperty("status").GetString());
+        Assert.True(after.RootElement.GetProperty("patientNoteCleared").GetBoolean());
     }
 
     [Fact]
@@ -137,6 +146,62 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         Assert.Equal(200, (await patient.GetAsync("/api/v1/me")).StatusCode);
         Assert.Equal("REG note on the visit that happened", (await AppointmentAsync(id)).PatientNote);
         Assert.Equal(SlotStatus.Reserved, await World.SlotStatusAsync(past.Id));
+        Assert.Empty((await Staff.GetAsync("/api/v1/dashboard/appointments/deletion-notices")).Body.EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_refused_delete_leaves_the_booking_ahead_untouched_notes_and_coupon_included()
+    {
+        var patient = await World.NewPatientAsync();
+        var ahead = await SlotAsync(TimeSpan.FromDays(1));
+        var aheadId = await World.BookAsync(patient, ahead);
+        var past = await SlotAsync(TimeSpan.FromDays(2));
+        var pastId = await World.BookAsync(patient, past);
+        // The redemption is seeded directly so the case does not depend on the promotions switch being on.
+        await World.WithDbAsync(async d =>
+        {
+            var coupon = new Coupon
+            {
+                ClinicId = Clinic.Id,
+                Code = "AHEAD10",
+                TitleAr = "خصم",
+                TitleEn = "Discount",
+                DiscountType = CouponDiscountType.Percent,
+                Value = 10,
+                ValidFrom = DateOnly.FromDateTime(Now.AddDays(-1)),
+                ValidTo = DateOnly.FromDateTime(Now.AddDays(30)),
+                RedemptionsCount = 1,
+            };
+            d.Coupons.Add(coupon);
+            d.CouponRedemptions.Add(new CouponRedemption
+            {
+                CouponId = coupon.Id,
+                AppointmentId = aheadId,
+                PatientUserId = patient.User!.Id,
+                DiscountEgp = 30,
+                CreatedAt = Now,
+            });
+            await d.SaveChangesAsync();
+            return 0;
+        });
+        await World.WithDbAsync(d => d.Appointments.Where(a => a.Id == aheadId)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.PatientNote, "REG note on the booking ahead")));
+        await World.WithDbAsync(d => d.Slots.Where(s => s.Id == past.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.StartsAt, Now.AddDays(-2)).SetProperty(s => s.EndsAt, Now.AddDays(-2).AddMinutes(30))));
+        await World.WithDbAsync(d => d.Appointments.Where(a => a.Id == pastId).ExecuteUpdateAsync(u => u
+            .SetProperty(a => a.Status, AppointmentStatus.Completed)
+            .SetProperty(a => a.PatientNote, "REG note on the visit that happened")));
+
+        var refused = await patient.DeleteAsync("/api/v1/me");
+
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("ACCOUNT_DELETE_REQUIRES_SUPPORT", refused.Code);
+        var booking = await AppointmentAsync(aheadId);
+        Assert.Equal(AppointmentStatus.Confirmed, booking.Status);
+        Assert.Equal("REG note on the booking ahead", booking.PatientNote);
+        Assert.Equal(SlotStatus.Reserved, await World.SlotStatusAsync(ahead.Id));
+        Assert.Equal(1, await World.WithDbAsync(d => d.CouponRedemptions.CountAsync(r => r.AppointmentId == aheadId)));
+        Assert.Equal(1, (await World.WithDbAsync(d => d.Coupons.AsNoTracking().SingleAsync(c => c.Code == "AHEAD10"))).RedemptionsCount);
         Assert.Empty((await Staff.GetAsync("/api/v1/dashboard/appointments/deletion-notices")).Body.EnumerateArray());
     }
 
