@@ -132,8 +132,9 @@ public class BookingTests(PostgresFixture db) : AppointmentTestBase(db)
         var cancelled = await patient.GetAsync("/api/v1/appointments?scope=past&status=Cancelled");
         Assert.Equal([a3], cancelled["items"].EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
         Assert.Equal(0, (await patient.GetAsync("/api/v1/appointments?scope=upcoming&status=Cancelled"))["totalCount"].GetInt32());
-        // A status the API does not know is refused, not ignored.
+        // A status the API does not know is refused, not ignored, and a number that names no status is not a status.
         Assert.Equal("VALIDATION_FAILED", (await patient.GetAsync("/api/v1/appointments?status=nope")).Code);
+        Assert.Equal("VALIDATION_FAILED", (await patient.GetAsync("/api/v1/appointments?status=99")).Code);
 
         var paged = await patient.GetAsync("/api/v1/appointments?pageSize=1&page=2");
         Assert.Equal([a2], paged["items"].EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
