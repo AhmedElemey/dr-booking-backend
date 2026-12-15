@@ -330,7 +330,16 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         Ids(await Staff.GetAsync($"/api/v1/dashboard/appointments?doctorId={colleague.Id}"), cancelled);
         Ids(await Staff.GetAsync($"/api/v1/dashboard/appointments?from={D(4)}"));
         Assert.Equal(400, (await Staff.GetAsync("/api/v1/dashboard/appointments?status=Bogus")).StatusCode);
+        // A number the binder turns into an undefined status is refused too, not answered with an empty list.
+        Assert.Equal(400, (await Staff.GetAsync("/api/v1/dashboard/appointments?status=99")).StatusCode);
         Assert.Equal(404, (await Staff.GetAsync($"/api/v1/dashboard/appointments?doctorId={Guid.NewGuid()}")).StatusCode);
+
+        // Every value the dashboard's status filter sends (its STATUSES list in the agenda screen) is a name the API
+        // knows, so tightening the refusal above cannot break the clinic's own filter.
+        foreach (var status in new[] { "Pending", "Confirmed", "CheckedIn", "InProgress", "Completed", "NoShow", "Cancelled" })
+        {
+            Assert.Equal(200, (await Staff.GetAsync($"/api/v1/dashboard/appointments?status={status}")).StatusCode);
+        }
 
         static void Ids(Resp response, params Guid[] expected) =>
             Assert.Equal(expected.Order(), response["items"].EnumerateArray().Select(i => i.GetProperty("id").GetGuid()).Order());

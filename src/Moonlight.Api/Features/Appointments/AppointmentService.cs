@@ -79,6 +79,7 @@ public sealed class AppointmentService(
             throw ApiException.Validation("scope", "scope must be 'upcoming' or 'past'.");
         }
 
+        ValidateStatus(status);
         var userId = current.Id;
         var now = Now;
         var query = AppointmentMapper.WithDetails(db.Appointments.AsNoTracking()).Where(a => a.PatientUserId == userId);
@@ -170,6 +171,7 @@ public sealed class AppointmentService(
     public async Task<PagedResult<DashboardAppointmentDto>> DashboardListAsync(
         Guid? doctorId, AppointmentStatus? status, DateOnly? from, DateOnly? to, PageRequest page, CancellationToken ct)
     {
+        ValidateStatus(status);
         var query = AppointmentMapper.WithDetails(scope.Appointments().AsNoTracking());
         if (doctorId is { } doctor)
         {
@@ -919,6 +921,17 @@ public sealed class AppointmentService(
 
     private static void ValidateNote(string? note) =>
         new ValidationErrors().RequireText(note, "patientNote", 1000, required: false).ThrowIfAny();
+
+    // The model binder turns a number into any enum value, so ?status=99 reaches the query as a status that exists in no
+    // row and the list answers empty instead of refusing it. Both lists refuse an undefined value the same way a name
+    // that does not parse is already refused.
+    private static void ValidateStatus(AppointmentStatus? status)
+    {
+        if (status is { } value && !Enum.IsDefined(value))
+        {
+            throw ApiException.Validation("status", "status must be a known appointment status.");
+        }
+    }
 
     private static void ValidateReason(string? reason) =>
         new ValidationErrors().RequireText(reason, "reason", 500, required: false).ThrowIfAny();
