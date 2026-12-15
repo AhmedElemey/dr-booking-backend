@@ -104,4 +104,67 @@ public class DoctorAdminTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, refund.StatusCode);
         Assert.Equal("Refunded", refund["status"].GetString());
     }
+
+    // His Dec 11 decision: the clinic's own details are every staff member's to edit, so the doctor-admin change must not
+    // take that away from reception.
+    [Fact]
+    public async Task Reception_still_edits_the_clinic_details()
+    {
+        var updated = await Staff.PutAsync("/api/v1/dashboard/clinic", new { nameAr = "عيادة", nameEn = "Clinic renamed by reception" });
+
+        Assert.Equal(200, updated.StatusCode);
+        Assert.Equal("Clinic renamed by reception", updated["nameEn"].GetString());
+    }
+
+    // The doctor-scoped rule is for a doctor acting as one: an admin doctor manages the clinic's doctors, fees and all.
+    [Fact]
+    public async Task The_doctor_admin_changes_another_doctors_fee_and_publishing()
+    {
+        var other = await World.NewDoctorAsync(Clinic, "Dr Other");
+        await SetAdminAsync(Doctor.UserId, true);
+
+        var updated = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{other.Id}", new
+        {
+            nameAr = other.NameAr,
+            nameEn = other.NameEn,
+            specialtyId = other.SpecialtyId,
+            consultationFeeEgp = 375,
+            yearsExperience = 9,
+        });
+
+        Assert.Equal(200, updated.StatusCode);
+        Assert.Equal(375m, await World.WithDbAsync(d => d.Doctors.Where(x => x.Id == other.Id).Select(x => x.ConsultationFeeEgp).FirstAsync()));
+    }
+
+    [Fact]
+    public async Task The_doctor_admin_reaches_messages_and_insurance()
+    {
+        await SetAdminAsync(Doctor.UserId, true);
+
+        Assert.Equal(200, (await DoctorSession.GetAsync("/api/v1/dashboard/messages")).StatusCode);
+        Assert.Equal(200, (await DoctorSession.GetAsync("/api/v1/dashboard/insurance-providers")).StatusCode);
+    }
+
+    // The console names the clinic when a person belongs to more than one, instead of changing the oldest membership.
+    [Fact]
+    public async Task The_admin_toggle_names_the_clinic_when_the_person_belongs_to_two()
+    {
+        var admin = await World.LoginAsync(await World.NewAdminAsync());
+        var second = await World.NewClinicAsync("Second clinic");
+        await World.WithDbAsync(async d =>
+        {
+            d.Memberships.Add(new Membership { UserId = Doctor.UserId, ClinicId = second.Id, Role = UserRole.Doctor, CreatedAt = DateTime.UtcNow });
+            await d.SaveChangesAsync();
+            return 0;
+        });
+
+        var unnamed = await admin.PatchAsync($"/api/v1/admin/users/{Doctor.UserId}/admin", new { isAdmin = true });
+        Assert.Equal(400, unnamed.StatusCode);
+
+        var named = await admin.PatchAsync($"/api/v1/admin/users/{Doctor.UserId}/admin", new { isAdmin = true, clinicId = second.Id });
+        Assert.Equal(200, named.StatusCode);
+        Assert.True(named["isAdmin"].GetBoolean());
+        Assert.True(await World.WithDbAsync(d => d.Memberships.Where(m => m.UserId == Doctor.UserId && m.ClinicId == second.Id).Select(m => m.IsClinicAdmin).FirstAsync()));
+        Assert.False(await World.WithDbAsync(d => d.Memberships.Where(m => m.UserId == Doctor.UserId && m.ClinicId == Clinic.Id).Select(m => m.IsClinicAdmin).FirstAsync()));
+    }
 }

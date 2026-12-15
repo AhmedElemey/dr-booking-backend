@@ -159,7 +159,7 @@ public class DashboardClinicController(ClinicManagementService clinic) : Control
 
     /// <summary>Update clinic name, address, city, phone and coordinates (staff only).</summary>
     [HttpPut]
-    [Authorize(Policy = ClinicAdminPolicy.Name)]
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(typeof(ClinicDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public Task<ClinicDto> Update(UpdateClinicDto request, CancellationToken ct) => clinic.UpdateAsync(request, ct);

@@ -296,9 +296,15 @@ public static class ServiceRegistration
             options.AddPolicy(Moonlight.Api.Features.Auth.ClinicAdminOrStaffPolicy.Name, policy => policy
                 .RequireAuthenticatedUser()
                 .AddRequirements(new Moonlight.Api.Features.Auth.ClinicAdminOrStaffRequirement()));
+            // The two endpoints that also take the console's token keep that scheme and add the doctor-admin to the gate.
+            options.AddPolicy(Moonlight.Api.Features.Auth.ClinicStaffOrAdminOrPlatformPolicy.Name, policy => policy
+                .AddAuthenticationSchemes(ConsoleRegistration.ClinicOrConsole)
+                .RequireAuthenticatedUser()
+                .AddRequirements(new Moonlight.Api.Features.Auth.ClinicStaffOrAdminOrPlatformRequirement()));
         });
         services.AddScoped<IAuthorizationHandler, Moonlight.Api.Features.Auth.ClinicAdminHandler>();
         services.AddScoped<IAuthorizationHandler, Moonlight.Api.Features.Auth.ClinicAdminOrStaffHandler>();
+        services.AddScoped<IAuthorizationHandler, Moonlight.Api.Features.Auth.ClinicStaffOrAdminOrPlatformHandler>();
 
         // Console: its own scheme and its own key. Without a key nothing is served and no token is ever accepted, rather
         // than the console quietly signing sessions with the mobile key.

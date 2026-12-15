@@ -59,6 +59,49 @@ public static class ClinicAdminOrStaffPolicy
 
 public sealed class ClinicAdminOrStaffRequirement : IAuthorizationRequirement;
 
+/// <summary>
+/// The same rule for the two endpoints that also take the console's token: a platform admin passes on the console scheme,
+/// any staff member passes as before, and a doctor passes when his membership carries <c>IsClinicAdmin</c>.
+/// </summary>
+public static class ClinicStaffOrAdminOrPlatformPolicy
+{
+    public const string Name = "ClinicStaffOrAdminOrPlatform";
+}
+
+public sealed class ClinicStaffOrAdminOrPlatformRequirement : IAuthorizationRequirement;
+
+public sealed class ClinicStaffOrAdminOrPlatformHandler(MoonlightDbContext db) : AuthorizationHandler<ClinicStaffOrAdminOrPlatformRequirement>
+{
+    protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, ClinicStaffOrAdminOrPlatformRequirement requirement)
+    {
+        var principal = context.User;
+        if (principal.Identity?.IsAuthenticated != true
+            || !Enum.TryParse<UserRole>(principal.FindFirst("role")?.Value, out var role))
+        {
+            return;
+        }
+
+        if (role is UserRole.PlatformAdmin or UserRole.ClinicStaff)
+        {
+            context.Succeed(requirement);
+            return;
+        }
+
+        if (role != UserRole.Doctor
+            || !Guid.TryParse(principal.FindFirst("sub")?.Value, out var userId)
+            || !Guid.TryParse(principal.FindFirst("clinicId")?.Value, out var clinicId))
+        {
+            return;
+        }
+
+        var ct = (context.Resource as HttpContext)?.RequestAborted ?? CancellationToken.None;
+        if (await db.IsClinicAdminAsync(userId, clinicId, ct))
+        {
+            context.Succeed(requirement);
+        }
+    }
+}
+
 public sealed class ClinicAdminOrStaffHandler(MoonlightDbContext db) : AuthorizationHandler<ClinicAdminOrStaffRequirement>
 {
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, ClinicAdminOrStaffRequirement requirement)
