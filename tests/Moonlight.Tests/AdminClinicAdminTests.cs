@@ -98,4 +98,50 @@ public class AdminClinicAdminTests(PostgresFixture db) : Phase2TestBase(db)
         var patient = await World.NewPatientAsync();
         Assert.Equal(401, (await patient.PatchAsync($"/api/v1/admin/users/{Doctor.UserId}/admin", new { isAdmin = true })).StatusCode);
     }
+
+    // The console lists a clinic's members from this: everyone who holds a membership there, not only the people added in
+    // this session, with the role they hold, the account's name and phone, whether it is active, and the admin flag.
+    [Fact]
+    public async Task The_clinic_members_list_reports_every_member_with_their_role_and_flag()
+    {
+        var admin = await AdminAsync();
+        var member = await World.NewStaffAsync(Clinic);
+        var flagged = await World.NewStaffAsync(Clinic, isAdmin: true);
+
+        var all = (await admin.GetAsync($"/api/v1/admin/clinics/{Clinic.Id}/users?pageSize=50"))["items"].EnumerateArray().ToList();
+
+        var doctor = Assert.Single(all.Where(m => m.GetProperty("role").GetString() == "Doctor"));
+        Assert.NotEqual(Guid.Empty, doctor.GetProperty("doctorId").GetGuid());
+
+        var adminRow = Assert.Single(all.Where(m => m.GetProperty("isClinicAdmin").GetBoolean()));
+        Assert.Equal(flagged.Id, adminRow.GetProperty("userId").GetGuid());
+        Assert.Equal(flagged.Phone, adminRow.GetProperty("phone").GetString());
+        Assert.True(adminRow.GetProperty("isActive").GetBoolean());
+
+        Assert.Contains(all, m => m.GetProperty("userId").GetGuid() == member.Id);
+        Assert.All(all, m => Assert.False(string.IsNullOrWhiteSpace(m.GetProperty("phone").GetString())));
+    }
+
+    [Fact]
+    public async Task The_clinic_members_list_is_paged_and_404s_for_an_unknown_clinic()
+    {
+        var admin = await AdminAsync();
+        var total = (await admin.GetAsync($"/api/v1/admin/clinics/{Clinic.Id}/users?pageSize=50"))["totalCount"].GetInt32();
+        Assert.True(total >= 3, "the clinic has a doctor, a receptionist and an admin");
+
+        var first = await admin.GetAsync($"/api/v1/admin/clinics/{Clinic.Id}/users?page=1&pageSize=2");
+        Assert.Equal(200, first.StatusCode);
+        Assert.Equal(2, first["items"].GetArrayLength());
+        Assert.Equal(1, first["page"].GetInt32());
+        Assert.Equal(total, first["totalCount"].GetInt32());
+
+        var lastPage = (total + 1) / 2;
+        var last = await admin.GetAsync($"/api/v1/admin/clinics/{Clinic.Id}/users?page={lastPage}&pageSize=2");
+        Assert.Equal(total - (lastPage - 1) * 2, last["items"].GetArrayLength());
+
+        var filtered = await admin.GetAsync($"/api/v1/admin/clinics/{Clinic.Id}/users?q={Uri.EscapeDataString(Staff.User!.Phone)}");
+        Assert.Equal(1, filtered["totalCount"].GetInt32());
+
+        Assert.Equal(404, (await admin.GetAsync($"/api/v1/admin/clinics/{Guid.NewGuid()}/users")).StatusCode);
+    }
 }
