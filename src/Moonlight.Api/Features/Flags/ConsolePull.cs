@@ -79,7 +79,7 @@ public sealed class ConsolePuller(
             if (!_warnedUnconfigured)
             {
                 _warnedUnconfigured = true;
-                logger.LogWarning("Console pull is off: set Console:Url, Console:ClinicId and Console:ApiKey to keep the feature switches in step with the console. Until then every start serves the clinic.config.json defaults.");
+                logger.LogWarning("Console pull is off: set Console:Url, Console:ClinicId and Console:ApiKey to keep the feature switches in step with the console. Until then the deployment-wide switches stay as they are: the feature_state row if present, else clinic.config.json; per-clinic overrides still apply.");
             }
 
             return false;
