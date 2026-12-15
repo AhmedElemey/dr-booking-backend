@@ -172,6 +172,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private Guid _paymentB;
     private Guid _couponB;
     private Guid _holidayB;
+
+    // A fixed date, well clear of the imported Egyptian holidays and of the clock. The holidays POST below runs once per
+    // actor, and it used to be the clock plus 40 days: on 15 Dec 2026 that is 2027-01-25, which import-egypt brings in as
+    // Revolution Day, so the clinic admin's own POST hit a date that already existed and answered 400.
+    private static readonly DateOnly HolidayPostDate = new(2030, 2, 20);
     private Guid _templateB;
     private Guid _recordB;
     private Guid _toothB;
@@ -502,7 +507,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["PUT /api/v1/dashboard/clinic/cover"] = s => MultipartAsync(s, HttpMethod.Put, "/api/v1/dashboard/clinic/cover", Png, "cover.png", "image/png"),
             ["DELETE /api/v1/dashboard/clinic/cover"] = s => s.DeleteAsync("/api/v1/dashboard/clinic/cover"),
             ["GET /api/v1/dashboard/holidays"] = s => s.GetAsync("/api/v1/dashboard/holidays"),
-            ["POST /api/v1/dashboard/holidays"] = s => s.PostAsync("/api/v1/dashboard/holidays", new { date = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(40 + run).ToString("yyyy-MM-dd"), nameAr = "ع", nameEn = "h" }),
+            ["POST /api/v1/dashboard/holidays"] = s => s.PostAsync("/api/v1/dashboard/holidays", new { date = HolidayPostDate.AddDays(run).ToString("yyyy-MM-dd"), nameAr = "ع", nameEn = "h" }),
             ["DELETE /api/v1/dashboard/holidays/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/holidays/{_holidayB}"),
             ["POST /api/v1/dashboard/holidays/import-egypt"] = s => s.PostAsync("/api/v1/dashboard/holidays/import-egypt", new { year = 2027 }),
             ["GET /api/v1/dashboard/holidays/{id}/conflicts"] = s => s.GetAsync($"/api/v1/dashboard/holidays/{_holidayB}/conflicts"),
