@@ -82,7 +82,7 @@ public sealed class ClinicConfigTests : IDisposable
         Assert.Equal(FeatureKeys.All.Order(), features.GetProperty("required").EnumerateArray().Select(e => e.GetString()!).Order());
         Assert.Equal(FeatureKeys.All.Order(), features.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal(
-            ["colors", "console", "features", "logo", "mobile", "name", "slug", "supportPhone", "tagline", "website"],
+            ["colors", "features", "logo", "mobile", "name", "slug", "supportPhone", "tagline", "website"],
             schema.GetProperty("required").EnumerateArray().Select(e => e.GetString()!).Order());
     }
 
