@@ -17,6 +17,13 @@ public static class DeletedPatientHistory
 
     public static bool IsAnonymous(User user) => !user.IsActive && user.Phone.StartsWith('~');
 
+    // A booking that has not started yet, still Pending or Confirmed, is the one this deletion cancels. The preflight
+    // check and the cancellation have to agree on which bookings those are, so both ask this.
+    private static bool CancelledByDeletion(Appointment appointment, DateTime now) =>
+        appointment.Slot is { } slot
+        && slot.StartsAt > now
+        && appointment.Status is AppointmentStatus.Pending or AppointmentStatus.Confirmed;
+
     public static async Task DetachAsync(MoonlightDbContext db, CouponService coupons, Guid id, string phone, DateTime now, CancellationToken ct)
     {
         var rows = await db.Appointments.IgnoreQueryFilters().Include(a => a.Slot)
@@ -35,11 +42,15 @@ public static class DeletedPatientHistory
         }
 
         var ids = rows.Select(a => a.Id).ToArray();
-        // Free text can contain diagnoses, names and phone numbers. Do not destroy it or claim it is anonymized.
+        // Free text can contain diagnoses, names and phone numbers. Do not destroy it or claim it is anonymized, with one
+        // exception: the note on a booking this deletion cancels describes a visit that never happened, so it is cleared
+        // with the cancellation and is not a reason to refuse. A note on a visit that did happen stays where it is, and
+        // the account goes to support.
         // Family, payment, insurance and video rows may require someone with the right policy or provider access.
         if (rows.Any(a => a.PatientUserId != id || a.Slot is null || a.FamilyMemberId != null
                 || a.Mode != AppointmentMode.InPerson || a.InsuranceProviderId != null || a.InsuranceMemberNumber != null
-                || a.InsuranceNote != null || a.InsuranceStatus != null || !string.IsNullOrWhiteSpace(a.PatientNote)
+                || a.InsuranceNote != null || a.InsuranceStatus != null
+                || (!string.IsNullOrWhiteSpace(a.PatientNote) && !CancelledByDeletion(a, now))
                 || !string.IsNullOrWhiteSpace(a.CancelReason) || a.Status is AppointmentStatus.CheckedIn or AppointmentStatus.InProgress
                 || (a.Slot.StartsAt <= now && a.Slot.EndsAt > now && a.Status is AppointmentStatus.Pending or AppointmentStatus.Confirmed))
             || await db.Payments.IgnoreQueryFilters().AnyAsync(p => ids.Contains(p.AppointmentId), ct)
@@ -100,21 +111,33 @@ public static class DeletedPatientHistory
                     appointment.CreatedByUserId = alias.Id;
                 }
 
-                if (appointment.Slot!.StartsAt > now && appointment.Status is AppointmentStatus.Pending or AppointmentStatus.Confirmed)
+                if (CancelledByDeletion(appointment, now))
                 {
                     var oldStatus = appointment.Status;
                     appointment.Status = AppointmentStatus.Cancelled;
                     appointment.CancelledBy = CancelledBy.Patient;
+                    // The note belongs to a visit that never happened, so it goes with the cancellation rather than
+                    // leaving the patient's own words on a booking the clinic has no reason to keep reading.
+                    var noteCleared = !string.IsNullOrWhiteSpace(appointment.PatientNote);
+                    appointment.PatientNote = null;
                     appointment.UpdatedAt = now;
-                    if (appointment.Slot.Status == SlotStatus.Reserved)
+                    // CancelledByDeletion only says yes for a booking that has a slot, which is the slot being freed.
+                    var freed = appointment.Slot!;
+                    if (freed.Status == SlotStatus.Reserved)
                     {
-                        appointment.Slot.Status = SlotStatus.Open;
+                        freed.Status = SlotStatus.Open;
                     }
 
                     await coupons.ReleaseAsync(appointment.Id, ct);
+                    // The audit row says the note went with the cancellation, so the clinic can tell a booking that had one
+                    // from one that did not, without the text itself.
+                    object after = noteCleared
+                        ? new { Status = "Cancelled", PatientNoteCleared = true }
+                        : new { Status = "Cancelled" };
+
                     db.ClinicAuditLog.Add(ClinicAudit.Record(clinic.Key, alias.Id, NoticeEntity, appointment.Id, NoticeAction, now,
                         before: new { Status = oldStatus.ToString() },
-                        after: new { Status = "Cancelled" }));
+                        after: after));
                 }
                 else
                 {

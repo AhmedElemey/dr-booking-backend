@@ -63,7 +63,7 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
         return await db.ToDtoAsync(user, ct);
     }
 
-    /// <summary>Delete a patient account and its sessions. Eligible booking history stays at the clinic under an anonymous reference.</summary>
+    /// <summary>Delete a patient account and its sessions. Eligible booking history stays at the clinic under an anonymous reference: a booking still ahead is cancelled and its note cleared with it, while a note on a visit that already happened keeps the account here for support to review.</summary>
     [HttpDelete]
     [Authorize(Roles = Roles.Patient)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
