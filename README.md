@@ -20,7 +20,7 @@ Every demo number below works in either form, the `+20…` international one or 
 
 | Role | Name | Phone | Notes |
 |---|---|---|---|
-| `PlatformAdmin` | `<clinic name> Admin` (Dr booking Admin by default) | `+201000000001` (`01000000001`) | admin endpoints |
+| `PlatformAdmin` | `<clinic name> Admin` (Dr-booking Admin by default) | `+201000000001` (`01000000001`) | admin endpoints |
 | `ClinicStaff` | Mona Reception | `+201000000002` (`01000000002`) | Smile Care Clinic |
 | `Doctor` | Dr. Amr Hassan | `+201000000011` (`01000000011`) | General Dentistry, slug `dr-amr-hassan` |
 | `Doctor` | Dr. Sara Mahmoud | `+201000000012` (`01000000012`) | Orthodontics, slug `dr-sara-mahmoud` |
@@ -123,7 +123,7 @@ top of the account locking itself after five wrong passwords or five wrong codes
 
 Each clinic's identity lives in one file, [`clinic.config.json`](clinic.config.json) at the repo root (validated by [`clinic.config.schema.json`](clinic.config.schema.json), logo in `branding/`). The API loads it at startup and **refuses to start** with a message listing every problem if it is missing or invalid. It is copied next to the binaries on build and into the Docker image on publish. The same file is used by the website, mobile app and console repos.
 
-It sets the clinic name (Arabic and English), tagline, colours, logo, support phone, app ids and the **default feature switches**. The clinic name replaces "Dr booking" everywhere users see it: the OTP SMS, the Swagger title and the dev admin account name. To rebrand a copy of this repo for a clinic, edit `clinic.config.json` and replace `branding/logo.svg`; no code changes.
+It sets the clinic name (Arabic and English), tagline, colours, logo, support phone, app ids and the **default feature switches**. The clinic name replaces "Dr-booking" everywhere users see it: the OTP SMS, the Swagger title and the dev admin account name. To rebrand a copy of this repo for a clinic, edit `clinic.config.json` and replace `branding/logo.svg`; no code changes.
 
 Public endpoints (anonymous):
 

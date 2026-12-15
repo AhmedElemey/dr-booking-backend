@@ -1,7 +1,7 @@
 {
   "$schema": "./clinic.config.schema.json",
   "slug": "drbooking",
-  "name": { "ar": "دكتور بوكينج", "en": "Dr booking" },
+  "name": { "ar": "دكتور بوكينج", "en": "Dr-booking" },
   "tagline": { "ar": "احجز طبيب أسنانك في دقيقة", "en": "Book your dentist in a minute" },
   "colors": { "primary": "#3F3CCF", "accent": "#0E9F9A" },
   "logo": "branding/logo.svg",
