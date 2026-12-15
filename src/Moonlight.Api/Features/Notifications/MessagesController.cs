@@ -27,7 +27,7 @@ public sealed record OutboundMessageDto(
 
 [ApiController]
 [Route("api/v1/dashboard/messages")]
-[Authorize(Policy = ClinicStaffOrAdminOrPlatformPolicy.Name)]
+[Authorize(AuthenticationSchemes = Moonlight.Api.Console.ConsoleRegistration.ClinicOrConsole, Policy = ClinicStaffOrAdminOrPlatformPolicy.Name)]
 [RequireFeature(FeatureKeys.WhatsappReminders)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]

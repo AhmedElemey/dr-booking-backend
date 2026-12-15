@@ -77,6 +77,7 @@ public class DoctorAdminTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task The_doctor_admins_revenue_is_the_whole_clinics()
     {
+        Enable(FeatureKeys.Reports);
         var other = await World.NewDoctorAsync(Clinic, "Dr Other");
         await PaidVisitAsync(other, TimeSpan.FromDays(2));
         await SetAdminAsync(Doctor.UserId, true);
@@ -110,7 +111,15 @@ public class DoctorAdminTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task Reception_still_edits_the_clinic_details()
     {
-        var updated = await Staff.PutAsync("/api/v1/dashboard/clinic", new { nameAr = "عيادة", nameEn = "Clinic renamed by reception" });
+        var updated = await Staff.PutAsync("/api/v1/dashboard/clinic", new
+        {
+            nameAr = "عيادة",
+            nameEn = "Clinic renamed by reception",
+            addressAr = "شارع",
+            addressEn = "Street",
+            city = "Cairo",
+            phone = "+20221111111",
+        });
 
         Assert.Equal(200, updated.StatusCode);
         Assert.Equal("Clinic renamed by reception", updated["nameEn"].GetString());

@@ -298,7 +298,6 @@ public static class ServiceRegistration
                 .AddRequirements(new Moonlight.Api.Features.Auth.ClinicAdminOrStaffRequirement()));
             // The two endpoints that also take the console's token keep that scheme and add the doctor-admin to the gate.
             options.AddPolicy(Moonlight.Api.Features.Auth.ClinicStaffOrAdminOrPlatformPolicy.Name, policy => policy
-                .AddAuthenticationSchemes(ConsoleRegistration.ClinicOrConsole)
                 .RequireAuthenticatedUser()
                 .AddRequirements(new Moonlight.Api.Features.Auth.ClinicStaffOrAdminOrPlatformRequirement()));
         });
