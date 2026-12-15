@@ -50,6 +50,10 @@ public sealed class ConsolePuller(
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
 
+    // A skipped pull is a configuration mistake that used to be completely silent: the service ran on the
+    // clinic.config.json defaults for hours and nothing in the log said why. Warned once per process, not once per tick.
+    private bool _warnedUnconfigured;
+
     /// <summary>Loads the cached copy (if any) so the switches survive a restart while the console is down.</summary>
     public async Task LoadCacheAsync(CancellationToken ct)
     {
@@ -72,6 +76,12 @@ public sealed class ConsolePuller(
     {
         if (!settings.IsConfigured)
         {
+            if (!_warnedUnconfigured)
+            {
+                _warnedUnconfigured = true;
+                logger.LogWarning("Console pull is off: set Console:Url, Console:ClinicId and Console:ApiKey to keep the feature switches in step with the console. Until then the deployment-wide switches stay as they are: the feature_state row if present, else clinic.config.json; per-clinic overrides still apply.");
+            }
+
             return false;
         }
 
