@@ -145,13 +145,22 @@ public class DoctorAdminTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(375m, await World.WithDbAsync(d => d.Doctors.Where(x => x.Id == other.Id).Select(x => x.ConsultationFeeEgp).FirstAsync()));
     }
 
+    // The doctor who administers the clinic reaches the outbox and the insurance list; a plain doctor still gets 403,
+    // and that refusal comes from the policy, so the switches are on and cannot be what answers.
     [Fact]
-    public async Task The_doctor_admin_reaches_messages_and_insurance()
+    public async Task The_doctor_admin_reaches_messages_and_insurance_and_a_plain_doctor_does_not()
     {
+        Enable(FeatureKeys.WhatsappReminders, FeatureKeys.Insurance);
+        var plain = await World.NewDoctorAsync(Clinic, "Dr Plain");
+        var plainSession = await World.LoginAsync((await World.WithDbAsync(d => d.Users.FindAsync(plain.UserId).AsTask()))!);
+
         await SetAdminAsync(Doctor.UserId, true);
 
         Assert.Equal(200, (await DoctorSession.GetAsync("/api/v1/dashboard/messages")).StatusCode);
         Assert.Equal(200, (await DoctorSession.GetAsync("/api/v1/dashboard/insurance-providers")).StatusCode);
+
+        Assert.Equal(403, (await plainSession.GetAsync("/api/v1/dashboard/messages")).StatusCode);
+        Assert.Equal(403, (await plainSession.GetAsync("/api/v1/dashboard/insurance-providers")).StatusCode);
     }
 
     // The console names the clinic when a person belongs to more than one, instead of changing the oldest membership.
