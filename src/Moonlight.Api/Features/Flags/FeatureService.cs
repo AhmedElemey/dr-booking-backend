@@ -100,6 +100,7 @@ public static class FeatureSources
 }
 
 /// <summary>The switches in effect, where they came from, and when the running server read them.</summary>
+/// <param name="Features">Every known key with its deployment-wide value (clinic.config.json).</param>
 /// <param name="Source">The deployment-wide source: <c>defaults</c> for the clinic.config.json file. A running host reports nothing else.</param>
 /// <param name="UpdatedAt">When this server process started, not when a switch last changed: it moves on every restart and deploy, and a switch that changes under a running server does not move it. A clinic's switch changes are in the console audit log (<c>feature.changed</c>).</param>
 public sealed record FeatureSnapshot(IReadOnlyDictionary<string, bool> Features, string Source, DateTime UpdatedAt);
