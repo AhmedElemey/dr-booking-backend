@@ -161,15 +161,6 @@ public static partial class ClinicConfigLoader
         }
 
         Text(config.Mobile?.IosBundleId, "mobile.iosBundleId");
-        if (config.Console is null)
-        {
-            errors.Add("console is required (use empty strings to disable the runtime pull).");
-        }
-        else if (!string.IsNullOrWhiteSpace(config.Console.Url)
-            && !(Uri.TryCreate(config.Console.Url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"))
-        {
-            errors.Add("console.url must be an absolute http(s) URL or empty.");
-        }
 
         if (config.Features is null)
         {
