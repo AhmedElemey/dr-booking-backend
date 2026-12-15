@@ -53,7 +53,8 @@ public static class UserScope
         var doctorId = await db.Doctors.IgnoreQueryFilters()
             .Where(d => d.UserId == user.Id && d.ClinicId == membership.ClinicId)
             .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
-        return (membership.ClinicId, doctorId, false);
+        // The admin flag is the membership's, whatever its role: a doctor who owns the clinic administers it too.
+        return (membership.ClinicId, doctorId, membership.IsClinicAdmin);
     }
 
     /// <summary>

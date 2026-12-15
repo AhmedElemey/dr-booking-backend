@@ -407,7 +407,7 @@ public sealed partial class RecordsService(
     // caller's clinic already has in scope.
     public async Task<PagedResult<MedicalRecordAccessDto>> ListAccessAsync(Guid userId, PageRequest page, CancellationToken ct)
     {
-        var isAdmin = current.Role == UserRole.ClinicStaff && await db.IsClinicAdminAsync(current.Id, scope.ClinicId, ct);
+        var isAdmin = await db.IsClinicAdminAsync(current.Id, scope.ClinicId, ct);
         if (!isAdmin)
         {
             throw new ApiException(ErrorCodes.Forbidden);

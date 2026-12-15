@@ -282,10 +282,18 @@ public static class ServiceRegistration
                 },
             };
         });
-        services.AddAuthorization(options => options.AddPolicy(ConsoleRegistration.AdminPolicy, policy => policy
-            .AddAuthenticationSchemes(ConsoleOptions.Scheme)
-            .RequireAuthenticatedUser()
-            .RequireClaim("role", UserRole.PlatformAdmin.ToString())));
+        services.AddAuthorization(options =>
+        {
+            options.AddPolicy(ConsoleRegistration.AdminPolicy, policy => policy
+                .AddAuthenticationSchemes(ConsoleOptions.Scheme)
+                .RequireAuthenticatedUser()
+                .RequireClaim("role", UserRole.PlatformAdmin.ToString()));
+            // A clinic's admin screens: the membership's admin flag, read from the database on every request.
+            options.AddPolicy(Moonlight.Api.Features.Auth.ClinicAdminPolicy.Name, policy => policy
+                .RequireAuthenticatedUser()
+                .AddRequirements(new Moonlight.Api.Features.Auth.ClinicAdminRequirement()));
+        });
+        services.AddScoped<IAuthorizationHandler, Moonlight.Api.Features.Auth.ClinicAdminHandler>();
 
         // Console: its own scheme and its own key. Without a key nothing is served and no token is ever accepted, rather
         // than the console quietly signing sessions with the mobile key.

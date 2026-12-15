@@ -30,6 +30,27 @@ public sealed class DashboardScope(MoonlightDbContext db, CurrentUser current)
     }
 
     /// <summary>
+    /// The membership's admin flag, read from the database on every request so taking it away ends the admin access at
+    /// once. An admin doctor's clinic-wide screens are the clinic's; his own screens (his slots, his appointments) stay his.
+    /// </summary>
+    public bool IsClinicAdmin
+    {
+        get
+        {
+            EnsureMember();
+            if (current.ClinicId is not { } id)
+            {
+                return false;
+            }
+
+            _isAdmin ??= db.Memberships.Any(m => m.UserId == current.Id && m.ClinicId == id && m.IsClinicAdmin);
+            return _isAdmin == true;
+        }
+    }
+
+    private bool? _isAdmin;
+
+    /// <summary>
     /// The clinic a session answers for is the membership behind it. Taking that membership away ends the session there
     /// and then: a token minted a minute ago answers 403 on the next call instead of working until it expires.
     /// </summary>
@@ -52,7 +73,7 @@ public sealed class DashboardScope(MoonlightDbContext db, CurrentUser current)
 
     public IQueryable<Doctor> Doctors()
     {
-        if (IsDoctor)
+        if (IsDoctor && !IsClinicAdmin)
         {
             var doctorId = current.DoctorId ?? throw new ApiException(ErrorCodes.Forbidden);
             return db.Doctors.Where(d => d.Id == doctorId);
@@ -64,7 +85,7 @@ public sealed class DashboardScope(MoonlightDbContext db, CurrentUser current)
 
     public IQueryable<Slot> Slots()
     {
-        if (IsDoctor)
+        if (IsDoctor && !IsClinicAdmin)
         {
             var doctorId = current.DoctorId ?? throw new ApiException(ErrorCodes.Forbidden);
             return db.Slots.Where(s => s.DoctorId == doctorId);
@@ -76,7 +97,7 @@ public sealed class DashboardScope(MoonlightDbContext db, CurrentUser current)
 
     public IQueryable<Appointment> Appointments()
     {
-        if (IsDoctor)
+        if (IsDoctor && !IsClinicAdmin)
         {
             var doctorId = current.DoctorId ?? throw new ApiException(ErrorCodes.Forbidden);
             return db.Appointments.Where(a => a.Slot!.DoctorId == doctorId);

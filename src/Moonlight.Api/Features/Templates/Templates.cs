@@ -10,6 +10,7 @@ using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Infrastructure;
+using Moonlight.Api.Features.Auth;
 
 namespace Moonlight.Api.Features.Templates;
 
@@ -151,7 +152,7 @@ public class WorkingHoursTemplatesController(TemplateService templates) : Contro
 
     /// <summary>Create a weekly template: a slot length and rules <c>{dayOfWeek, start "HH:mm", end "HH:mm"}</c>.</summary>
     [HttpPost]
-    [Authorize(Roles = Roles.ClinicStaff)]
+    [Authorize(Policy = ClinicAdminPolicy.Name)]
     [ProducesResponseType(typeof(WorkingHoursTemplateDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create(TemplateInputDto request, CancellationToken ct)
@@ -162,7 +163,7 @@ public class WorkingHoursTemplatesController(TemplateService templates) : Contro
 
     /// <summary>Replace a template.</summary>
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = Roles.ClinicStaff)]
+    [Authorize(Policy = ClinicAdminPolicy.Name)]
     [ProducesResponseType(typeof(WorkingHoursTemplateDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -170,7 +171,7 @@ public class WorkingHoursTemplatesController(TemplateService templates) : Contro
 
     /// <summary>Delete a template (slots already created from it stay).</summary>
     [HttpDelete("{id:guid}")]
-    [Authorize(Roles = Roles.ClinicStaff)]
+    [Authorize(Policy = ClinicAdminPolicy.Name)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
