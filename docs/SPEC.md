@@ -226,7 +226,7 @@ Role legend: **Anon** = no token, **Any** = any authenticated user, **P** Patien
 | Method | Path | Role | Purpose |
 |---|---|---|---|
 | POST | `/appointments` | P | Book `{slotId, serviceId?, patientNote?}` → `201` Appointment, slot becomes `Reserved`; status is `Confirmed` unless the clinic turned `manualReview` on, in which case it is `Pending` until the clinic approves it (see §"Approval step") |
-| GET | `/appointments` | P | Own appointments: `scope=upcoming\|past`, `page`, `pageSize` |
+| GET | `/appointments` | P | Own appointments: `scope=upcoming\|past`, `status` (one appointment status, composes with the scope), `page`, `pageSize` |
 | GET | `/appointments/{id}` | P | Own appointment detail |
 | POST | `/appointments/{id}/cancel` | P | `{reason?}` → `Cancelled` (window rule) |
 | POST | `/appointments/{id}/reschedule` | P | `{slotId}` another `Open` slot of the same doctor (window rule) |

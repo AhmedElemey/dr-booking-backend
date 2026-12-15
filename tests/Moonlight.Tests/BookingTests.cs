@@ -126,6 +126,15 @@ public class BookingTests(PostgresFixture db) : AppointmentTestBase(db)
         var past = await patient.GetAsync("/api/v1/appointments?scope=past");
         Assert.Equal([a3], past["items"].EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
 
+        // One status narrows the same list instead of being ignored, and it composes with the scope.
+        var confirmed = await patient.GetAsync("/api/v1/appointments?status=Confirmed");
+        Assert.Equal([a1, a2], confirmed["items"].EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
+        var cancelled = await patient.GetAsync("/api/v1/appointments?scope=past&status=Cancelled");
+        Assert.Equal([a3], cancelled["items"].EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
+        Assert.Equal(0, (await patient.GetAsync("/api/v1/appointments?scope=upcoming&status=Cancelled"))["totalCount"].GetInt32());
+        // A status the API does not know is refused, not ignored.
+        Assert.Equal("VALIDATION_FAILED", (await patient.GetAsync("/api/v1/appointments?status=nope")).Code);
+
         var paged = await patient.GetAsync("/api/v1/appointments?pageSize=1&page=2");
         Assert.Equal([a2], paged["items"].EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
         Assert.Equal("VALIDATION_FAILED", (await patient.GetAsync("/api/v1/appointments?scope=nope")).Code);

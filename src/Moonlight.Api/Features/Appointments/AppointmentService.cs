@@ -71,7 +71,7 @@ public sealed class AppointmentService(
         return await GetPatientAsync(appointment.Id, ct);
     }
 
-    public async Task<PagedResult<AppointmentDto>> PatientListAsync(string? scopeName, PageRequest page, CancellationToken ct)
+    public async Task<PagedResult<AppointmentDto>> PatientListAsync(string? scopeName, AppointmentStatus? status, PageRequest page, CancellationToken ct)
     {
         var upcoming = scopeName is null || scopeName.Equals("upcoming", StringComparison.OrdinalIgnoreCase);
         if (!upcoming && !scopeName!.Equals("past", StringComparison.OrdinalIgnoreCase))
@@ -82,6 +82,14 @@ public sealed class AppointmentService(
         var userId = current.Id;
         var now = Now;
         var query = AppointmentMapper.WithDetails(db.Appointments.AsNoTracking()).Where(a => a.PatientUserId == userId);
+        // A status composes with the scope rather than replacing it, so the caller can ask for one status inside one side
+        // of the history. Asking for a status the scope cannot hold (Cancelled among upcoming) answers empty, which is
+        // what a filter means; it is not the scope's job to guess what the caller wanted.
+        if (status is { } wanted)
+        {
+            query = query.Where(a => a.Status == wanted);
+        }
+
         query = upcoming
             ? query.Where(a => (a.Status == AppointmentStatus.Confirmed || a.Status == AppointmentStatus.Pending) && a.Slot!.StartsAt >= now)
             : query.Where(a => (a.Status != AppointmentStatus.Confirmed && a.Status != AppointmentStatus.Pending) || a.Slot!.StartsAt < now);
