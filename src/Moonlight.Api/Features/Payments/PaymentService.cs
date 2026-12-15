@@ -407,19 +407,14 @@ public sealed class PaymentService(
         return ToDashboard(payment);
     }
 
-    /// <summary>The visit's own doctor (other doctors' visits are not in their scope at all) or a clinic admin; reception is refused with 403.</summary>
+    /// <summary>A refund is the clinic's money decision, so it is the clinic admin's alone: reception and the visit's own doctor are both refused with 403.</summary>
     private async Task EnsureMayRefundAsync(CancellationToken ct)
     {
-        if (current.Role == UserRole.Doctor)
-        {
-            return;
-        }
-
         var userId = current.Id;
         var clinicId = current.ClinicId ?? throw new ApiException(ErrorCodes.Forbidden);
         if (!await db.IsClinicAdminAsync(userId, clinicId, ct))
         {
-            throw new ApiException(ErrorCodes.Forbidden, "Only a clinic admin or the visit's doctor can refund a payment.");
+            throw new ApiException(ErrorCodes.Forbidden, "Only a clinic admin can refund a payment.");
         }
     }
 

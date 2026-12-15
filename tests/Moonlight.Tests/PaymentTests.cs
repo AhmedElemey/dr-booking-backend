@@ -252,19 +252,25 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         Assert.Equal("wrong patient", audit.Reason);
     }
 
+    // A refund is the clinic's money decision, so the visit's own doctor is refused like reception and the payment stays
+    // paid, with no audit row written.
     [Fact]
-    public async Task The_visits_own_doctor_can_refund_a_cash_payment()
+    public async Task The_visits_own_doctor_cannot_refund_a_cash_payment()
     {
         Disable(FeatureKeys.OnlinePayments);
         var paymentId = await CashPaidAsync();
 
         var refund = await DoctorSession.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund");
 
-        Assert.Equal(200, refund.StatusCode);
-        Assert.Equal("Refunded", refund["status"].GetString());
-        var audit = Assert.Single(await RefundsAsync(paymentId));
-        Assert.Equal(DoctorSession.User!.Id, audit.RefundedByUserId);
-        Assert.Null(audit.Reason);
+        Assert.Equal(403, refund.StatusCode);
+        Assert.Equal("FORBIDDEN", refund.Code);
+        Assert.Equal(PaymentStatus.Paid, (await PaymentAsync(paymentId)).Status);
+        Assert.Empty(await RefundsAsync(paymentId));
+
+        // The clinic admin can still refund the same payment.
+        var byAdmin = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund");
+        Assert.Equal(200, byAdmin.StatusCode);
+        Assert.Equal("Refunded", byAdmin["status"].GetString());
     }
 
     [Fact]
