@@ -136,10 +136,9 @@ public sealed class ClinicConfigTests : IDisposable
     }
 
     [Fact]
-    public void A_missing_logo_file_and_a_bad_console_url_are_rejected()
+    public void A_missing_logo_file_is_rejected()
     {
         Assert.Contains("logo", LoadError(json => json["logo"] = "branding/missing.svg"));
-        Assert.Contains("console.url", LoadError(json => json["console"]!["url"] = "not a url"));
     }
 
     [Fact]

@@ -23,10 +23,6 @@
     "androidApplicationId": "com.drbooking.app",
     "iosBundleId": "com.drbooking.app"
   },
-  "console": {
-    "url": "",
-    "clinicId": ""
-  },
   "features": {
     "mobileApp": true,
     "website": true,

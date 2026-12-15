@@ -5,7 +5,7 @@
   "description": "Identity and default feature switches of one clinic. Identical in the backend, website, mobile and console repositories.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["slug", "name", "tagline", "colors", "logo", "supportPhone", "website", "mobile", "console", "features"],
+  "required": ["slug", "name", "tagline", "colors", "logo", "supportPhone", "website", "mobile", "features"],
   "$defs": {
     "localized": {
       "type": "object",
@@ -48,15 +48,6 @@
       "properties": {
         "androidApplicationId": { "type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+$" },
         "iosBundleId": { "type": "string", "minLength": 1 }
-      }
-    },
-    "console": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["url", "clinicId"],
-      "properties": {
-        "url": { "type": "string", "description": "Base URL of the super admin console; empty disables the runtime pull." },
-        "clinicId": { "type": "string" }
       }
     },
     "features": {
