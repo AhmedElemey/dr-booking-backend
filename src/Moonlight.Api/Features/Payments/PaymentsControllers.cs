@@ -116,7 +116,7 @@ public class DashboardPaymentsController(PaymentService payments) : ControllerBa
     /// <summary>
     /// Refund a Paid payment. Cash is reversed in the ledger and works with online payments off; an online payment goes
     /// through the provider (PROVIDER_ERROR when it fails, ONLINE_REFUND_DISABLED while the switch is off).
-    /// Clinic admin or the visit's own doctor only (403 for reception). The reason is kept in the refund audit row.
+    /// Clinic admin only (403 for reception and for the visit's doctor). The reason is kept in the refund audit row.
     /// </summary>
     [HttpPost("payments/{id:guid}/refund")]
     [ProducesResponseType(typeof(DashboardPaymentDto), StatusCodes.Status200OK)]
