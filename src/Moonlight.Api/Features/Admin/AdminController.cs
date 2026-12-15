@@ -27,6 +27,14 @@ public class AdminController(AdminService admin) : ControllerBase
     public Task<PagedResult<ClinicDto>> ListClinics(int? page, int? pageSize, string? q, bool? isActive, CancellationToken ct) =>
         admin.ListClinicsAsync(PageRequest.Create(page, pageSize), q, isActive, ct);
 
+    /// <summary>Every member of one clinic, paged: role, name, phone, whether the account is active, and whether they administer the clinic. <c>q</c> matches a name or a phone.</summary>
+    [HttpGet("clinics/{id:guid}/users")]
+    [ProducesResponseType(typeof(PagedResult<AdminClinicMemberDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public Task<PagedResult<AdminClinicMemberDto>> ListClinicMembers(Guid id, int? page, int? pageSize, string? q, CancellationToken ct) =>
+        admin.ListMembersAsync(id, PageRequest.Create(page, pageSize), q, ct);
+
     /// <summary>Effective feature flags of one clinic: deployment defaults plus the super admin's overrides, and its deposit amount.</summary>
     [HttpGet("clinics/{id:guid}/features")]
     [ProducesResponseType(typeof(AdminClinicFeaturesDto), StatusCodes.Status200OK)]

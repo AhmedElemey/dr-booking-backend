@@ -32,6 +32,9 @@ public sealed record CreateUserDto(string? Phone, string? FullName, UserRole? Ro
 
 public sealed record AdminUserDto(Guid Id, string Phone, string? FullName, UserRole Role, bool IsActive, Guid? ClinicId, Guid? DoctorId, bool? IsAdmin, Guid? SpecialtyId = null);
 
+/// <summary>One member of a clinic as the console lists them: who they are, the role they hold there, and whether they administer it.</summary>
+public sealed record AdminClinicMemberDto(Guid UserId, UserRole Role, string? FullName, string Phone, bool IsActive, bool IsClinicAdmin, Guid? DoctorId);
+
 /// <summary>
 /// One switch as a clinic has it. <c>Platform</c> marks the keys that answer for the whole deployment: a clinic cannot
 /// override them, so the console shows them read-only instead of offering a switch the API would refuse.
@@ -56,6 +59,47 @@ public sealed class AdminService(
     ClinicFeatureOverrides overrides,
     AuditLog audit)
 {
+    /// <summary>
+    /// Every member of one clinic, paged: the people who hold a membership there, not only the ones added in this
+    /// session. The role and the admin flag are the membership's; the name, phone and active state are the account's.
+    /// </summary>
+    public async Task<PagedResult<AdminClinicMemberDto>> ListMembersAsync(Guid clinicId, PageRequest page, string? q, CancellationToken ct)
+    {
+        _ = await db.Clinics.AsNoTracking().FirstOrDefaultAsync(c => c.Id == clinicId, ct) ?? throw ApiException.NotFound();
+
+        var query = db.Memberships.AsNoTracking()
+            .Where(m => m.ClinicId == clinicId)
+            .Select(m => new
+            {
+                m.UserId,
+                m.Role,
+                m.IsClinicAdmin,
+                m.CreatedAt,
+                Phone = m.User!.Phone,
+                FullName = m.User!.FullName,
+                IsActive = m.User!.IsActive,
+                DoctorId = db.Doctors.IgnoreQueryFilters()
+                    .Where(d => d.UserId == m.UserId && d.ClinicId == clinicId)
+                    .Select(d => (Guid?)d.Id)
+                    .FirstOrDefault(),
+            });
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            query = query.Where(m => m.Phone.Contains(term) || (m.FullName != null && m.FullName.Contains(term)));
+        }
+
+        return await query
+            .OrderBy(m => m.CreatedAt).ThenBy(m => m.UserId)
+            .ToPagedAsync(
+                page,
+                rows => Task.FromResult<IReadOnlyList<AdminClinicMemberDto>>(rows
+                    .Select(m => new AdminClinicMemberDto(m.UserId, m.Role, m.FullName, m.Phone, m.IsActive, m.IsClinicAdmin, m.DoctorId))
+                    .ToList()),
+                ct);
+    }
+
     public async Task<AdminClinicFeaturesDto> GetFeaturesAsync(Guid clinicId, CancellationToken ct)
     {
         var clinic = await db.Clinics.AsNoTracking().FirstOrDefaultAsync(c => c.Id == clinicId, ct)
