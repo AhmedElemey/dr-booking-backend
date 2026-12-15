@@ -29,12 +29,13 @@ public class AppointmentsController(AppointmentService appointments) : Controlle
         return Created($"/api/v1/appointments/{created.Id}", created);
     }
 
-    /// <summary>The caller's own appointments, <c>scope=upcoming</c> (default) or <c>past</c>, paged.</summary>
+    /// <summary>The caller's own appointments, <c>scope=upcoming</c> (default) or <c>past</c>, optionally narrowed to one <c>status</c>, paged.</summary>
+    /// <remarks>A status the API does not know is refused with 400 <c>VALIDATION_FAILED</c> rather than ignored, and a status the scope cannot hold (Cancelled among upcoming) answers empty. The dashboard list takes the same parameter.</remarks>
     [HttpGet]
     [ProducesResponseType(typeof(PagedResult<AppointmentDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
-    public Task<PagedResult<AppointmentDto>> List(string? scope, int? page, int? pageSize, CancellationToken ct) =>
-        appointments.PatientListAsync(scope, PageRequest.Create(page, pageSize), ct);
+    public Task<PagedResult<AppointmentDto>> List(string? scope, AppointmentStatus? status, int? page, int? pageSize, CancellationToken ct) =>
+        appointments.PatientListAsync(scope, status, PageRequest.Create(page, pageSize), ct);
 
     /// <summary>One of the caller's own appointments.</summary>
     [HttpGet("{id:guid}")]
