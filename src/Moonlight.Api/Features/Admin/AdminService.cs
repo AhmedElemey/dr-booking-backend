@@ -87,7 +87,13 @@ public sealed class AdminService(
         if (!string.IsNullOrWhiteSpace(q))
         {
             var term = q.Trim();
-            query = query.Where(m => m.Phone.Contains(term) || (m.FullName != null && m.FullName.Contains(term)));
+            // The stored phone is the normalized one (+20...), so a search typed the local way (010...) is normalized the
+            // way the create path normalizes it before it is compared. The raw term still matches a name or a stored phone.
+            var normalized = PhoneNumber.TryNormalize(term, out var phone) ? phone : null;
+            query = query.Where(m =>
+                (m.FullName != null && m.FullName.Contains(term))
+                || m.Phone.Contains(term)
+                || (normalized != null && m.Phone == normalized));
         }
 
         return await query
