@@ -69,10 +69,11 @@ public sealed class FamilyService(MoonlightDbContext db, CurrentUser current, Ti
     }
 
     // A family member's name is the one field the app and the site show everywhere a booking is displayed, so the server
-    // holds the same limit the clients do instead of accepting a paste that no list can render.
+    // holds the same limit the clients do instead of accepting a paste that no list can render, and the same rule that a
+    // name is not a number.
     private void Validate(FamilyMemberInputDto request) =>
         new ValidationErrors()
-            .RequireText(request.FullName, "fullName", FamilyMember.MaxNameLength)
+            .RequireName(request.FullName, "fullName", FamilyMember.MaxNameLength)
             .Require(request.Relation is not null, "relation", "relation is required (Child, Spouse, Parent, Sibling, Other).")
             .Require(request.DateOfBirth is null || request.DateOfBirth <= DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), "dateOfBirth", "dateOfBirth cannot be in the future.")
             .ThrowIfAny();

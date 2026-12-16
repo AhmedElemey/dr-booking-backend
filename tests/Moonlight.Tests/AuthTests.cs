@@ -342,6 +342,26 @@ public class AuthTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IAs
     }
 
     [Fact]
+    public async Task A_name_that_is_only_digits_is_refused_on_me()
+    {
+        var session = await _world.NewPatientAsync();
+        Assert.Equal(200, (await session.PutAsync("/api/v1/me", new { fullName = "Mona Ali" })).StatusCode);
+
+        // Latin, Arabic-Indic and Eastern Arabic digits, and a phone-shaped one: all are numbers, not names.
+        foreach (var digits in new[] { "123456", "١٢٣٤٥٦", "۱۲۳۴۵۶", "010-1234" })
+        {
+            var refused = await session.PutAsync("/api/v1/me", new { fullName = digits });
+            Assert.Equal(400, refused.StatusCode);
+            Assert.Equal("VALIDATION_FAILED", refused.Code);
+            Assert.Contains("cannot be only digits", refused["errors"].GetProperty("fullName")[0].GetString()!);
+        }
+
+        // A refused update leaves the stored name alone, and a name that merely contains digits is a name.
+        Assert.Equal("Mona Ali", (await session.GetAsync("/api/v1/me"))["fullName"].GetString());
+        Assert.Equal(200, (await session.PutAsync("/api/v1/me", new { fullName = "Mona 2" })).StatusCode);
+    }
+
+    [Fact]
     public async Task Me_includes_doctor_and_clinic_ids_for_doctors_and_staff()
     {
         var clinic = await _world.NewClinicAsync();

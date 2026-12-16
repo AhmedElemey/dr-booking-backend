@@ -28,6 +28,29 @@ public sealed class ValidationErrors
         return value.Trim().Length > maxLength ? Add(field, $"{field} must be at most {maxLength} characters.") : this;
     }
 
+    /// <summary>
+    /// A name that is required, bounded and not a number. "12345", "١٢٣٤٥" and "010-1234" are phone numbers and test
+    /// entries, and they read as such everywhere the clinic shows the name, so the same rule the app and the site apply
+    /// where the name is typed is applied here too (see <see cref="IsOnlyDigits"/>).
+    /// </summary>
+    public ValidationErrors RequireName(string? value, string field, int maxLength)
+    {
+        RequireText(value, field, maxLength);
+        return value is not null && IsOnlyDigits(value) ? Add(field, $"{field} cannot be only digits.") : this;
+    }
+
+    /// <summary>
+    /// Whether the value holds digits and nothing else that carries meaning: digits in Latin, Arabic-Indic or Eastern
+    /// Arabic form, with only spaces, punctuation and phone symbols around them. Mirrors nameIsOnlyDigits in the mobile app.
+    /// </summary>
+    public static bool IsOnlyDigits(string value)
+    {
+        var trimmed = value.Trim();
+        return trimmed.Length > 0
+            && trimmed.Any(char.IsDigit)
+            && trimmed.All(c => char.IsDigit(c) || c is ' ' or '-' or '+' or '(' or ')' or '.' or '/');
+    }
+
     public void ThrowIfAny()
     {
         if (_errors.Count > 0)
