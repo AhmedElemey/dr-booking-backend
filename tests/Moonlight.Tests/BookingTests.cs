@@ -49,6 +49,28 @@ public class BookingTests(PostgresFixture db) : AppointmentTestBase(db)
         Assert.Equal("SLOT_TAKEN", response.Code);
     }
 
+    // The two-tab case: the patient already holds a booking with this doctor that day, so the same-day limit would answer
+    // for this slot, and the slot they are still looking at is gone. The slot has to answer first: it is the thing the
+    // patient has to act on, and a limit message would send them looking for another day when the day is the problem.
+    [Fact]
+    public async Task A_slot_that_is_no_longer_open_answers_before_the_booking_limits()
+    {
+        var patient = await World.NewPatientAsync();
+        Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(3, 10)).Id })).StatusCode);
+
+        var stale = await LocalSlotAsync(3, 11);
+        await World.BookAsync(await World.NewPatientAsync(), stale);
+
+        var response = await patient.PostAsync("/api/v1/appointments", new { slotId = stale.Id });
+
+        Assert.Equal(409, response.StatusCode);
+        Assert.Equal("SLOT_TAKEN", response.Code);
+
+        // An open slot on that same day still answers the limit, which is the limit's own job.
+        var open = await LocalSlotAsync(3, 12);
+        Assert.Equal("BOOKING_LIMIT", (await patient.PostAsync("/api/v1/appointments", new { slotId = open.Id })).Code);
+    }
+
     [Fact]
     public async Task A_blocked_slot_is_slot_taken()
     {
