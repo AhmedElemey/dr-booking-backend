@@ -102,6 +102,9 @@ public class FamilyMember
 {
     public const int MaxPerOwner = 10;
 
+    // A name a person can read back and a receipt can print: longer than this is a paste, not a name.
+    public const int MaxNameLength = 100;
+
     public Guid Id { get; set; } = Guid.NewGuid();
 
     public Guid OwnerUserId { get; set; }

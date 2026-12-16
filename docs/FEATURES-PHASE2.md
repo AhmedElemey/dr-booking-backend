@@ -74,7 +74,7 @@ doctor on that date, entry → Booked. Nightly: past dates → Expired. Notifica
 <date>. Book now." via the normal notification channels (push, SMS, WhatsApp when on).
 
 ## 4. Family accounts — `familyAccounts`
-Entity `FamilyMember { id, ownerUserId, fullName, relation: Child|Spouse|Parent|Sibling|Other, dateOfBirth?, gender?:
+Entity `FamilyMember { id, ownerUserId, fullName (at most 100 characters), relation: Child|Spouse|Parent|Sibling|Other, dateOfBirth?, gender?:
 Male|Female, createdAt }`, max 10 per owner.
 - `GET/POST /api/v1/me/family`, `PUT/DELETE /api/v1/me/family/{id}`
 - Booking `POST /api/v1/appointments` accepts `familyMemberId` (must belong to caller). Appointment stores

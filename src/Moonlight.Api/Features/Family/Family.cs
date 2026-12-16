@@ -68,9 +68,11 @@ public sealed class FamilyService(MoonlightDbContext db, CurrentUser current, Ti
             .ExecuteUpdateAsync(u => u.SetProperty(w => w.Status, WaitingListStatus.Cancelled), ct);
     }
 
+    // A family member's name is the one field the app and the site show everywhere a booking is displayed, so the server
+    // holds the same limit the clients do instead of accepting a paste that no list can render.
     private void Validate(FamilyMemberInputDto request) =>
         new ValidationErrors()
-            .RequireText(request.FullName, "fullName", 200)
+            .RequireText(request.FullName, "fullName", FamilyMember.MaxNameLength)
             .Require(request.Relation is not null, "relation", "relation is required (Child, Spouse, Parent, Sibling, Other).")
             .Require(request.DateOfBirth is null || request.DateOfBirth <= DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime), "dateOfBirth", "dateOfBirth cannot be in the future.")
             .ThrowIfAny();
@@ -100,7 +102,7 @@ public class FamilyController(FamilyService family) : ControllerBase
     [ProducesResponseType(typeof(List<FamilyMemberDto>), StatusCodes.Status200OK)]
     public Task<List<FamilyMemberDto>> List(CancellationToken ct) => family.ListAsync(ct);
 
-    /// <summary>Add a family member (at most 10 per account).</summary>
+    /// <summary>Add a family member (at most 10 per account; the name is at most 100 characters).</summary>
     [HttpPost]
     [ProducesResponseType(typeof(FamilyMemberDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
