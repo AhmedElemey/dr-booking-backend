@@ -2327,6 +2327,66 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000006"),
                             NameAr = "جراحة الفم",
                             NameEn = "Oral Surgery"
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000101"),
+                            NameAr = "الباطنة",
+                            NameEn = "Internal Medicine"
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000102"),
+                            NameAr = "طب الأطفال",
+                            NameEn = "Pediatrics"
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000103"),
+                            NameAr = "الجلدية",
+                            NameEn = "Dermatology"
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000104"),
+                            NameAr = "النساء والتوليد",
+                            NameEn = "Obstetrics and Gynecology"
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000105"),
+                            NameAr = "العظام",
+                            NameEn = "Orthopedics"
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000106"),
+                            NameAr = "الأنف والأذن والحنجرة",
+                            NameEn = "Ear, Nose and Throat"
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000107"),
+                            NameAr = "العيون",
+                            NameEn = "Ophthalmology"
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000108"),
+                            NameAr = "القلب",
+                            NameEn = "Cardiology"
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000109"),
+                            NameAr = "الطب النفسي",
+                            NameEn = "Psychiatry"
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000110"),
+                            NameAr = "المسالك البولية",
+                            NameEn = "Urology"
                         });
                 });
 
