@@ -110,6 +110,22 @@ public class WaitingListTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_clinic_holiday_is_not_held_against_the_join()
+    {
+        Enable(FeatureKeys.WaitingList, FeatureKeys.HolidayCalendar);
+        var slot = await LocalSlotAsync(3, 10);
+        var date = ClinicTime.LocalDate(slot.StartsAt, Cairo);
+        var patient = await World.NewPatientAsync();
+
+        // The day still has an Open slot, which would refuse the join. A clinic holiday takes the date out of the day
+        // list, so the patient cannot book it at all and waiting for it is the only thing left to do.
+        var holiday = await Staff.PostAsync("/api/v1/dashboard/holidays", new { date = date.ToString("yyyy-MM-dd"), nameAr = "عطلة", nameEn = "Holiday" });
+        Assert.Equal(201, holiday.StatusCode);
+
+        Assert.Equal(201, (await JoinAsync(patient, date)).StatusCode);
+    }
+
+    [Fact]
     public async Task A_slot_that_starts_inside_the_booking_lead_time_does_not_keep_the_day_open()
     {
         Enable(FeatureKeys.WaitingList);

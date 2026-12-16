@@ -65,7 +65,8 @@ Entity `WorkingHoursTemplate { id, clinicId, name, slotMinutes, rules: [{dayOfWe
 Entity `WaitingListEntry { id, patientUserId, familyMemberId?, doctorId, date (DateOnly, clinic local), serviceId?,
 status: Waiting|Notified|Booked|Cancelled|Expired, notifiedAt?, createdAt }`.
 - `POST /api/v1/waiting-list` `{doctorId, date, serviceId?, familyMemberId?}` → 201 entry; duplicate active → 409 `ALREADY_WAITING`;
-  a day that still has a slot to book → 409 `DAY_HAS_OPEN_SLOTS` (the list is for a day that is full)
+  a day that still has a slot to book → 409 `DAY_HAS_OPEN_SLOTS` (the list is for a day that is full; a clinic holiday
+  never counts as open, the same way the day list leaves those dates out)
 - `GET /api/v1/waiting-list` → my active + recent entries `{id, doctor: DoctorRefDto, date, status, notifiedAt}`
 - `DELETE /api/v1/waiting-list/{id}` → 204 (sets Cancelled)
 - `GET /api/v1/dashboard/waiting-list?doctorId=&date=&status=` → entries with patient ref
