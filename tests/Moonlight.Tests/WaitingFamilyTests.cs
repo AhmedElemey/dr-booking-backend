@@ -174,6 +174,30 @@ public class FamilyTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_family_member_name_is_at_most_100_characters()
+    {
+        Enable(FeatureKeys.FamilyAccounts);
+        var owner = await World.NewPatientAsync();
+
+        var atLimit = new string('م', 100);
+        var created = await owner.PostAsync("/api/v1/me/family", new { fullName = atLimit, relation = "Child" });
+        Assert.Equal(201, created.StatusCode);
+        Assert.Equal(atLimit, created["fullName"].GetString());
+
+        var over = await owner.PostAsync("/api/v1/me/family", new { fullName = new string('م', 101), relation = "Child" });
+        Assert.Equal(400, over.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", over.Code);
+        Assert.Contains("at most 100", over["errors"].GetProperty("fullName")[0].GetString()!);
+
+        // The same rule on an edit, and a refused edit leaves the stored name alone.
+        var member = await NewMemberAsync(owner, "Omar");
+        var refused = await owner.PutAsync($"/api/v1/me/family/{member.Id}", new { fullName = new string('م', 101), relation = "Child" });
+        Assert.Equal(400, refused.StatusCode);
+        var stored = (await owner.GetAsync("/api/v1/me/family")).Body.EnumerateArray().Single(m => m.GetProperty("id").GetGuid() == member.Id);
+        Assert.Equal("Omar", stored.GetProperty("fullName").GetString());
+    }
+
+    [Fact]
     public async Task Booking_for_a_member_stores_it_and_the_caps_count_the_whole_account()
     {
         Enable(FeatureKeys.FamilyAccounts);
