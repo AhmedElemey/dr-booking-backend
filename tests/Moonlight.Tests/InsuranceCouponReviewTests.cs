@@ -219,9 +219,57 @@ public class CouponTests(PostgresFixture db) : Phase2TestBase(db)
 
         var rejected = await other.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(3))).Id, serviceId = Service.Id, couponCode = "ONLYONE" });
         Assert.Equal(422, rejected.StatusCode);
-        Assert.Equal("COUPON_INVALID", rejected.Code);
+        Assert.Equal("COUPON_EXHAUSTED", rejected.Code);
         Assert.Equal("Exhausted", rejected["reason"].GetString());
         Assert.Empty(await World.AppointmentsOfSlotAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public async Task Each_coupon_failure_carries_its_own_code_on_validate_and_on_booking()
+    {
+        Enable(FeatureKeys.Promotions);
+        var today = Today(Now);
+        await NewCouponAsync("EXPIRED2", tweak: b => { b["validFrom"] = today.AddDays(-10).ToString("yyyy-MM-dd"); b["validTo"] = today.AddDays(-1).ToString("yyyy-MM-dd"); });
+        await NewCouponAsync("FUTURE2", tweak: b => { b["validFrom"] = today.AddDays(5).ToString("yyyy-MM-dd"); b["validTo"] = today.AddDays(9).ToString("yyyy-MM-dd"); });
+        await NewCouponAsync("USEDUP", tweak: b => b["maxRedemptions"] = 1);
+        await NewCouponAsync("ONCE", tweak: b => b["perPatientLimit"] = 1);
+        var patient = await World.NewPatientAsync();
+
+        // validate answers 200 with the same machine code the booking uses, so a client shows one sentence per failure
+        // instead of mapping the `reason` strings itself.
+        var expired = await ValidateAsync(patient, "EXPIRED2");
+        Assert.False(expired["valid"].GetBoolean());
+        Assert.Equal("COUPON_EXPIRED", expired["code"].GetString());
+        Assert.Equal("Expired", expired["reason"].GetString());
+        Assert.Equal("COUPON_NOT_STARTED", (await ValidateAsync(patient, "FUTURE2"))["code"].GetString());
+        Assert.Equal("COUPON_INVALID", (await ValidateAsync(patient, "NOPE"))["code"].GetString());
+        var usable = await ValidateAsync(patient, "ONCE");
+        Assert.True(usable["valid"].GetBoolean());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, usable.Body.GetProperty("code").ValueKind);
+
+        // The booking refuses with the same code, and a code no coupon can have is a wrong code, not a malformed request.
+        var expiredBooking = await patient.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(2, 10)).Id, serviceId = Service.Id, couponCode = "EXPIRED2" });
+        Assert.Equal(422, expiredBooking.StatusCode);
+        Assert.Equal("COUPON_EXPIRED", expiredBooking.Code);
+        Assert.Equal("Expired", expiredBooking["reason"].GetString());
+
+        var tooLong = new string('X', 60);
+        var wrong = await patient.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(2, 11)).Id, serviceId = Service.Id, couponCode = tooLong });
+        Assert.Equal(422, wrong.StatusCode);
+        Assert.Equal("COUPON_INVALID", wrong.Code);
+
+        // Once used, the coupon is this patient's own limit before it is anyone else's.
+        Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(2, 12)).Id, serviceId = Service.Id, couponCode = "ONCE" })).StatusCode);
+        Assert.Equal("COUPON_ALREADY_USED", (await ValidateAsync(patient, "ONCE"))["code"].GetString());
+
+        // A coupon whose redemptions are all taken is used up for everyone, not just for this patient.
+        var other = await World.NewPatientAsync();
+        Assert.Equal(201, (await other.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(3, 10)).Id, serviceId = Service.Id, couponCode = "USEDUP" })).StatusCode);
+        var usedUpSlot = await LocalSlotAsync(3, 11);
+        var usedUp = await patient.PostAsync("/api/v1/appointments", new { slotId = usedUpSlot.Id, serviceId = Service.Id, couponCode = "USEDUP" });
+        Assert.Equal(422, usedUp.StatusCode);
+        Assert.Equal("COUPON_EXHAUSTED", usedUp.Code);
+        Assert.Empty(await World.AppointmentsOfSlotAsync(usedUpSlot.Id));
     }
 
     [Fact]

@@ -70,6 +70,10 @@ public static class ErrorCodes
     public const string InternalError = "INTERNAL_ERROR";
     public const string ClinicClosed = "CLINIC_CLOSED";
     public const string CouponInvalid = "COUPON_INVALID";
+    public const string CouponExpired = "COUPON_EXPIRED";
+    public const string CouponNotStarted = "COUPON_NOT_STARTED";
+    public const string CouponExhausted = "COUPON_EXHAUSTED";
+    public const string CouponAlreadyUsed = "COUPON_ALREADY_USED";
     public const string AlreadyReviewed = "ALREADY_REVIEWED";
     public const string NotReviewable = "NOT_REVIEWABLE";
     public const string PaymentNotAllowed = "PAYMENT_NOT_ALLOWED";
@@ -118,6 +122,10 @@ public static class ErrorCodes
         [RateLimited] = new(429, "Too many requests", "طلبات كثيرة", "Too many requests. Please try again later.", "طلبات كثيرة جدا. حاول مرة أخرى لاحقا."),
         [ClinicClosed] = new(409, "Clinic closed", "العيادة مغلقة", "The clinic is closed on this date. Please pick another day.", "العيادة مغلقة في هذا اليوم. من فضلك اختر يوما آخر."),
         [CouponInvalid] = new(422, "Coupon not valid", "الكوبون غير صالح", "This coupon cannot be applied to the booking.", "لا يمكن تطبيق هذا الكوبون على الحجز."),
+        [CouponExpired] = new(422, "Coupon expired", "انتهت صلاحية الكوبون", "This coupon has expired. Ask the clinic for a current one.", "انتهت صلاحية هذا الكوبون. اسأل العيادة عن كوبون ساري."),
+        [CouponNotStarted] = new(422, "Coupon not valid yet", "الكوبون لم يبدأ بعد", "This coupon is not valid yet. It works from its first valid day.", "هذا الكوبون غير ساري بعد. يعمل من أول يوم صلاحية له."),
+        [CouponExhausted] = new(422, "Coupon used up", "انتهى عدد استخدامات الكوبون", "This coupon has reached its limit of uses.", "هذا الكوبون وصل للحد الأقصى من مرات الاستخدام."),
+        [CouponAlreadyUsed] = new(422, "Coupon already used", "الكوبون مستخدم بالفعل", "You have already used this coupon the number of times it allows.", "لقد استخدمت هذا الكوبون بالعدد المسموح به بالفعل."),
         [AlreadyReviewed] = new(409, "Already reviewed", "تم التقييم مسبقا", "You have already reviewed this visit.", "لقد قمت بتقييم هذه الزيارة من قبل."),
         [NotReviewable] = new(409, "Visit cannot be reviewed", "لا يمكن تقييم الزيارة", "Only completed visits can be reviewed.", "يمكن تقييم الزيارات المكتملة فقط."),
         [PaymentNotAllowed] = new(409, "Payment not allowed", "الدفع غير متاح", "This appointment cannot be paid online (it must be confirmed, upcoming, unpaid and have an amount due).", "لا يمكن دفع هذا الحجز إلكترونيا (يجب أن يكون مؤكدا وقادما وغير مدفوع وله مبلغ مستحق)."),
