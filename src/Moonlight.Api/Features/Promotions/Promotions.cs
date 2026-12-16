@@ -28,7 +28,9 @@ public static class CouponReasons
 public sealed record ValidateCouponDto(string? Code, Guid? DoctorId, Guid? ServiceId);
 
 // TotalEgp is null while the clinic's prices are hidden (clinic switch off or publicPrices off), like every other price a patient reads.
-public sealed record CouponValidationDto(bool Valid, decimal DiscountEgp, decimal? TotalEgp, string? Reason);
+// Code is the same machine code the booking answers with (COUPON_INVALID, COUPON_EXPIRED, ...), so a client shows one
+// sentence per failure instead of guessing from Reason; Reason stays for the finer detail.
+public sealed record CouponValidationDto(bool Valid, decimal DiscountEgp, decimal? TotalEgp, string? Reason, string? Code);
 
 // A code belongs to one clinic, so the public list names the clinic it was made for: the app shows that name
 // on the offer card and takes the patient into that clinic, where the code works.
@@ -158,8 +160,10 @@ public sealed partial class CouponService(
             features.Require(FeatureKeys.Promotions);
         }
 
+        // A code that no coupon can have is simply a wrong code: the patient typed or pasted something, and a field error
+        // about the length of it tells them nothing they can act on. Every wrong code answers COUPON_INVALID instead.
         new ValidationErrors()
-            .RequireText(request.Code, "code", 40)
+            .Require(!string.IsNullOrWhiteSpace(request.Code), "code", "code is required.")
             .Require(request.DoctorId is not null, "doctorId", "doctorId is required.")
             .ThrowIfAny();
 
@@ -171,7 +175,7 @@ public sealed partial class CouponService(
             : null;
         var evaluation = await EvaluateAsync(request.Code, doctor, service, current.Id, ct);
         var pricesVisible = doctor.Clinic!.ShowPrices && features.IsEnabled(FeatureKeys.PublicPrices, doctor.Clinic.Id);
-        return new CouponValidationDto(evaluation.Valid, evaluation.DiscountEgp, pricesVisible ? evaluation.Total : null, evaluation.Reason);
+        return new CouponValidationDto(evaluation.Valid, evaluation.DiscountEgp, pricesVisible ? evaluation.Total : null, evaluation.Reason, evaluation.Valid ? null : CodeFor(evaluation.Reason!));
     }
 
     /// <summary>Checks a coupon for one booking. The doctor must have its Clinic loaded.</summary>
@@ -282,7 +286,20 @@ public sealed partial class CouponService(
     }
 
     public static ApiException Invalid(string reason) =>
-        new(ErrorCodes.CouponInvalid, extensions: new Dictionary<string, object?> { ["reason"] = reason });
+        new(CodeFor(reason), extensions: new Dictionary<string, object?> { ["reason"] = reason });
+
+    /// <summary>
+    /// The code a coupon failure answers with. A patient can act on "this code is not valid", "it expired", "it has not
+    /// started" and "it is used up" in different ways, so each of those is its own code; the rest stay COUPON_INVALID.
+    /// </summary>
+    public static string CodeFor(string reason) => reason switch
+    {
+        CouponReasons.Expired => ErrorCodes.CouponExpired,
+        CouponReasons.NotStarted => ErrorCodes.CouponNotStarted,
+        CouponReasons.Exhausted => ErrorCodes.CouponExhausted,
+        CouponReasons.PerPatientLimit => ErrorCodes.CouponAlreadyUsed,
+        _ => ErrorCodes.CouponInvalid,
+    };
 
     private static CouponEvaluation Invalid(string reason, decimal price) => new(false, reason, null, price, 0);
 

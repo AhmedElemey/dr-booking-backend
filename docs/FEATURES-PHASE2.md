@@ -34,8 +34,8 @@ catalog; console must keep accepting/serving them in runtime-config.
 
 JSON conventions (unchanged from MVP): camelCase properties, enums as PascalCase strings (`"Confirmed"`), money as
 decimal EGP (`priceEgp`), times UTC ISO plus `*Local` where useful, `Accept-Language` picks ar/en for `name`-style
-fields, errors are problem+json with `code`. New error codes: `CLINIC_CLOSED` (409), `COUPON_INVALID` (422, with
-`reason`), `ALREADY_REVIEWED` (409), `NOT_REVIEWABLE` (409), `PAYMENT_NOT_ALLOWED` (409), `VIDEO_NOT_OPEN` (409),
+fields, errors are problem+json with `code`. New error codes: `CLINIC_CLOSED` (409), `COUPON_INVALID`,
+`COUPON_EXPIRED`, `COUPON_NOT_STARTED`, `COUPON_EXHAUSTED`, `COUPON_ALREADY_USED` (422, with `reason`), `ALREADY_REVIEWED` (409), `NOT_REVIEWABLE` (409), `PAYMENT_NOT_ALLOWED` (409), `VIDEO_NOT_OPEN` (409),
 `ALREADY_WAITING` (409), `PROVIDER_ERROR` (502).
 
 Dashboard endpoints follow the existing `api/v1/dashboard/...` scope rules (ClinicStaff sees their clinic, Doctor sees
@@ -170,9 +170,12 @@ Entity `Coupon { id, clinicId?, code (unique, upper-case A-Z0-9-, 3..20), titleA
 discountType: Percent|Fixed, value, maxDiscountEgp?, validFrom, validTo, maxRedemptions?, perPatientLimit (default 1),
 doctorId?, serviceId?, isPublic, isActive, redemptionsCount, createdAt }` and `CouponRedemption { couponId, appointmentId, patientUserId, discountEgp, createdAt }`.
 - `GET /api/v1/promotions` → public active offers `[{code, title, description, discountType, value, validTo, doctorId?, serviceId?}]`
-- `POST /api/v1/coupons/validate` `{code, doctorId, serviceId?}` → `{valid, discountEgp, totalEgp, reason?}` where
-  reason ∈ `NotFound|Expired|NotStarted|Exhausted|PerPatientLimit|NotApplicable|NoPrice`
-- Booking accepts `couponCode`; invalid → 422 `COUPON_INVALID` with `reason`. Cancelling releases the redemption.
+- `POST /api/v1/coupons/validate` `{code, doctorId, serviceId?}` → `{valid, discountEgp, totalEgp, reason?, code?}` where
+  reason ∈ `NotFound|Expired|NotStarted|Exhausted|PerPatientLimit|NotApplicable|NoPrice` and `code` is the failure the
+  booking would answer with (`null` while the coupon is valid)
+- Booking accepts `couponCode`; invalid → 422 with `reason` and its own code: `COUPON_INVALID` (`NotFound`,
+  `NotApplicable`, `NoPrice`), `COUPON_EXPIRED`, `COUPON_NOT_STARTED`, `COUPON_EXHAUSTED`, `COUPON_ALREADY_USED`.
+  Cancelling releases the redemption.
 - Dashboard CRUD `/api/v1/dashboard/coupons`, `GET /api/v1/dashboard/coupons/{id}/redemptions`.
   **Writes are the clinic admin's** (Ahmed, Dec 13, 2026): `POST/PUT/DELETE /api/v1/dashboard/coupons` answer
   `403 FORBIDDEN` for reception and for a doctor; the lists and the redemption log stay open to staff.
@@ -249,7 +252,7 @@ The sections above are unchanged. The backend implements them as written; the po
 - `GET /api/v1/dashboard/waiting-list` entries: `{ id, doctor, patient, familyMember, date, status, serviceId, notifiedAt, createdAt }`; `POST /api/v1/waiting-list` returns `{ id, doctor, date, serviceId, familyMemberId, status, notifiedAt, createdAt }`.
 - `paymentStatus` on appointments: `Unpaid` when there is no payment or the last attempt Failed, `Pending` while a checkout is open, `Paid`, `Refunded`. `priceEgp` is a snapshot taken at booking (service price, else doctor fee, else 0); `totalEgp = max(0, priceEgp - discountEgp)`.
 - `POST /appointments/{id}/pay` is allowed for Confirmed, future appointments with total > 0 and no Paid payment; otherwise 409 `PAYMENT_NOT_ALLOWED`. A call while a checkout is Pending is **not** a 409: the open payment is cancelled (status `Cancelled`) and replaced by a new one, so an abandoned checkout can always be retried. A new attempt after a Failed one creates a new payment. Concurrent calls are serialized: an appointment never has more than one Pending payment.
-- Coupon validation: `valid:false` always carries `reason`; `discountEgp` is capped at the price and at `maxDiscountEgp`. The booking redeems atomically in the booking transaction (`maxRedemptions` cannot be oversold) and cancelling by anyone releases it. `perPatientLimit` counts per account owner, not per family member.
+- Coupon validation: `valid:false` always carries `reason` and the `code` the booking would answer with; `discountEgp` is capped at the price and at `maxDiscountEgp`. The booking redeems atomically in the booking transaction (`maxRedemptions` cannot be oversold) and cancelling by anyone releases it. `perPatientLimit` counts per account owner, not per family member.
 - Coupon `code` is globally unique, upper-cased on input, 3-20 of `A-Z0-9-`.
 - `GET /api/v1/doctors/{id}/slots` returns `closedDates: []` when `holidayCalendar` is off (the field is always present); the public doctor DTOs always carry `offersVideo`, `insuranceProviders` and `rating` (empty/false/null while the feature is off).
 - Reviews: `patientFirstName` is the first word of the patient name (null when unnamed). `canReview` is true for the caller's own Completed, not yet reviewed appointment.

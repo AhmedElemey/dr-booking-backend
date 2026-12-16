@@ -514,7 +514,7 @@ public class RoleAndRaceAuditTests(PostgresFixture db) : Phase2TestBase(db)
             patient.PostAsync("/api/v1/appointments", new { slotId = second.Id, serviceId = Service.Id, couponCode = "ONCE10" }));
 
         Assert.Equal(1, results.Count(r => r.StatusCode == 201));
-        Assert.Equal("COUPON_INVALID", results.Single(r => r.StatusCode != 201).Code);
+        Assert.Equal("COUPON_ALREADY_USED", results.Single(r => r.StatusCode != 201).Code);
         Assert.Equal(1, await World.WithDbAsync(d => d.CouponRedemptions.CountAsync(r => r.PatientUserId == patient.User!.Id)));
         Assert.Equal(1, (await World.WithDbAsync(d => d.Coupons.AsNoTracking().FirstAsync(c => c.Code == "ONCE10"))).RedemptionsCount);
     }
