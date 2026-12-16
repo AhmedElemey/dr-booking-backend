@@ -35,8 +35,9 @@ catalog; console must keep accepting/serving them in runtime-config.
 JSON conventions (unchanged from MVP): camelCase properties, enums as PascalCase strings (`"Confirmed"`), money as
 decimal EGP (`priceEgp`), times UTC ISO plus `*Local` where useful, `Accept-Language` picks ar/en for `name`-style
 fields, errors are problem+json with `code`. New error codes: `CLINIC_CLOSED` (409), `COUPON_INVALID`,
-`COUPON_EXPIRED`, `COUPON_NOT_STARTED`, `COUPON_EXHAUSTED`, `COUPON_ALREADY_USED` (422, with `reason`), `ALREADY_REVIEWED` (409), `NOT_REVIEWABLE` (409), `PAYMENT_NOT_ALLOWED` (409), `VIDEO_NOT_OPEN` (409),
-`ALREADY_WAITING` (409), `PROVIDER_ERROR` (502).
+`COUPON_EXPIRED`, `COUPON_NOT_STARTED`, `COUPON_EXHAUSTED`, `COUPON_ALREADY_USED` (422, with `reason`),
+`ALREADY_REVIEWED` (409), `NOT_REVIEWABLE` (409), `PAYMENT_NOT_ALLOWED` (409), `VIDEO_NOT_OPEN` (409),
+`ALREADY_WAITING` (409), `DAY_HAS_OPEN_SLOTS` (409), `PROVIDER_ERROR` (502).
 
 Dashboard endpoints follow the existing `api/v1/dashboard/...` scope rules (ClinicStaff sees their clinic, Doctor sees
 self, PlatformAdmin sees all). Patient endpoints require a signed-in patient.
@@ -63,7 +64,9 @@ Entity `WorkingHoursTemplate { id, clinicId, name, slotMinutes, rules: [{dayOfWe
 ## 3. Waiting list — `waitingList`
 Entity `WaitingListEntry { id, patientUserId, familyMemberId?, doctorId, date (DateOnly, clinic local), serviceId?,
 status: Waiting|Notified|Booked|Cancelled|Expired, notifiedAt?, createdAt }`.
-- `POST /api/v1/waiting-list` `{doctorId, date, serviceId?, familyMemberId?}` → 201 entry; duplicate active → 409 `ALREADY_WAITING`
+- `POST /api/v1/waiting-list` `{doctorId, date, serviceId?, familyMemberId?}` → 201 entry; duplicate active → 409 `ALREADY_WAITING`;
+  a day that still has a slot to book → 409 `DAY_HAS_OPEN_SLOTS` (the list is for a day that is full; a clinic holiday
+  never counts as open, the same way the day list leaves those dates out)
 - `GET /api/v1/waiting-list` → my active + recent entries `{id, doctor: DoctorRefDto, date, status, notifiedAt}`
 - `DELETE /api/v1/waiting-list/{id}` → 204 (sets Cancelled)
 - `GET /api/v1/dashboard/waiting-list?doctorId=&date=&status=` → entries with patient ref

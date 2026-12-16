@@ -78,15 +78,64 @@ public class WaitingListTests(PostgresFixture db) : Phase2TestBase(db)
     public async Task Booking_that_doctor_on_that_day_marks_the_entry_booked()
     {
         Enable(FeatureKeys.WaitingList);
-        var slot = await LocalSlotAsync(3, 10);
-        var date = ClinicTime.LocalDate(slot.StartsAt, Cairo);
         var patient = await World.NewPatientAsync();
+        var date = Today(Now).AddDays(3);
         await JoinAsync(patient, date);
 
+        // The slot is published after the join: the day had nothing open when the patient asked to be told, which is
+        // the only case the list takes now.
+        var slot = await LocalSlotAsync(3, 10);
         await World.BookAsync(patient, slot);
 
         var mine = await patient.GetAsync("/api/v1/waiting-list");
         Assert.Equal("Booked", Assert.Single(mine.Body.EnumerateArray()).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Joining_a_day_that_still_has_open_slots_is_refused()
+    {
+        Enable(FeatureKeys.WaitingList);
+        var slot = await LocalSlotAsync(3, 10);
+        var date = ClinicTime.LocalDate(slot.StartsAt, Cairo);
+        var patient = await World.NewPatientAsync();
+
+        var refused = await JoinAsync(patient, date);
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("DAY_HAS_OPEN_SLOTS", refused.Code);
+        Assert.Empty(await World.WithDbAsync(d => d.WaitingListEntries.AsNoTracking().Where(w => w.PatientUserId == patient.User!.Id).ToListAsync()));
+
+        // The same day once the slot is taken is exactly what the list is for.
+        await World.BookAsync(await World.NewPatientAsync(), slot);
+        Assert.Equal(201, (await JoinAsync(patient, date)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_clinic_holiday_is_not_held_against_the_join()
+    {
+        Enable(FeatureKeys.WaitingList, FeatureKeys.HolidayCalendar);
+        var slot = await LocalSlotAsync(3, 10);
+        var date = ClinicTime.LocalDate(slot.StartsAt, Cairo);
+        var patient = await World.NewPatientAsync();
+
+        // The day still has an Open slot, which would refuse the join. A clinic holiday takes the date out of the day
+        // list, so the patient cannot book it at all and waiting for it is the only thing left to do.
+        var holiday = await Staff.PostAsync("/api/v1/dashboard/holidays", new { date = date.ToString("yyyy-MM-dd"), nameAr = "عطلة", nameEn = "Holiday" });
+        Assert.Equal(201, holiday.StatusCode);
+
+        Assert.Equal(201, (await JoinAsync(patient, date)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_slot_that_starts_inside_the_booking_lead_time_does_not_keep_the_day_open()
+    {
+        Enable(FeatureKeys.WaitingList);
+        // The public day list hides a slot that starts sooner than the booking lead time, so the waiting list must not
+        // treat it as a slot the patient could have booked instead.
+        var slot = await SlotAsync(TimeSpan.FromMinutes(10));
+        var date = ClinicTime.LocalDate(slot.StartsAt, Cairo);
+        var patient = await World.NewPatientAsync();
+
+        Assert.Equal(201, (await JoinAsync(patient, date)).StatusCode);
     }
 
     [Fact]

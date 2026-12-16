@@ -80,6 +80,9 @@ public static class ErrorCodes
     public const string OnlineRefundDisabled = "ONLINE_REFUND_DISABLED";
     public const string VideoNotOpen = "VIDEO_NOT_OPEN";
     public const string AlreadyWaiting = "ALREADY_WAITING";
+
+    /// <summary>The day still has a slot the patient can book, so there is nothing to wait for.</summary>
+    public const string DayHasOpenSlots = "DAY_HAS_OPEN_SLOTS";
     public const string ProviderError = "PROVIDER_ERROR";
     public const string RecordLocked = "RECORD_LOCKED";
     public const string StaffLinkExists = "STAFF_LINK_EXISTS";
@@ -132,6 +135,7 @@ public static class ErrorCodes
         [OnlineRefundDisabled] = new(409, "Online refund unavailable", "استرداد الدفع الأونلاين غير متاح", "Online payments are switched off for this clinic, so only a cash payment can be refunded here. Turn online payments on to refund this one.", "الدفع الأونلاين متوقف في هذه العيادة، فالمسموح استرداد دفعة كاش فقط. شغّل الدفع الأونلاين لاسترداد هذه الدفعة."),
         [VideoNotOpen] = new(409, "Video room not open", "غرفة الفيديو غير متاحة", "The video room opens 15 minutes before the visit and closes 30 minutes after it ends.", "تفتح غرفة الفيديو قبل الموعد بـ 15 دقيقة وتغلق بعد انتهائه بـ 30 دقيقة."),
         [AlreadyWaiting] = new(409, "Already on the waiting list", "أنت في قائمة الانتظار بالفعل", "You are already waiting for this doctor on that day.", "أنت في قائمة الانتظار لهذا الطبيب في هذا اليوم بالفعل."),
+        [DayHasOpenSlots] = new(409, "Day still has open slots", "اليوم به مواعيد متاحة", "This day still has slots you can book. Book one of them instead of waiting for it.", "لا تزال هناك مواعيد متاحة في هذا اليوم"),
         [RecordLocked] = new(409, "Record is locked", "السجل مقفول", "A signed consent can not be edited, replaced or deleted.", "لا يمكن تعديل الإقرار الموقّع أو استبداله أو حذفه."),
         [StaffLinkExists] = new(409, "Already linked", "مرتبط بالفعل", "That account is already linked to a staff record in this clinic.", "هذا الحساب مرتبط بسجل موظف آخر في هذه العيادة."),
         [AdvanceNotOpen] = new(409, "Advance already closed", "السلفة مغلقة", "This advance is cancelled or paid back already. It cannot be cancelled again.", "هذه السلفة ملغاة أو مسددة بالفعل. لا يمكن إلغاؤها مرة أخرى."),
