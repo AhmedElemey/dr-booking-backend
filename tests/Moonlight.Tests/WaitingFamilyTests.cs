@@ -247,6 +247,28 @@ public class FamilyTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_family_member_name_cannot_be_only_digits()
+    {
+        Enable(FeatureKeys.FamilyAccounts);
+        var owner = await World.NewPatientAsync();
+
+        foreach (var digits in new[] { "123456", "١٢٣٤٥٦", "010-1234" })
+        {
+            var refused = await owner.PostAsync("/api/v1/me/family", new { fullName = digits, relation = "Child" });
+            Assert.Equal(400, refused.StatusCode);
+            Assert.Equal("VALIDATION_FAILED", refused.Code);
+            Assert.Contains("cannot be only digits", refused["errors"].GetProperty("fullName")[0].GetString()!);
+        }
+
+        Assert.Empty((await owner.GetAsync("/api/v1/me/family")).Body.EnumerateArray());
+
+        // The same rule on an edit, and a name that only contains digits somewhere is still a name.
+        var member = await NewMemberAsync(owner, "Omar");
+        Assert.Equal(400, (await owner.PutAsync($"/api/v1/me/family/{member.Id}", new { fullName = "١٢٣٤٥٦", relation = "Child" })).StatusCode);
+        Assert.Equal(200, (await owner.PutAsync($"/api/v1/me/family/{member.Id}", new { fullName = "Omar 2", relation = "Child" })).StatusCode);
+    }
+
+    [Fact]
     public async Task Booking_for_a_member_stores_it_and_the_caps_count_the_whole_account()
     {
         Enable(FeatureKeys.FamilyAccounts);

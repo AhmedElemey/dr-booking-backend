@@ -44,7 +44,7 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
         var errors = new ValidationErrors();
         if (request.FullName is not null)
         {
-            errors.RequireText(request.FullName, "fullName", 200);
+            errors.RequireName(request.FullName, "fullName", 200);
         }
 
         if (request.PreferredLanguage is not null)
