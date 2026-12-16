@@ -18,7 +18,7 @@ namespace Moonlight.Api.Features.WaitingList;
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
 public class WaitingListController(WaitingListService waitingList) : ControllerBase
 {
-    /// <summary>Ask to be notified when a slot of the doctor opens on that clinic-local day. ALREADY_WAITING for a duplicate active entry.</summary>
+    /// <summary>Ask to be notified when a slot of the doctor opens on that clinic-local day. ALREADY_WAITING for a duplicate active entry, DAY_HAS_OPEN_SLOTS while the day still has a slot to book.</summary>
     [HttpPost]
     [ProducesResponseType(typeof(JoinedWaitingListDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]

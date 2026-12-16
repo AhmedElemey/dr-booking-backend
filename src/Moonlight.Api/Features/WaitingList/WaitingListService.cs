@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
@@ -44,6 +45,7 @@ public sealed class WaitingListService(
     Language lang,
     FeatureService features,
     INotificationService notifications,
+    IOptions<BookingOptions> booking,
     TimeProvider clock,
     ILogger<WaitingListService> logger)
 {
@@ -87,6 +89,19 @@ public sealed class WaitingListService(
             throw ApiException.Validation("familyMemberId", "The family member does not exist.");
         }
 
+        // The list is for a day that is full: a day with a slot the patient can still book is booked, not waited for.
+        // "Still open" means what the public day list shows, an Open slot that starts after the booking lead time, so a
+        // patient who sees no slot on that day is never refused, and one who sees slots is told to book one.
+        var date = request.Date!.Value;
+        var (dayStart, dayEnd) = ClinicTime.DayRangeUtc(date, date, zone);
+        var earliest = Now.AddMinutes(booking.Value.MinLeadMinutes);
+        var dayHasOpenSlots = await db.Slots.AsNoTracking().AnyAsync(
+            s => s.DoctorId == doctor.Id && s.Status == SlotStatus.Open && s.StartsAt >= dayStart && s.StartsAt < dayEnd && s.StartsAt >= earliest, ct);
+        if (dayHasOpenSlots)
+        {
+            throw new ApiException(ErrorCodes.DayHasOpenSlots);
+        }
+
         var duplicate = await db.WaitingListEntries.AnyAsync(w =>
             w.PatientUserId == userId && w.DoctorId == doctor.Id && w.Date == request.Date
             && w.FamilyMemberId == familyMemberId && (w.Status == WaitingListStatus.Waiting || w.Status == WaitingListStatus.Notified), ct);
@@ -101,7 +116,7 @@ public sealed class WaitingListService(
             PatientUserId = userId,
             FamilyMemberId = familyMemberId,
             DoctorId = doctor.Id,
-            Date = request.Date!.Value,
+            Date = date,
             ServiceId = request.ServiceId,
             CreatedAt = Now,
         };
