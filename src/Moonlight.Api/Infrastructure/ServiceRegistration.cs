@@ -231,6 +231,16 @@ public static class ServiceRegistration
         services.AddScoped<RecordsService>();
         services.AddScoped<ChartService>();
         services.AddScoped<ReviewService>();
+        // The console's routes are minimal APIs, and minimal APIs do not read the MVC JSON settings above. Without this
+        // their enums travel as numbers (0/1/2) while every client compares against the names, so the console's own
+        // screens read "Pending" as nothing at all. The same three converters keep both surfaces answering alike.
+        services.ConfigureHttpJsonOptions(json =>
+        {
+            json.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+            json.SerializerOptions.Converters.Add(new TimeOnlyJsonConverter());
+            json.SerializerOptions.Converters.Add(new FlexibleDateOnlyJsonConverter());
+        });
+
         services.AddScoped<CouponService>();
         services.AddScoped<RecallService>();
         services.AddScoped<ReportService>();
