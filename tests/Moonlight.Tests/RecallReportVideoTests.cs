@@ -201,6 +201,8 @@ public class ReportTests(PostgresFixture db) : Phase2TestBase(db)
         var b = await BookAsync(await World.NewPatientAsync(), 11);   // cancelled
         var c = await BookAsync(await World.NewPatientAsync(), 12, "REPORT10"); // completed, 270 paid online
         var d = await BookAsync(await World.NewPatientAsync(), 13);   // no-show
+        // Cash is collected once the patient is in the clinic, so the visit is marked arrived first.
+        await SetStatusAsync(a, AppointmentStatus.CheckedIn);
         await Staff.PostAsync($"{Dash(a)}/mark-paid");
         var payment = await World.WithDbAsync(x => x.Payments.AsNoTracking().FirstAsync(p => p.AppointmentId == a));
         Assert.Equal(300m, payment.AmountEgp);
@@ -213,6 +215,7 @@ public class ReportTests(PostgresFixture db) : Phase2TestBase(db)
         else
         {
             // Localhost is not an allowed return host in tests: pay through the staff cash path instead.
+            await SetStatusAsync(c, AppointmentStatus.CheckedIn);
             await Staff.PostAsync($"{Dash(c)}/mark-paid");
         }
 
@@ -264,6 +267,7 @@ public class ReportTests(PostgresFixture db) : Phase2TestBase(db)
         Enable(FeatureKeys.Reports, FeatureKeys.OnlinePayments);
         var paidDay = Today(Now);
         var a = await BookAsync(await World.NewPatientAsync(), 10);
+        await SetStatusAsync(a, AppointmentStatus.CheckedIn);
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(a)}/mark-paid")).StatusCode);
         Factory.Clock.Advance(TimeSpan.FromDays(40));
         var payment = await World.WithDbAsync(x => x.Payments.AsNoTracking().FirstAsync(p => p.AppointmentId == a));
