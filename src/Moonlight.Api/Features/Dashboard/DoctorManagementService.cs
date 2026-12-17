@@ -86,24 +86,38 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
             db.Users.Add(user);
         }
 
-        var doctor = new Doctor
+        // A doctor the clinic took off the team keeps his row (his services, his visits and his public address are all
+        // his), so adding him back is the same row coming back rather than a second one for the same person. His address
+        // stays as it was: patients and printed sheets already carry it.
+        var doctor = existing is null
+            ? null
+            : await db.Doctors.FirstOrDefaultAsync(d => d.UserId == user.Id && d.ClinicId == clinicId, ct);
+        var restored = doctor is not null;
+        if (doctor is null)
         {
-            UserId = user.Id,
-            ClinicId = clinicId,
-            SpecialtyId = request.SpecialtyId!.Value,
-            Slug = await UniqueSlugAsync(nameEn, ct),
-            NameAr = nameAr,
-            NameEn = nameEn,
-            ConsultationFeeEgp = request.ConsultationFeeEgp,
-            // He is on the clinic's team from now, and the public site waits for the admin to publish him: a doctor who
-            // appeared on the site the moment someone typed his number would take bookings nobody arranged.
-            IsPublished = false,
-            CreatedAt = now,
-        };
-        db.Doctors.Add(doctor);
+            doctor = new Doctor
+            {
+                UserId = user.Id,
+                ClinicId = clinicId,
+                Slug = await UniqueSlugAsync(nameEn, ct),
+                NameAr = nameAr,
+                NameEn = nameEn,
+                CreatedAt = now,
+            };
+            db.Doctors.Add(doctor);
+        }
+
+        doctor.SpecialtyId = request.SpecialtyId!.Value;
+        doctor.NameAr = nameAr;
+        doctor.NameEn = nameEn;
+        doctor.ConsultationFeeEgp = request.ConsultationFeeEgp;
+        // He is on the clinic's team from now, and the public site waits for the admin to publish him: a doctor who
+        // appeared on the site the moment someone typed his number would take bookings nobody arranged.
+        doctor.IsPublished = false;
+
         db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinicId, Role = UserRole.Doctor, IsClinicAdmin = false, CreatedAt = now });
 
-        db.ClinicAuditLog.Add(ClinicAudit.Record(clinicId, current.Id, ClinicAudit.DoctorEntity, doctor.Id, "doctor.created", now, after: new
+        db.ClinicAuditLog.Add(ClinicAudit.Record(clinicId, current.Id, ClinicAudit.DoctorEntity, doctor.Id, restored ? "doctor.restored" : "doctor.created", now, after: new
         {
             userId = user.Id,
             nameAr,
@@ -112,6 +126,7 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
             consultationFeeEgp = doctor.ConsultationFeeEgp,
             isPublished = doctor.IsPublished,
             existingAccount = existing is not null,
+            restored,
         }));
 
         try

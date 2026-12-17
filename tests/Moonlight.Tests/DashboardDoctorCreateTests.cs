@@ -219,6 +219,58 @@ public sealed class DashboardDoctorCreateTests(PostgresFixture db) : Phase2TestB
         var negativeFee = await ClinicAdmin.PostAsync(Route, Body(NewMobile(), fee: -1m));
         Assert.Equal(400, negativeFee.StatusCode);
     }
+
+    [Fact]
+    public async Task A_doctor_the_clinic_took_off_comes_back_with_his_old_row()
+    {
+        var phone = NewMobile();
+        var first = await ClinicAdmin.PostAsync(Route, Body(phone));
+        Assert.Equal(201, first.StatusCode);
+        var doctorId = first.Id;
+        var userId = first["userId"].GetGuid();
+        var slug = first["slug"].GetString();
+
+        var removed = await ClinicAdmin.DeleteAsync($"/api/v1/dashboard/team/{userId}");
+        Assert.Equal(204, removed.StatusCode);
+
+        // Adding him back is not a second doctor for the same person: his old row comes back with his services, his
+        // visits and his public address, and the membership is made again.
+        var again = await ClinicAdmin.PostAsync(Route, Body(phone, nameAr: "دكتور أحمد سامي"));
+
+        Assert.Equal(201, again.StatusCode);
+        Assert.Equal(doctorId, again.Id);
+        Assert.Equal(slug, again["slug"].GetString());
+        Assert.False(again["isPublished"].GetBoolean());
+
+        var (rows, memberships) = await World.WithDbAsync(async d => (
+            await d.Doctors.CountAsync(x => x.UserId == userId && x.ClinicId == Clinic.Id),
+            await d.Memberships.CountAsync(m => m.UserId == userId && m.ClinicId == Clinic.Id)));
+        Assert.Equal(1, rows);
+        Assert.Equal(1, memberships);
+    }
+
+    [Fact]
+    public async Task The_same_number_in_any_shape_is_the_same_account()
+    {
+        var phone = NewMobile();
+        var local = "0" + phone[3..];
+        var bare = phone[1..];
+
+        var created = await ClinicAdmin.PostAsync(Route, Body(phone));
+        Assert.Equal(201, created.StatusCode);
+
+        // The app, the site and a receptionist type the same number three ways: they are one account, not three.
+        foreach (var shape in new[] { local, bare, "+20" + bare[2..] })
+        {
+            var again = await ClinicAdmin.PostAsync(Route, Body(shape));
+            Assert.Equal(409, again.StatusCode);
+            Assert.Equal("MEMBERSHIP_EXISTS", again.Code);
+        }
+
+        Assert.Equal(1, await World.WithDbAsync(d => d.Users.CountAsync(u => u.Phone == phone)));
+        Assert.Equal(1, await World.WithDbAsync(d => d.Doctors.CountAsync(x => x.ClinicId == Clinic.Id && x.Id == created.Id)));
+    }
+
 }
 
 // The test environment hands the login code back to a test phone only when the number is listed in
