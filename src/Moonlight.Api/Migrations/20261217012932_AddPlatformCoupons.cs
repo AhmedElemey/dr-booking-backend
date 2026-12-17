@@ -1,4 +1,5 @@
 ﻿using System;
+
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -18,22 +19,22 @@ namespace Moonlight.Api.Migrations
                 nullable: false,
                 defaultValue: false);
 
+            // Every coupon that exists today is the clinic's own, so the rows already in the table read as Clinic.
             migrationBuilder.AddColumn<string>(
                 name: "funding",
                 table: "coupons",
                 type: "character varying(20)",
                 maxLength: 20,
                 nullable: false,
-                // Every coupon that exists today is the clinic's own, so the rows already in the table read as Clinic.
                 defaultValue: "Clinic");
 
+            // A redemption made before this column existed was a clinic coupon's use.
             migrationBuilder.AddColumn<string>(
                 name: "funding",
                 table: "coupon_redemptions",
                 type: "character varying(20)",
                 maxLength: 20,
                 nullable: false,
-                // A redemption made before this column existed was a clinic coupon's use.
                 defaultValue: "Clinic");
 
             migrationBuilder.CreateTable(
