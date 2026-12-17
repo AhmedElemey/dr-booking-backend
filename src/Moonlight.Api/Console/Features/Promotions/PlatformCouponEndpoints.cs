@@ -35,6 +35,7 @@ public sealed record PlatformCouponDto(
     int PerPatientLimit,
     bool IsActive,
     bool AppliesToAllClinics,
+    string Funding,
     IReadOnlyList<PlatformCouponClinicDto> Clinics,
     int RedemptionsCount,
     DateTime CreatedAt);
@@ -58,7 +59,10 @@ public sealed record PlatformCouponInputDto(
     int? PerPatientLimit,
     bool? IsActive,
     bool? AppliesToAllClinics,
-    IReadOnlyList<Guid>? ClinicIds);
+    IReadOnlyList<Guid>? ClinicIds,
+    // Who carries the discount: clinic (the default) or platform. A platform coupon that the clinic funds is still a
+    // platform code, but the discount comes out of the clinic's own money, so it stays behind the clinic's switch.
+    string? Funding);
 
 /// <summary>What a platform coupon cost the platform at one clinic inside the report's range.</summary>
 public sealed record PlatformSettlementRowDto(
@@ -118,7 +122,7 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
 
     public async Task<PlatformCouponDto> CreateAsync(PlatformCouponInputDto request, CancellationToken ct)
     {
-        var (type, clinicIds) = await ValidateAsync(request, null, ct);
+        var (type, clinicIds, funding) = await ValidateAsync(request, null, ct);
         var coupon = new Coupon
         {
             ClinicId = null,
@@ -138,7 +142,7 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
             // A platform coupon is public by definition: it is a campaign the platform runs, not a code kept inside a clinic.
             IsPublic = true,
             AppliesToAllClinics = request.AppliesToAllClinics ?? true,
-            Funding = CouponFunding.Platform,
+            Funding = funding,
             CreatedAt = Now,
         };
         coupon.Clinics = clinicIds.Select(id => new CouponClinic { CouponId = coupon.Id, ClinicId = id }).ToList();
@@ -151,7 +155,7 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
 
     public async Task<PlatformCouponDto> UpdateAsync(Guid id, PlatformCouponInputDto request, CancellationToken ct)
     {
-        var (type, clinicIds) = await ValidateAsync(request, id, ct);
+        var (type, clinicIds, funding) = await ValidateAsync(request, id, ct);
         var coupon = await LoadAsync(id, tracking: true, ct);
         var code = Normalize(request.Code);
         var before = new { coupon.Code, coupon.Value, coupon.DiscountType, coupon.IsActive, coupon.AppliesToAllClinics };
@@ -169,6 +173,7 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
         coupon.PerPatientLimit = request.PerPatientLimit ?? 1;
         coupon.IsActive = request.IsActive ?? true;
         coupon.AppliesToAllClinics = request.AppliesToAllClinics ?? true;
+        coupon.Funding = funding;
         // The coupon keeps the redemptions it already had, so the clinic list is replaced rather than the row recreated.
         var existing = await db.CouponClinics.Where(c => c.CouponId == id).ToListAsync(ct);
         db.CouponClinics.RemoveRange(existing.Where(c => !clinicIds.Contains(c.ClinicId)));
@@ -198,10 +203,12 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
         var zone = ClinicTime.FindZone(Clinic.DefaultTimezone);
         var fromUtc = ClinicTime.StartOfDayUtc(from, zone);
         var toUtc = ClinicTime.StartOfDayUtc(to.AddDays(1), zone);
+        // The platform pays for visits that happened: a booking that is still coming, cancelled or a no-show is not on the
+        // bill, and the day a use falls on is the day the visit was completed, not the day it was booked.
         var rows = await db.CouponRedemptions.AsNoTracking()
-            .Where(r => r.Funding == CouponFunding.Platform && r.CreatedAt >= fromUtc && r.CreatedAt < toUtc)
             .Join(db.Coupons.AsNoTracking().Where(c => c.ClinicId == null), r => r.CouponId, c => c.Id, (r, c) => new { Redemption = r, Coupon = c })
-            .Join(db.Appointments.AsNoTracking(), x => x.Redemption.AppointmentId, a => a.Id, (x, a) => new { x.Redemption, x.Coupon, a.ClinicId })
+            .Join(db.Appointments.AsNoTracking(), x => x.Redemption.AppointmentId, a => a.Id, (x, a) => new { x.Redemption, x.Coupon, a.ClinicId, a.Status, a.CompletedAt })
+            .Where(x => x.Status == AppointmentStatus.Completed && x.CompletedAt >= fromUtc && x.CompletedAt < toUtc)
             .GroupBy(x => new { x.Coupon.Id, x.Coupon.Code, x.Coupon.TitleAr, x.Coupon.TitleEn, x.ClinicId })
             .Select(g => new
             {
@@ -224,20 +231,31 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
         return new PlatformSettlementDto(from, to, items, items.Sum(i => i.Redemptions), items.Sum(i => i.DiscountEgp));
     }
 
-    private async Task<(CouponDiscountType Type, List<Guid> Clinics)> ValidateAsync(PlatformCouponInputDto request, Guid? excludeId, CancellationToken ct)
+    private async Task<(CouponDiscountType Type, List<Guid> Clinics, CouponFunding Funding)> ValidateAsync(PlatformCouponInputDto request, Guid? excludeId, CancellationToken ct)
     {
         var code = Normalize(request.Code);
         var parsed = Enum.TryParse<CouponDiscountType>(request.DiscountType, ignoreCase: true, out var type) ? type : (CouponDiscountType?)null;
-        var duplicate = await db.Coupons.AsNoTracking()
-            .AnyAsync(c => c.ClinicId == null && c.Code == code && (excludeId == null || c.Id != excludeId), ct);
+        // The platform runs the code; who pays for the discount is a separate, explicit choice that defaults to the clinic.
+        var funding = string.IsNullOrWhiteSpace(request.Funding)
+            ? CouponFunding.Clinic
+            : Enum.TryParse<CouponFunding>(request.Funding, ignoreCase: true, out var parsedFunding) ? parsedFunding : (CouponFunding?)null;
+        // A code is one code across the platform: taking one a clinic already uses, or one another platform coupon uses,
+        // is a conflict the console has to resolve, not a field to fix.
+        var taken = await db.Coupons.AsNoTracking()
+            .AnyAsync(c => c.Code == code && (excludeId == null || c.Id != excludeId), ct);
+        if (taken)
+        {
+            throw new ApiException(ErrorCodes.CouponCodeTaken);
+        }
+
         var errors = new ValidationErrors()
-            .Require(!duplicate, "code", "code is already used by another platform coupon.")
             .Require(CodePattern().IsMatch(code), "code", "code must be 3-20 characters: letters A-Z, digits and hyphens.")
             .RequireText(request.TitleAr, "titleAr", 200)
             .RequireText(request.TitleEn, "titleEn", 200)
             .RequireText(request.DescriptionAr, "descriptionAr", 1000, required: false)
             .RequireText(request.DescriptionEn, "descriptionEn", 1000, required: false)
             .Require(parsed is not null, "discountType", "discountType must be Percent or Fixed.")
+            .Require(funding is not null, "funding", "funding must be Clinic or Platform.")
             .Require(request.Value is > 0 and <= 1_000_000, "value", "value must be greater than zero.")
             .Require(request.ValidFrom is not null, "validFrom", "validFrom is required.")
             .Require(request.ValidTo is not null, "validTo", "validTo is required.")
@@ -273,7 +291,7 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
             }
         }
 
-        return (parsed!.Value, allClinics ? [] : clinicIds);
+        return (parsed!.Value, allClinics ? [] : clinicIds, funding!.Value);
     }
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
@@ -309,6 +327,7 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
         c.PerPatientLimit,
         c.IsActive,
         c.AppliesToAllClinics,
+        c.Funding.ToString(),
         c.Clinics.Select(x => clinics.GetValueOrDefault(x.ClinicId))
             .Where(x => x is not null)
             .Select(x => x!)

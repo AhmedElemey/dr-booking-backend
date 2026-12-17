@@ -41,6 +41,52 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_platform_coupon_defaults_to_the_clinic_funding_the_discount()
+    {
+        Enable(FeatureKeys.Promotions);
+        var console = await NewPlatformCouponAsync("DEFAULTFUND");
+        var row = (await console.GetAsync("/api/v1/console/platform-coupons")).Body.GetProperty("items").EnumerateArray()
+            .Single(c => c.GetProperty("code").GetString() == "DEFAULTFUND");
+        // The platform runs the code; who pays for the discount is an explicit choice, and it defaults to the clinic.
+        Assert.Equal("Clinic", row.GetProperty("funding").GetString());
+
+        var platform = await NewPlatformCouponAsync("PLATFORMFUND", b => b["funding"] = "Platform");
+        var paid = (await platform.GetAsync("/api/v1/console/platform-coupons")).Body.GetProperty("items").EnumerateArray()
+            .Single(c => c.GetProperty("code").GetString() == "PLATFORMFUND");
+        Assert.Equal("Platform", paid.GetProperty("funding").GetString());
+    }
+
+    [Fact]
+    public async Task A_code_a_clinic_already_uses_is_a_conflict_on_the_platform_and_the_other_way_round()
+    {
+        Enable(FeatureKeys.Promotions);
+        await NewCouponAsync("CLINICOWNS");
+
+        // The clinic has the code, so the platform cannot take it.
+        var console = await ConsoleAsync();
+        var taken = await console.PostAsync("/api/v1/console/platform-coupons", Body("CLINICOWNS"));
+        Assert.Equal(409, taken.StatusCode);
+        Assert.Equal("COUPON_CODE_TAKEN", taken.Body.GetProperty("code").GetString());
+
+        // And a code the platform runs is not a clinic's to take either.
+        await NewPlatformCouponAsync("PLATFORMOWNS");
+        var clinicTakes = await ClinicAdmin.PostAsync("/api/v1/dashboard/coupons", new Dictionary<string, object?>
+        {
+            ["code"] = "PLATFORMOWNS",
+            ["titleAr"] = "خصم",
+            ["titleEn"] = "Discount",
+            ["discountType"] = "Percent",
+            ["value"] = 5,
+            ["validFrom"] = ClinicTime.LocalDate(Now, Cairo).ToString("yyyy-MM-dd"),
+            ["validTo"] = ClinicTime.LocalDate(Now, Cairo).AddDays(30).ToString("yyyy-MM-dd"),
+            ["perPatientLimit"] = 1,
+            ["isPublic"] = true,
+            ["isActive"] = true,
+        });
+        Assert.Equal(409, clinicTakes.StatusCode);
+    }
+
+    [Fact]
     public async Task A_platform_coupon_works_at_a_clinic_and_the_console_lists_it()
     {
         Enable(FeatureKeys.Promotions);
@@ -137,6 +183,9 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
             couponCode = "PLATFORM10",
         });
         Assert.Equal(201, platformBooking.StatusCode);
+        // The platform pays for visits that happened: this one starts and the clinic completes it.
+        Factory.Clock.Advance(TimeSpan.FromHours(3));
+        Assert.Equal(200, (await Staff.PostAsync($"{Dash(platformBooking.Id)}/complete")).StatusCode);
 
         var clinicPatient = await World.NewPatientAsync();
         var clinicBooking = await clinicPatient.PostAsync("/api/v1/appointments", new
@@ -146,6 +195,17 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
             couponCode = "CLINIC10",
         });
         Assert.Equal(201, clinicBooking.StatusCode);
+        Assert.Equal(200, (await Staff.PostAsync($"{Dash(clinicBooking.Id)}/complete")).StatusCode);
+
+        // A visit that was booked and confirmed but never completed is not the platform's to pay for.
+        var pendingPatient = await World.NewPatientAsync();
+        var pending = await pendingPatient.PostAsync("/api/v1/appointments", new
+        {
+            slotId = (await SlotAsync(TimeSpan.FromDays(4))).Id,
+            serviceId = Service.Id,
+            couponCode = "PLATFORM10",
+        });
+        Assert.Equal(201, pending.StatusCode);
 
         var today = ClinicTime.LocalDate(Now, Cairo);
         var report = await console.GetAsync($"/api/v1/console/platform-coupons/settlement?from={today.AddDays(-1):yyyy-MM-dd}&to={today:yyyy-MM-dd}");
@@ -153,6 +213,7 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
         var codes = report.Body.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("code").GetString()!).ToList();
         Assert.Contains("PLATFORM10", codes);
         Assert.DoesNotContain("CLINIC10", codes);
+        // Only the completed visit is on the bill, so the pending one adds nothing.
         Assert.Equal(1, report.Body.GetProperty("redemptions").GetInt32());
         Assert.Equal(Math.Round((Service.PriceEgp ?? 0m) * 0.10m, 2, MidpointRounding.AwayFromZero), report.Body.GetProperty("discountEgp").GetDecimal());
     }

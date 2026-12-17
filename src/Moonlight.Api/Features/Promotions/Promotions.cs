@@ -486,6 +486,15 @@ public sealed partial class CouponService(
         var code = NormalizeCode(request.Code);
         var duplicate = await db.Coupons.AsNoTracking()
             .AnyAsync(c => c.ClinicId == clinicId && c.Code == code && (excludeId == null || c.Id != excludeId), ct);
+        // A platform coupon owns its code across every clinic, so a clinic cannot take it: that is a conflict to resolve,
+        // not a field to correct.
+        var platformOwned = await db.Coupons.AsNoTracking()
+            .AnyAsync(c => c.ClinicId == null && c.Code == code && (excludeId == null || c.Id != excludeId), ct);
+        if (platformOwned)
+        {
+            throw new ApiException(ErrorCodes.CouponCodeTaken);
+        }
+
         var errors = new ValidationErrors()
             .Require(!duplicate, "code", "code is already used by another coupon in this clinic.")
             .Require(CodePattern().IsMatch(NormalizeCode(request.Code)), "code", "code must be 3-20 characters: letters A-Z, digits and hyphens.")

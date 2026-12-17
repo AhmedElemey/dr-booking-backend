@@ -621,6 +621,9 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(c => c.DescriptionEn).HasMaxLength(1000);
             e.Property(c => c.DiscountType).HasConversion<string>().HasMaxLength(20);
             e.Property(c => c.Funding).HasConversion<string>().HasMaxLength(20);
+            // One platform coupon per code: the clinic index is (clinic_id, code), and a platform coupon has no clinic, so
+            // this partial index is what keeps two platform coupons from sharing a code.
+            e.HasIndex(c => c.Code).IsUnique().HasFilter("clinic_id IS NULL");
             e.Property(c => c.Value).HasPrecision(10, 2);
             e.Property(c => c.MaxDiscountEgp).HasPrecision(10, 2);
             e.HasOne<Clinic>().WithMany().HasForeignKey(c => c.ClinicId).OnDelete(DeleteBehavior.Cascade);

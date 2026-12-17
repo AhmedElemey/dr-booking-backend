@@ -916,6 +916,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_coupons");
 
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_coupons_code")
+                        .HasFilter("clinic_id IS NULL");
+
                     b.HasIndex("DoctorId")
                         .HasDatabaseName("ix_coupons_doctor_id");
 
