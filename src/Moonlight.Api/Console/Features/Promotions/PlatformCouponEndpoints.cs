@@ -24,9 +24,7 @@ public sealed record PlatformCouponDto(
     string TitleEn,
     string? DescriptionAr,
     string? DescriptionEn,
-    // The name the console sends and reads ("Percent" / "Fixed"): this API's own JSON options carry no enum-as-string
-    // converter, so an enum here would travel as a number.
-    string DiscountType,
+    CouponDiscountType DiscountType,
     decimal Value,
     decimal? MaxDiscountEgp,
     DateOnly ValidFrom,
@@ -50,7 +48,7 @@ public sealed record PlatformCouponInputDto(
     string? TitleEn,
     string? DescriptionAr,
     string? DescriptionEn,
-    string? DiscountType,
+    CouponDiscountType? DiscountType,
     decimal? Value,
     decimal? MaxDiscountEgp,
     DateOnly? ValidFrom,
@@ -234,7 +232,6 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
     private async Task<(CouponDiscountType Type, List<Guid> Clinics, CouponFunding Funding)> ValidateAsync(PlatformCouponInputDto request, Guid? excludeId, CancellationToken ct)
     {
         var code = Normalize(request.Code);
-        var parsed = Enum.TryParse<CouponDiscountType>(request.DiscountType, ignoreCase: true, out var type) ? type : (CouponDiscountType?)null;
         // The platform runs the code; who pays for the discount is a separate, explicit choice that defaults to the clinic.
         var funding = string.IsNullOrWhiteSpace(request.Funding)
             ? CouponFunding.Clinic
@@ -254,7 +251,7 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
             .RequireText(request.TitleEn, "titleEn", 200)
             .RequireText(request.DescriptionAr, "descriptionAr", 1000, required: false)
             .RequireText(request.DescriptionEn, "descriptionEn", 1000, required: false)
-            .Require(parsed is not null, "discountType", "discountType must be Percent or Fixed.")
+            .Require(request.DiscountType is not null, "discountType", "discountType must be Percent or Fixed.")
             .Require(funding is not null, "funding", "funding must be Clinic or Platform.")
             .Require(request.Value is > 0 and <= 1_000_000, "value", "value must be greater than zero.")
             .Require(request.ValidFrom is not null, "validFrom", "validFrom is required.")
@@ -262,7 +259,7 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
             .Require(request.MaxDiscountEgp is null or > 0, "maxDiscountEgp", "maxDiscountEgp must be greater than zero.")
             .Require(request.MaxRedemptions is null or > 0, "maxRedemptions", "maxRedemptions must be greater than zero.")
             .Require(request.PerPatientLimit is null or > 0, "perPatientLimit", "perPatientLimit must be at least 1.");
-        if (parsed == CouponDiscountType.Percent)
+        if (request.DiscountType == CouponDiscountType.Percent)
         {
             errors.Require(request.Value is <= 100, "value", "A percent discount is at most 100.");
         }
@@ -291,7 +288,7 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
             }
         }
 
-        return (parsed!.Value, allClinics ? [] : clinicIds, funding!.Value);
+        return (request.DiscountType!.Value, allClinics ? [] : clinicIds, funding!.Value);
     }
 
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
@@ -318,7 +315,7 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
         c.TitleEn,
         c.DescriptionAr,
         c.DescriptionEn,
-        c.DiscountType.ToString(),
+        c.DiscountType,
         c.Value,
         c.MaxDiscountEgp,
         c.ValidFrom,
