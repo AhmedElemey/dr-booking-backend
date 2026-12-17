@@ -65,7 +65,7 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
         // The clinic has the code, so the platform cannot take it.
         var console = await ConsoleAsync();
         var taken = await console.PostAsync("/api/v1/console/platform-coupons", Body("CLINICOWNS"));
-        Assert.Equal(409, taken.StatusCode);
+        Assert.True(taken.StatusCode == 409, $"the platform took a clinic's code: {taken.StatusCode} {taken.Body}");
         Assert.Equal("COUPON_CODE_TAKEN", taken.Body.GetProperty("code").GetString());
 
         // And a code the platform runs is not a clinic's to take either.
@@ -83,7 +83,7 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
             ["isPublic"] = true,
             ["isActive"] = true,
         });
-        Assert.Equal(409, clinicTakes.StatusCode);
+        Assert.True(clinicTakes.StatusCode == 409, $"a clinic took the platform's code: {clinicTakes.StatusCode} {clinicTakes.Body}");
     }
 
     [Fact]
@@ -135,27 +135,13 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
-    public async Task A_clinic_code_wins_over_a_platform_code_and_only_one_discount_applies()
-    {
-        Enable(FeatureKeys.Promotions);
-        await NewPlatformCouponAsync("SHARED");
-        // The clinic made its own code with the same text, worth more than the platform's ten percent.
-        await NewCouponAsync("SHARED", "Fixed", 50);
-
-        var patient = await World.NewPatientAsync();
-        var validate = await patient.PostAsync("/api/v1/coupons/validate", new { code = "SHARED", doctorId = Doctor.Id, serviceId = Service.Id });
-        Assert.True(validate["valid"].GetBoolean());
-        // The clinic's fifty, not the platform's ten percent on top of it.
-        Assert.Equal(50m, validate["discountEgp"].GetDecimal());
-    }
-
-    [Fact]
     public async Task A_platform_coupon_is_honoured_where_the_promotions_switch_is_off_and_a_clinic_coupon_is_not()
     {
         // Made while the clinic's promotions are on, then the clinic turns its own offers off.
         Enable(FeatureKeys.Promotions);
         await NewCouponAsync("CLINICONLY");
-        await NewPlatformCouponAsync("PLATFORM10");
+        // Funded by the platform: that is the case Claude's decision carves out of the clinic's switch.
+        await NewPlatformCouponAsync("PLATFORM10", b => b["funding"] = "Platform");
         Disable(FeatureKeys.Promotions);
 
         var patient = await World.NewPatientAsync();
@@ -172,7 +158,7 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
     public async Task The_settlement_report_counts_the_platforms_own_redemptions_only()
     {
         Enable(FeatureKeys.Promotions);
-        var console = await NewPlatformCouponAsync("PLATFORM10");
+        var console = await NewPlatformCouponAsync("PLATFORM10", b => b["funding"] = "Platform");
         await NewCouponAsync("CLINIC10");
 
         var patient = await World.NewPatientAsync();
