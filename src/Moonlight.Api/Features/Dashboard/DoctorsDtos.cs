@@ -29,6 +29,17 @@ public sealed record UpdateDoctorDto(
     bool? IsPublished,
     bool? OffersVideo = null);
 
+/// <summary>
+/// A doctor the clinic admin adds to his own clinic from the dashboard: the phone number decides whether this is a new
+/// account or a doctor who already works somewhere else. The clinic itself is never in the body; it is the session's.
+/// </summary>
+public sealed record CreateManagedDoctorDto(
+    string? Phone,
+    string? NameAr,
+    string? NameEn,
+    Guid? SpecialtyId,
+    decimal? ConsultationFeeEgp);
+
 public sealed record PhotoUrlDto(string PhotoUrl);
 
 public sealed record ManagedServiceDto(Guid Id, string NameAr, string NameEn, int DurationMinutes, decimal? PriceEgp, bool IsActive);

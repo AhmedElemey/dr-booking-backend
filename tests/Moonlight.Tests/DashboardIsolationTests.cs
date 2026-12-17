@@ -80,6 +80,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         // others are refused by role (Ahmed, Dec 13, 2026).
         "POST /api/v1/dashboard/coupons",
         "POST /api/v1/dashboard/recall-campaigns",
+        // A doctor is added to the caller's own clinic, so the admin gets 201 and the others are refused by role
+        // (item 14, Dec 17, 2026).
+        "POST /api/v1/dashboard/doctors",
     ];
 
     // Writing a record entry is the doctor's work (Ahmed, Dec 13, 2026): reception and the clinic admin are refused by
@@ -474,6 +477,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
 
             // doctors, services, slots
             ["GET /api/v1/dashboard/doctors"] = s => s.GetAsync("/api/v1/dashboard/doctors"),
+            ["POST /api/v1/dashboard/doctors"] = s => s.PostAsync("/api/v1/dashboard/doctors", new { phone = $"+20101000{run:D4}", nameAr = "دكتور", specialtyId = ReferenceData.GeneralDentistryId }),
             ["GET /api/v1/dashboard/doctors/{id}"] = s => s.GetAsync(DoctorB),
             ["PUT /api/v1/dashboard/doctors/{id}"] = s => s.PutAsync(DoctorB, new { nameAr = "x", nameEn = "x", specialtyId = ReferenceData.GeneralDentistryId }),
             ["PUT /api/v1/dashboard/doctors/{id}/photo"] = s => MultipartAsync(s, HttpMethod.Put, $"{DoctorB}/photo", Png, "photo.png", "image/png"),

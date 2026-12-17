@@ -3,12 +3,13 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Insurance;
+using Moonlight.Api.Features.Team;
 using Moonlight.Api.Infrastructure;
 using Moonlight.Api.Infrastructure.Storage;
 
 namespace Moonlight.Api.Features.Dashboard;
 
-public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScope scope, IPhotoStorage storage, InsuranceService insurance, ILogger<DoctorManagementService> logger)
+public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, TimeProvider clock, IPhotoStorage storage, InsuranceService insurance, ILogger<DoctorManagementService> logger)
 {
     public const int MaxPhotoBytes = 2 * 1024 * 1024;
 
@@ -28,6 +29,104 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
         var doctor = await scope.RequireDoctorAsync(id, ct);
         return await ToDtoAsync(doctor, ct);
     }
+
+    /// <summary>
+    /// Adds a doctor to the caller's own clinic, without the console. The clinic is the session's and is never read from
+    /// the body, so an admin can only ever add to the clinic he administers. A phone that already belongs to a doctor is
+    /// the same person joining a second clinic: one account, a new doctor row here, and nothing about his other clinic
+    /// touched. A phone that belongs to a patient, to staff, or to a closed account is refused.
+    /// </summary>
+    public async Task<ManagedDoctorDto> CreateAsync(CreateManagedDoctorDto request, CancellationToken ct)
+    {
+        // The role is checked first, so reception and a doctor who does not administer the clinic are refused by role
+        // rather than learning from a 400 what the body should have said.
+        await scope.RequireClinicAdminAsync(ct);
+        var clinicId = scope.ClinicId;
+
+        var errors = new ValidationErrors()
+            .RequireName(request.NameAr, "nameAr", 200)
+            .RequireText(request.NameEn, "nameEn", 200, required: false)
+            .Require(request.SpecialtyId is not null, "specialtyId", "specialtyId is required.")
+            .Require(request.ConsultationFeeEgp is null or (>= 0 and <= 1_000_000), "consultationFeeEgp", "consultationFeeEgp must be a non-negative amount.");
+        var phone = PhoneNumber.TryNormalize(request.Phone, out var normalized) ? normalized : null;
+        errors.Require(phone is not null, "phone", "Enter a valid Egyptian mobile number, for example 01012345678.");
+        errors.ThrowIfAny();
+
+        // Every specialty is on the list, including the ones no doctor works in yet: the platform is for all of them.
+        if (!await db.Specialties.AnyAsync(s => s.Id == request.SpecialtyId, ct))
+        {
+            throw ApiException.Validation("specialtyId", "Unknown specialty.");
+        }
+
+        // The dashboard form has one name field: until someone fills the other language in, the doctor's name is the
+        // same in both, which is what the public site and the printed sheets then show.
+        var nameAr = request.NameAr!.Trim();
+        var nameEn = string.IsNullOrWhiteSpace(request.NameEn) ? nameAr : request.NameEn.Trim();
+
+        var existing = await db.Users.FirstOrDefaultAsync(u => u.Phone == phone, ct);
+        if (existing is not null)
+        {
+            // A phone that already has an account is a person the clinic is adding, not a duplicate. A patient is not a
+            // doctor, and a staff account is not a doctor account, so neither is turned into one silently.
+            if (existing.Role != UserRole.Doctor || !existing.IsActive)
+            {
+                throw new ApiException(ErrorCodes.PhoneInUse);
+            }
+
+            if (await db.Memberships.AnyAsync(m => m.UserId == existing.Id && m.ClinicId == clinicId, ct))
+            {
+                throw new ApiException(ErrorCodes.MembershipExists);
+            }
+        }
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        var user = existing ?? new User { Phone = phone!, FullName = nameAr, Role = UserRole.Doctor, CreatedAt = now };
+        if (existing is null)
+        {
+            db.Users.Add(user);
+        }
+
+        var doctor = new Doctor
+        {
+            UserId = user.Id,
+            ClinicId = clinicId,
+            SpecialtyId = request.SpecialtyId!.Value,
+            Slug = await UniqueSlugAsync(nameEn, ct),
+            NameAr = nameAr,
+            NameEn = nameEn,
+            ConsultationFeeEgp = request.ConsultationFeeEgp,
+            // He is on the clinic's team from now, and the public site waits for the admin to publish him: a doctor who
+            // appeared on the site the moment someone typed his number would take bookings nobody arranged.
+            IsPublished = false,
+            CreatedAt = now,
+        };
+        db.Doctors.Add(doctor);
+        db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinicId, Role = UserRole.Doctor, IsClinicAdmin = false, CreatedAt = now });
+
+        db.ClinicAuditLog.Add(ClinicAudit.Record(clinicId, current.Id, ClinicAudit.DoctorEntity, doctor.Id, "doctor.created", now, after: new
+        {
+            userId = user.Id,
+            nameAr,
+            nameEn,
+            specialtyId = doctor.SpecialtyId,
+            consultationFeeEgp = doctor.ConsultationFeeEgp,
+            isPublished = doctor.IsPublished,
+            existingAccount = existing is not null,
+        }));
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            // Two admins adding the same number at once: the loser of the race is told which row it collided with.
+            throw new ApiException(existing is null ? ErrorCodes.PhoneInUse : ErrorCodes.MembershipExists);
+        }
+
+        return await ToDtoAsync(doctor, ct);
+    }
+
 
     public async Task<ManagedDoctorDto> UpdateAsync(Guid id, UpdateDoctorDto request, CancellationToken ct)
     {
@@ -217,6 +316,19 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
 
     private Task<bool> HasMembershipAsync(Doctor doctor, CancellationToken ct) =>
         db.Memberships.AnyAsync(m => m.UserId == doctor.UserId && m.ClinicId == doctor.ClinicId, ct);
+
+    // A doctor's public address is his name in Latin letters, and two doctors may share a name.
+    private async Task<string> UniqueSlugAsync(string name, CancellationToken ct)
+    {
+        var baseSlug = Slug.From(name);
+        var slug = baseSlug;
+        for (var n = 2; await db.Doctors.AnyAsync(d => d.Slug == slug, ct); n++)
+        {
+            slug = $"{baseSlug}-{n}";
+        }
+
+        return slug;
+    }
 
     private async Task<ManagedDoctorDto> ToDtoAsync(Doctor d, CancellationToken ct)
     {
