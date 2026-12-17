@@ -84,6 +84,36 @@ public class PlatformHomeOffersTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task An_offer_counts_the_active_clinics_only_and_both_lists_agree()
+    {
+        Enable(FeatureKeys.Promotions);
+        // A clinic the platform has switched off is not a clinic a patient can book at, so no offer reaches it and no
+        // offer counts it.
+        await World.NewClinicAsync("Second clinic");
+        await World.NewClinicAsync("Closed clinic", active: false);
+
+        var console = await NewPlatformCouponAsync("ACTIVECOUNT");
+        var offerId = await OfferIdAsync("ACTIVECOUNT");
+        Assert.Equal(200, (await console.PostAsync($"/api/v1/console/offers/{offerId}/approve")).StatusCode);
+
+        // The campaign names every clinic; two of the three are active, so the card says two.
+        var home = (await HomeAsync()).Single(h => h.Code == "ACTIVECOUNT");
+        Assert.True(home.AllClinics);
+        Assert.Equal(2, home.Clinics);
+
+        // A clinic's own offer answers the same number on the home screen and on the public list.
+        await NewCouponAsync("SAME1");
+        var clinicOffer = await OfferIdAsync("SAME1");
+        Assert.Equal(200, (await console.PostAsync($"/api/v1/console/offers/{clinicOffer}/approve")).StatusCode);
+        var onHome = (await HomeAsync()).Single(h => h.Code == "SAME1").Clinics;
+        var onList = (await World.Anonymous().GetAsync("/api/v1/promotions", "en")).Body.EnumerateArray()
+            .Single(p => p.GetProperty("code").GetString() == "SAME1")
+            .GetProperty("clinicCount").GetInt32();
+        Assert.Equal(1, onHome);
+        Assert.Equal(onHome, onList);
+    }
+
+    [Fact]
     public async Task A_platform_coupon_counts_only_the_clinics_it_names()
     {
         Enable(FeatureKeys.Promotions);

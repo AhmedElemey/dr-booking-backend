@@ -121,11 +121,16 @@ public sealed partial class CouponService(
 
     // ---- Patient ------------------------------------------------------------------------------------------------
 
+    // The clinics an offer can be seen at: an active clinic, and nothing else. A clinic the platform has switched off is
+    // not a clinic a patient can book at, so it is not one an offer reaches, and it is not counted as one either.
+    private Task<List<Guid>> ActiveClinicIdsAsync(CancellationToken ct) =>
+        db.Clinics.AsNoTracking().Where(c => c.IsActive).Select(c => c.Id).ToListAsync(ct);
+
     public async Task<List<PromotionDto>> PublicOffersAsync(CancellationToken ct)
     {
         var today = ClinicTime.LocalDate(Now, ClinicTime.FindZone(Clinic.DefaultTimezone));
         // The switch is per clinic, so only the offers of clinics that have promotions on are listed.
-        var clinicIds = await db.Clinics.AsNoTracking().Select(c => c.Id).ToListAsync(ct);
+        var clinicIds = await ActiveClinicIdsAsync(ct);
         var enabled = clinicIds.Where(id => features.IsEnabled(FeatureKeys.Promotions, id)).ToList();
         // No clinic offers promotions, so the public list answers the deployment default (403 while the switch is off).
         if (enabled.Count == 0)
@@ -155,7 +160,8 @@ public sealed partial class CouponService(
                 c.ServiceId,
                 clinic?.Id,
                 clinic is null ? null : lang.Pick(clinic.NameAr, clinic.NameEn),
-                clinic?.Slug);
+                clinic?.Slug,
+                ClinicCount: c.ClinicId is { } clinicId && enabled.Contains(clinicId) ? 1 : 0);
         }).ToList();
     }
 
@@ -188,7 +194,7 @@ public sealed partial class CouponService(
     {
         var now = Now;
         var today = ClinicTime.LocalDate(now, ClinicTime.FindZone(Clinic.DefaultTimezone));
-        var clinicIds = await db.Clinics.AsNoTracking().Select(c => c.Id).ToListAsync(ct);
+        var clinicIds = await ActiveClinicIdsAsync(ct);
         var enabled = clinicIds.Where(id => features.IsEnabled(FeatureKeys.Promotions, id)).ToList();
 
         var rows = await db.HomeOffers.AsNoTracking()
