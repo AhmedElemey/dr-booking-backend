@@ -23,8 +23,10 @@ public sealed class PatientNameBookingTests(PostgresFixture db) : Phase2TestBase
 
         var refused = await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(1))).Id });
 
-        Assert.Equal(422, refused.StatusCode);
+        Assert.Equal(400, refused.StatusCode);
         Assert.Equal("PATIENT_NAME_REQUIRED", refused.Code);
+        Assert.Equal("fullName", refused["field"].GetString());
+        Assert.False(string.IsNullOrWhiteSpace(refused["detail"].GetString()));
         Assert.Equal(0, await World.WithDbAsync(d => d.Appointments.CountAsync(a => a.PatientUserId == patient.User!.Id)));
 
         // The profile is where the name goes, and the same booking then goes through.

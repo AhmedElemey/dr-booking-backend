@@ -55,7 +55,7 @@ public sealed class AppointmentService(
         // booking for a family member carries that member's own name, so it needs nothing here.
         if (request.FamilyMemberId is null && !await HasNameAsync(ct))
         {
-            throw new ApiException(ErrorCodes.PatientNameRequired);
+            throw new ApiException(ErrorCodes.PatientNameRequired, extensions: new Dictionary<string, object?> { ["field"] = "fullName" });
         }
 
         var slotId = RequireSlotId(request.SlotId);
