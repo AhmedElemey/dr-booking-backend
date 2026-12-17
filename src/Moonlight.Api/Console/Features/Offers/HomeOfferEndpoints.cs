@@ -120,10 +120,25 @@ public sealed class HomeOfferAdminService(MoonlightDbContext db, CurrentUser cur
         {
             var from = offer.State;
             var actor = await ActorAsync(ct);
+            // A first approval puts the offer at the end of the section: it has never had a position of its own, and a
+            // new offer appearing above the ones the console already arranged would push them all down.
+            var placedLast = state == HomeOfferState.Approved && offer.DecidedAt is null && offer.SortOrder == 0;
+            if (placedLast)
+            {
+                offer.SortOrder = await NextSortOrderAsync(ct);
+            }
+
             offer.State = state;
             offer.DecidedBy = actor;
             offer.DecidedAt = Now;
-            audit.Add(actor, action, offer.ClinicId, new { offerId = offer.Id, couponId = offer.CouponId, from = from.ToString(), to = state.ToString() });
+            audit.Add(actor, action, offer.ClinicId, new
+            {
+                offerId = offer.Id,
+                couponId = offer.CouponId,
+                from = from.ToString(),
+                to = state.ToString(),
+                sortOrder = placedLast ? offer.SortOrder : (int?)null,
+            });
             await db.SaveChangesAsync(ct);
         }
 

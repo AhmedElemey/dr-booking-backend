@@ -192,4 +192,23 @@ public class HomeOffersTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, extended.StatusCode);
         Assert.Contains("EDITABLE", await HomeCodesAsync());
     }
+
+    [Fact]
+    public async Task A_first_approval_puts_the_offer_at_the_end_of_the_section()
+    {
+        Enable(FeatureKeys.Promotions);
+        await NewCouponAsync("FIRSTONE");
+        var first = await OfferIdAsync("FIRSTONE");
+        var console = await ConsoleAsync();
+        Assert.Equal(200, (await console.PostAsync($"/api/v1/console/offers/{first}/approve")).StatusCode);
+
+        await NewCouponAsync("LATERONE");
+        var later = await OfferIdAsync("LATERONE");
+        Assert.Equal(200, (await console.PostAsync($"/api/v1/console/offers/{later}/approve")).StatusCode);
+
+        // The one approved second follows the one already on the screen instead of jumping above it.
+        Assert.Equal(
+            ["FIRSTONE", "LATERONE"],
+            (await HomeCodesAsync()).Where(c => c is "FIRSTONE" or "LATERONE").ToList());
+    }
 }
