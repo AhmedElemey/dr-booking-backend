@@ -487,8 +487,9 @@ public sealed partial class CouponService(
         var duplicate = await db.Coupons.AsNoTracking()
             .AnyAsync(c => c.ClinicId == clinicId && c.Code == code && (excludeId == null || c.Id != excludeId), ct);
         // A platform coupon owns its code across every clinic, so a clinic cannot take it: that is a conflict to resolve,
-        // not a field to correct.
-        var platformOwned = await db.Coupons.AsNoTracking()
+        // not a field to correct. The clinic scope's query filter hides coupons with no clinic, which is exactly the row
+        // being looked for here, so the lookup reads past it.
+        var platformOwned = await db.Coupons.AsNoTracking().IgnoreQueryFilters()
             .AnyAsync(c => c.ClinicId == null && c.Code == code && (excludeId == null || c.Id != excludeId), ct);
         if (platformOwned)
         {

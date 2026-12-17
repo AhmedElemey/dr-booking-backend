@@ -3,9 +3,9 @@ using Moonlight.Api.Features.Flags;
 
 namespace Moonlight.Tests;
 
-// A platform coupon is the platform's own campaign: one code that works across clinics, the platform carries the discount,
-// and its cap is one platform-wide cap. A clinic's own coupon still wins when the two share a code, because a booking never
-// stacks two discounts.
+// A platform coupon is the platform's own campaign: one code that works across clinics, funded by whoever the console says,
+// with one platform-wide cap. A code is one code across the platform, so no clinic can run a coupon under a code the
+// platform already uses, and the platform cannot take a clinic's code either.
 public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
 {
     protected override bool IsolatedDatabase => true;
@@ -169,8 +169,9 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
             couponCode = "PLATFORM10",
         });
         Assert.Equal(201, platformBooking.StatusCode);
-        // The platform pays for visits that happened: this one starts and the clinic completes it.
-        Factory.Clock.Advance(TimeSpan.FromHours(3));
+        // The platform pays for visits that happened: this one starts and the clinic completes it, so the clock goes past
+        // the slot the visit was booked into, which is what lets it be completed at all.
+        Factory.Clock.Advance(TimeSpan.FromDays(2) + TimeSpan.FromHours(1));
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(platformBooking.Id)}/complete")).StatusCode);
 
         var clinicPatient = await World.NewPatientAsync();
@@ -181,6 +182,7 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
             couponCode = "CLINIC10",
         });
         Assert.Equal(201, clinicBooking.StatusCode);
+        Factory.Clock.Advance(TimeSpan.FromDays(1));
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(clinicBooking.Id)}/complete")).StatusCode);
 
         // A visit that was booked and confirmed but never completed is not the platform's to pay for.
