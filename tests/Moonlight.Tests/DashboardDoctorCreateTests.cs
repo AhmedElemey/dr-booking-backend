@@ -121,6 +121,64 @@ public sealed class DashboardDoctorCreateTests(PostgresFixture db) : Phase2TestB
     }
 
     [Fact]
+    public async Task An_existing_doctor_joins_a_second_clinic_under_the_name_his_first_row_already_holds()
+    {
+        // He works at another clinic under his own name, and his address there is the address this row would take. The
+        // second clinic is adding a person who is not on its team, so his row here takes an address of its own; the
+        // unique address never reaches the admin as MEMBERSHIP_EXISTS for a membership he does not have.
+        var otherClinic = await World.NewClinicAsync("His first clinic");
+        var elsewhere = await World.NewDoctorAsync(otherClinic, "Dr Amr Hassan");
+        var phone = NewMobile();
+        await World.WithDbAsync(async d =>
+        {
+            var user = await d.Users.FirstAsync(u => u.Id == elsewhere.UserId);
+            user.Phone = phone;
+            await d.SaveChangesAsync();
+            return 0;
+        });
+
+        var created = await ClinicAdmin.PostAsync(Route, Body(phone, nameAr: "Dr Amr Hassan"));
+
+        Assert.Equal(201, created.StatusCode);
+        Assert.Equal(elsewhere.UserId, created["userId"].GetGuid());
+        Assert.NotEqual(elsewhere.Id, created.Id);
+        Assert.NotEqual(elsewhere.Slug, created["slug"].GetString());
+        Assert.StartsWith("dr-amr-hassan", created["slug"].GetString());
+
+        // One person, two rows, and the clinic he already worked at is exactly as he left it.
+        var first = await World.WithDbAsync(d => d.Doctors.AsNoTracking().FirstAsync(x => x.Id == elsewhere.Id));
+        Assert.Equal(otherClinic.Id, first.ClinicId);
+        Assert.Equal(elsewhere.Slug, first.Slug);
+        Assert.Equal(2, await World.WithDbAsync(d => d.Doctors.CountAsync(x => x.UserId == elsewhere.UserId)));
+    }
+
+    [Fact]
+    public async Task The_same_name_in_two_clinics_is_two_doctors_with_two_addresses()
+    {
+        // A name is neither a membership nor an address: another clinic's doctor with the same name does not stop this
+        // clinic from adding its own, and both rows are reachable on the site under an address each.
+        var otherClinic = await World.NewClinicAsync("Namesake clinic");
+        var namesake = await World.NewDoctorAsync(otherClinic, "Dr Same Name");
+
+        var created = await ClinicAdmin.PostAsync(Route, Body(NewMobile(), nameAr: "Dr Same Name"));
+
+        Assert.Equal(201, created.StatusCode);
+        Assert.NotEqual(namesake.Id, created.Id);
+        Assert.NotEqual(namesake.UserId, created["userId"].GetGuid());
+        Assert.NotEqual(namesake.Slug, created["slug"].GetString());
+        Assert.StartsWith("dr-same-name", created["slug"].GetString());
+
+        var rows = await World.WithDbAsync(d => d.Doctors.AsNoTracking()
+            .Where(x => x.NameEn == "Dr Same Name")
+            .Select(x => new { x.Id, x.ClinicId, x.Slug })
+            .ToListAsync());
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(2, rows.Select(x => x.Slug).Distinct().Count());
+        Assert.Contains(rows, x => x.Id == namesake.Id && x.ClinicId == otherClinic.Id);
+        Assert.Contains(rows, x => x.Id == created.Id && x.ClinicId == Clinic.Id);
+    }
+
+    [Fact]
     public async Task Reception_and_a_doctor_who_does_not_administer_the_clinic_are_refused_and_write_nothing()
     {
         var before = await World.WithDbAsync(d => d.Doctors.CountAsync(x => x.ClinicId == Clinic.Id));
