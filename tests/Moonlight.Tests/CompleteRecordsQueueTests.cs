@@ -53,7 +53,9 @@ public class CompleteRecordsQueueTests(PostgresFixture db) : Phase2TestBase(db, 
     {
         Enable(FeatureKeys.LiveQueue);
         var patient = await World.NewPatientAsync();
-        var id = await World.BookAsync(patient, await SlotAsync(TimeSpan.FromHours(2)));
+        var slot = await SlotAsync(TimeSpan.FromHours(2));
+        var id = await World.BookAsync(patient, slot);
+        OpenTheVisit(slot);
 
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(id)}/check-in")).StatusCode);
         var checkedInAt = (await LoadAsync(id)).CheckedInAt;
@@ -82,7 +84,9 @@ public class CompleteRecordsQueueTests(PostgresFixture db) : Phase2TestBase(db, 
     {
         Enable(FeatureKeys.LiveQueue);
         var patient = await World.NewPatientAsync();
-        var id = await World.BookAsync(patient, await SlotAsync(TimeSpan.FromHours(2)));
+        var slot = await SlotAsync(TimeSpan.FromHours(2));
+        var id = await World.BookAsync(patient, slot);
+        OpenTheVisit(slot);
         var arrivedAt = Now;
 
         var checkedIn = await Staff.PostAsync($"{Dash(id)}/check-in");

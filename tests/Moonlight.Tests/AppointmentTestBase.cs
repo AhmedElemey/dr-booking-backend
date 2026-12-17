@@ -76,6 +76,11 @@ public abstract class AppointmentTestBase(PostgresFixture db, Dictionary<string,
         }
     }
 
+    // The desk opens a visit on the day of the appointment and no more than an hour before its slot, so a test that
+    // opens one moves the clock into that window first.
+    protected void OpenTheVisit(Slot slot, int minutesBefore = 30) =>
+        Factory.Clock.Advance(slot.StartsAt.AddMinutes(-minutesBefore) - Now);
+
     protected Task<Slot> SlotAsync(TimeSpan fromNow, Doctor? doctor = null, int minutes = 30) =>
         World.NewSlotAsync(doctor ?? Doctor, fromNow, minutes);
 
