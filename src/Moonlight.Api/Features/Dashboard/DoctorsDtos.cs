@@ -16,7 +16,8 @@ public sealed record ManagedDoctorDto(
     decimal? ConsultationFeeEgp,
     bool IsPublished,
     bool OffersVideo,
-    IReadOnlyList<Features.Insurance.InsuranceProviderRefDto> InsuranceProviders);
+    IReadOnlyList<Features.Insurance.InsuranceProviderRefDto> InsuranceProviders,
+    bool ShowPrices);
 
 public sealed record UpdateDoctorDto(
     string? NameAr,
@@ -27,7 +28,10 @@ public sealed record UpdateDoctorDto(
     decimal? ConsultationFeeEgp,
     Guid? SpecialtyId,
     bool? IsPublished,
-    bool? OffersVideo = null);
+    bool? OffersVideo = null,
+    // His own switch: the doctor sets it himself, and the clinic admin may set it for any doctor of the clinic.
+    // Reception may not touch it.
+    bool? ShowPrices = null);
 
 public sealed record PhotoUrlDto(string PhotoUrl);
 

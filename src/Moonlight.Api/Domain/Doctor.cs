@@ -49,6 +49,11 @@ public class Doctor
 
     public bool OffersVideo { get; set; }
 
+    // Whether the doctor's fee and his services' prices show in the public API. His own call: a doctor who would rather
+    // the patient ask at the clinic keeps his prices to himself, and booking works exactly the same without them. A
+    // clinic or platform that hides its prices hides his too, whatever this says.
+    public bool ShowPrices { get; set; } = true;
+
     public DateTime CreatedAt { get; set; }
 }
 

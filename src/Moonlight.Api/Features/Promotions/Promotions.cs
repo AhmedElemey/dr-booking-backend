@@ -284,7 +284,7 @@ public sealed partial class CouponService(
             features.Require(FeatureKeys.Promotions, doctor.ClinicId);
         }
 
-        var pricesVisible = doctor.Clinic!.ShowPrices && features.IsEnabled(FeatureKeys.PublicPrices, doctor.Clinic.Id);
+        var pricesVisible = doctor.ShowPrices && doctor.Clinic!.ShowPrices && features.IsEnabled(FeatureKeys.PublicPrices, doctor.Clinic.Id);
         return new CouponValidationDto(evaluation.Valid, evaluation.DiscountEgp, pricesVisible ? evaluation.Total : null, evaluation.Reason, evaluation.Valid ? null : CodeFor(evaluation.Reason!));
     }
 
