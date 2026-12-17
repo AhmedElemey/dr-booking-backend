@@ -15,6 +15,7 @@ using Moonlight.Api.Console.Auth;
 using Moonlight.Api.Console.Features.Admins;
 using Moonlight.Api.Console.Features.Audit;
 using Moonlight.Api.Console.Features.Offers;
+using Moonlight.Api.Console.Features.Promotions;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Admin;
 using Moonlight.Api.Features.Appointments;
