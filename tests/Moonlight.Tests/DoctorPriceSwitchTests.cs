@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Tests;
@@ -61,6 +62,33 @@ public class DoctorPriceSwitchTests(PostgresFixture db) : Phase2TestBase(db)
         var patient = await World.NewPatientAsync();
         var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(1))).Id });
         Assert.Equal(201, booked.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_coupon_check_names_no_amount_while_the_prices_are_hidden()
+    {
+        Enable(FeatureKeys.Promotions);
+        await SetFeeAsync(Doctor.Id, 250);
+        await NewCouponAsync("HIDDEN10");
+        var patient = await World.NewPatientAsync();
+
+        // With his prices showing, the check says what the code takes off and what is left to pay.
+        var shown = await patient.PostAsync("/api/v1/coupons/validate", new { code = "HIDDEN10", doctorId = Doctor.Id, serviceId = Service.Id });
+        Assert.Equal(200, shown.StatusCode);
+        Assert.True(shown["valid"].GetBoolean());
+        Assert.Equal(30m, shown["discountEgp"].GetDecimal());
+        Assert.Equal(270m, shown["totalEgp"].GetDecimal());
+
+        // Hiding them takes both numbers out: a discount is the price in another shape, so the check says the code works
+        // and nothing about what it is worth.
+        var hidden = await DoctorSession.PutAsync($"{Route}/{Doctor.Id}", Body(Doctor, 250, false));
+        Assert.Equal(200, hidden.StatusCode);
+
+        var check = await patient.PostAsync("/api/v1/coupons/validate", new { code = "HIDDEN10", doctorId = Doctor.Id, serviceId = Service.Id });
+        Assert.Equal(200, check.StatusCode);
+        Assert.True(check["valid"].GetBoolean());
+        Assert.Equal(JsonValueKind.Null, check["discountEgp"].ValueKind);
+        Assert.Equal(JsonValueKind.Null, check["totalEgp"].ValueKind);
     }
 
     [Fact]
