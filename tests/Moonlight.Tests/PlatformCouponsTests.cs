@@ -187,6 +187,9 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
         Factory.Clock.Advance(clinicSlot.StartsAt - Now + TimeSpan.FromMinutes(5));
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(clinicBooking.Id)}/complete")).StatusCode);
 
+        // The clock has moved days to reach those slots, so the console session is signed in again the way a real one would be.
+        console = await ConsoleAsync();
+
         // A visit that was booked and confirmed but never completed is not the platform's to pay for.
         var pendingPatient = await World.NewPatientAsync();
         var pendingSlot = await SlotAsync(TimeSpan.FromDays(2));
