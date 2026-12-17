@@ -32,7 +32,7 @@ public sealed class CatalogService(
         // The list is shown in its fixed order (general branches first, then the dental ones), not alphabetically:
         // an alphabetical list in Arabic put a dental branch at the top of a platform for every specialty.
         var rows = await db.Specialties.AsNoTracking().OrderBy(s => s.SortOrder).ThenBy(s => s.Id).ToListAsync(ct);
-        return rows.Select(s => new SpecialtyDto(s.Id, lang.Pick(s.NameAr, s.NameEn))).ToList();
+        return rows.Select(s => new SpecialtyDto(s.Id, lang.Pick(s.NameAr, s.NameEn), ReferenceData.IsDentalSpecialty(s.Id))).ToList();
     }
 
     public Task<List<string>> CitiesAsync(CancellationToken ct) =>
@@ -152,7 +152,7 @@ public sealed class CatalogService(
             lang.Pick(doctor.NameAr, doctor.NameEn),
             lang.PickOptional(doctor.BioAr, doctor.BioEn),
             doctor.PhotoUrl,
-            new SpecialtyDto(doctor.Specialty!.Id, lang.Pick(doctor.Specialty.NameAr, doctor.Specialty.NameEn)),
+            new SpecialtyDto(doctor.Specialty!.Id, lang.Pick(doctor.Specialty.NameAr, doctor.Specialty.NameEn), ReferenceData.IsDentalSpecialty(doctor.Specialty.Id)),
             new ClinicDetailDto(
                 clinic.Id,
                 clinic.Slug,
@@ -343,7 +343,7 @@ public sealed class CatalogService(
         d.Slug,
         lang.Pick(d.NameAr, d.NameEn),
         d.PhotoUrl,
-        new SpecialtyDto(d.Specialty!.Id, lang.Pick(d.Specialty.NameAr, d.Specialty.NameEn)),
+        new SpecialtyDto(d.Specialty!.Id, lang.Pick(d.Specialty.NameAr, d.Specialty.NameEn), ReferenceData.IsDentalSpecialty(d.Specialty.Id)),
         new ClinicSummaryDto(d.Clinic!.Id, d.Clinic.Slug, lang.Pick(d.Clinic.NameAr, d.Clinic.NameEn), d.Clinic.City),
         d.YearsExperience,
         PricesVisible(d.Clinic!) ? d.ConsultationFeeEgp : null,

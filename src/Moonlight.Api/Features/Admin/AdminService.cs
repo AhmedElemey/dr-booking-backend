@@ -219,8 +219,14 @@ public sealed class AdminService(
             query = query.Where(c => c.IsActive == active);
         }
 
+        // The console reads the same clinic DTO as the dashboard, so it answers the same dental question for every row
+        // in one query instead of one per clinic.
+        var dentalClinics = await DentalClinicIdsAsync(ct);
         return await query.OrderBy(c => c.NameEn).ThenBy(c => c.Id).ToPagedAsync(
-            page, rows => Task.FromResult<IReadOnlyList<ClinicDto>>(rows.Select(ClinicManagementService.ToDto).ToList()), ct);
+            page,
+            rows => Task.FromResult<IReadOnlyList<ClinicDto>>(
+                rows.Select(c => ClinicManagementService.ToDto(c, dentalClinics.Contains(c.Id))).ToList()),
+            ct);
     }
 
     /// <summary>
@@ -231,7 +237,7 @@ public sealed class AdminService(
     public async Task<ClinicDto> GetClinicAsync(Guid id, CancellationToken ct)
     {
         var clinic = await db.Clinics.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw ApiException.NotFound();
-        return ClinicManagementService.ToDto(clinic);
+        return ClinicManagementService.ToDto(clinic, await IsDentalClinicAsync(clinic.Id, ct));
     }
 
     public async Task<ClinicDto> CreateClinicAsync(CreateClinicDto request, CancellationToken ct)
@@ -266,7 +272,8 @@ public sealed class AdminService(
         await db.SaveChangesAsync(ct);
         // The cached "only clinic of the deployment" changes with the first clinic.
         await overrides.RefreshAsync(ct);
-        return ClinicManagementService.ToDto(clinic);
+        // A clinic is created with no doctors, so it is not a dental clinic yet.
+        return ClinicManagementService.ToDto(clinic, isDental: false);
     }
 
     /// <summary>
@@ -321,7 +328,7 @@ public sealed class AdminService(
             },
         });
         await db.SaveChangesAsync(ct);
-        return ClinicManagementService.ToDto(clinic);
+        return ClinicManagementService.ToDto(clinic, await IsDentalClinicAsync(clinic.Id, ct));
     }
 
     /// <summary>
@@ -386,7 +393,7 @@ public sealed class AdminService(
         }
 
         await db.SaveChangesAsync(ct);
-        return ClinicManagementService.ToDto(clinic);
+        return ClinicManagementService.ToDto(clinic, await IsDentalClinicAsync(clinic.Id, ct));
     }
 
     public async Task<AdminUserDto> CreateUserAsync(Guid clinicId, CreateUserDto request, CancellationToken ct)
@@ -661,4 +668,21 @@ public sealed class AdminService(
 
         return slug;
     }
+
+    // A clinic works in a specialty through its doctors: one query for the page, one for a single clinic.
+    private Task<bool> IsDentalClinicAsync(Guid clinicId, CancellationToken ct) =>
+        db.Doctors.AnyAsync(
+            d => d.ClinicId == clinicId
+                && ReferenceData.DentalSpecialtyIds.Contains(d.SpecialtyId)
+                && db.Memberships.Any(m => m.UserId == d.UserId && m.ClinicId == d.ClinicId),
+            ct);
+
+    private async Task<HashSet<Guid>> DentalClinicIdsAsync(CancellationToken ct) =>
+        (await db.Doctors
+            .Where(d => ReferenceData.DentalSpecialtyIds.Contains(d.SpecialtyId)
+                && db.Memberships.Any(m => m.UserId == d.UserId && m.ClinicId == d.ClinicId))
+            .Select(d => d.ClinicId)
+            .Distinct()
+            .ToListAsync(ct))
+        .ToHashSet();
 }

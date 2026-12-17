@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 using Moonlight.Api.Domain;
 
 namespace Moonlight.Tests;
@@ -34,6 +36,36 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
     }
 
     public async Task DisposeAsync() => await _factory.DisposeAsync();
+
+    // The dental chart and the dental consent forms belong to a clinic that works in a dental branch. The dashboard
+    // asks the clinic it loaded instead of guessing from a name, so the answer is on the clinic itself.
+    [Fact]
+    public async Task Clinic_says_whether_it_works_in_a_dental_branch()
+    {
+        var dentalClinic = await _staffA.GetAsync("/api/v1/dashboard/clinic");
+        Assert.True(dentalClinic["isDental"].GetBoolean());
+
+        var general = await _world.NewClinicAsync("C");
+        await _world.NewDoctorAsync(general, "Doc C", specialtyId: ReferenceData.InternalMedicineId);
+        var generalStaff = await _world.LoginAsync(await _world.NewStaffAsync(general));
+        var generalClinic = await generalStaff.GetAsync("/api/v1/dashboard/clinic");
+        Assert.False(generalClinic["isDental"].GetBoolean());
+
+        // A doctor who is no longer on the clinic keeps his rows but is not on its team (the same condition the
+        // doctors list uses), so he cannot make the clinic a dental one either.
+        var left = await _world.NewClinicAsync("D");
+        var leftDoctor = await _world.NewDoctorAsync(left, "Doc D");
+        var leftStaff = await _world.LoginAsync(await _world.NewStaffAsync(left));
+        Assert.True((await leftStaff.GetAsync("/api/v1/dashboard/clinic"))["isDental"].GetBoolean());
+        await _world.WithDbAsync(async d =>
+        {
+            var membership = await d.Memberships.FirstAsync(m => m.UserId == leftDoctor.UserId && m.ClinicId == left.Id);
+            d.Memberships.Remove(membership);
+            await d.SaveChangesAsync();
+            return true;
+        });
+        Assert.False((await leftStaff.GetAsync("/api/v1/dashboard/clinic"))["isDental"].GetBoolean());
+    }
 
     [Fact]
     public async Task Doctor_sees_only_themselves_and_staff_see_their_clinic()

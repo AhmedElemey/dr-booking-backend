@@ -79,6 +79,12 @@ public class CatalogTests(CatalogFixture fixture) : IClassFixture<CatalogFixture
                 "Oral Surgery",
             ],
             order);
+
+        // Each row says whether it is a dental branch, so the dashboard can show the chart and the dental consent
+        // forms only in a clinic that works in one. Six rows carry it, and they are the six dental ids.
+        var dental = en.Body.EnumerateArray().Where(s => s.GetProperty("isDental").GetBoolean()).ToList();
+        Assert.Equal(6, dental.Count);
+        Assert.All(dental, s => Assert.True(ReferenceData.IsDentalSpecialty(s.GetProperty("id").GetGuid())));
     }
 
     [Fact]
