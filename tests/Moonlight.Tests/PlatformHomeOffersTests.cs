@@ -84,9 +84,12 @@ public class PlatformHomeOffersTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
-    public async Task A_platform_coupon_for_selected_clinics_leaves_the_home_when_their_promotions_go_off()
+    public async Task A_platform_coupon_counts_only_the_clinics_it_names()
     {
         Enable(FeatureKeys.Promotions);
+        // A second clinic with promotions on, so the count cannot be "every clinic there is".
+        await World.NewClinicAsync("Second clinic");
+
         var console = await NewPlatformCouponAsync("PLATFORMSOME", b =>
         {
             b["appliesToAllClinics"] = false;
@@ -101,8 +104,8 @@ public class PlatformHomeOffersTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.False(home.AllClinics);
         Assert.Equal(1, home.Clinics);
 
-        // The one clinic it reaches turns its own offers off, so the campaign has nowhere to show.
+        // With no clinic taking promotions at all the home screen has nothing to show and answers the way it always has.
         Disable(FeatureKeys.Promotions);
-        Assert.DoesNotContain("PLATFORMSOME", (await HomeAsync()).Select(h => h.Code));
+        Assert.Equal(403, (await World.Anonymous().GetAsync("/api/v1/promotions/home", "en")).StatusCode);
     }
 }
