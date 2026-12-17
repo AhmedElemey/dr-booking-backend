@@ -162,41 +162,45 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
         await NewCouponAsync("CLINIC10");
 
         var patient = await World.NewPatientAsync();
+        var platformSlot = await SlotAsync(TimeSpan.FromDays(2));
         var platformBooking = await patient.PostAsync("/api/v1/appointments", new
         {
-            slotId = (await SlotAsync(TimeSpan.FromDays(2))).Id,
+            slotId = platformSlot.Id,
             serviceId = Service.Id,
             couponCode = "PLATFORM10",
         });
         Assert.Equal(201, platformBooking.StatusCode);
-        // The platform pays for visits that happened: this one starts and the clinic completes it, so the clock goes past
-        // the slot the visit was booked into, which is what lets it be completed at all.
-        Factory.Clock.Advance(TimeSpan.FromDays(2) + TimeSpan.FromHours(1));
+        // The platform pays for visits that happened: this one starts and the clinic completes it. A visit cannot be
+        // completed before its slot starts, so the clock moves to the slot it was booked into.
+        Factory.Clock.Advance(platformSlot.StartsAt - Now + TimeSpan.FromMinutes(5));
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(platformBooking.Id)}/complete")).StatusCode);
 
         var clinicPatient = await World.NewPatientAsync();
+        var clinicSlot = await SlotAsync(TimeSpan.FromDays(1));
         var clinicBooking = await clinicPatient.PostAsync("/api/v1/appointments", new
         {
-            slotId = (await SlotAsync(TimeSpan.FromDays(3))).Id,
+            slotId = clinicSlot.Id,
             serviceId = Service.Id,
             couponCode = "CLINIC10",
         });
         Assert.Equal(201, clinicBooking.StatusCode);
-        Factory.Clock.Advance(TimeSpan.FromDays(1));
+        Factory.Clock.Advance(clinicSlot.StartsAt - Now + TimeSpan.FromMinutes(5));
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(clinicBooking.Id)}/complete")).StatusCode);
 
         // A visit that was booked and confirmed but never completed is not the platform's to pay for.
         var pendingPatient = await World.NewPatientAsync();
+        var pendingSlot = await SlotAsync(TimeSpan.FromDays(2));
         var pending = await pendingPatient.PostAsync("/api/v1/appointments", new
         {
-            slotId = (await SlotAsync(TimeSpan.FromDays(4))).Id,
+            slotId = pendingSlot.Id,
             serviceId = Service.Id,
             couponCode = "PLATFORM10",
         });
         Assert.Equal(201, pending.StatusCode);
 
         var today = ClinicTime.LocalDate(Now, Cairo);
-        var report = await console.GetAsync($"/api/v1/console/platform-coupons/settlement?from={today.AddDays(-1):yyyy-MM-dd}&to={today:yyyy-MM-dd}");
+        // A week back, so the window covers the day the platform visit was completed however the slots fell.
+        var report = await console.GetAsync($"/api/v1/console/platform-coupons/settlement?from={today.AddDays(-7):yyyy-MM-dd}&to={today:yyyy-MM-dd}");
         Assert.Equal(200, report.StatusCode);
         var codes = report.Body.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("code").GetString()!).ToList();
         Assert.Contains("PLATFORM10", codes);

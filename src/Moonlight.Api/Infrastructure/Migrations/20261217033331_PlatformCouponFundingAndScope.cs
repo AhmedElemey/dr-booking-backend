@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 using Microsoft.EntityFrameworkCore.Migrations;
 
@@ -58,6 +58,25 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         principalColumn: "id",
                         onDelete: ReferentialAction.Cascade);
                 });
+
+            // A coupon with no clinic used to mean "this one is not offered to anyone any more". That shape is the
+            // platform's own coupon now, so the rows already there are switched off first: they must not surface in the
+            // console as platform campaigns, and two of them sharing a code would make the unique index below fail, which
+            // would leave the deployed instance unable to start.
+            migrationBuilder.Sql(
+                """
+                UPDATE coupons SET is_active = false WHERE clinic_id IS NULL;
+
+                WITH ranked AS (
+                    SELECT id, code, row_number() OVER (PARTITION BY code ORDER BY created_at, id) AS place
+                    FROM coupons
+                    WHERE clinic_id IS NULL
+                )
+                UPDATE coupons AS c
+                SET code = left(r.code, 15) || '-' || left(r.id::text, 4)
+                FROM ranked AS r
+                WHERE c.id = r.id AND r.place > 1;
+                """);
 
             migrationBuilder.CreateIndex(
                 name: "ix_coupons_code",
