@@ -317,10 +317,24 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
     private Task<bool> HasMembershipAsync(Doctor doctor, CancellationToken ct) =>
         db.Memberships.AnyAsync(m => m.UserId == doctor.UserId && m.ClinicId == doctor.ClinicId, ct);
 
-    // A doctor's public address is his name in Latin letters, and two doctors may share a name.
+    // A doctor's public address is his name in Latin letters. The dashboard form usually carries the Arabic name only,
+    // and an Arabic name has no Latin letters to build an address from: those doctors all came out as "doctor", so the
+    // address now carries a short piece of the doctor's own id instead, which is unique by construction.
     private async Task<string> UniqueSlugAsync(string name, CancellationToken ct)
     {
         var baseSlug = Slug.From(name);
+        if (string.Equals(baseSlug, "doctor", StringComparison.Ordinal))
+        {
+            string suffix;
+            do
+            {
+                suffix = $"doctor-{Guid.NewGuid().ToString("N")[..6]}";
+            }
+            while (await db.Doctors.AnyAsync(d => d.Slug == suffix, ct));
+
+            return suffix;
+        }
+
         var slug = baseSlug;
         for (var n = 2; await db.Doctors.AnyAsync(d => d.Slug == slug, ct); n++)
         {

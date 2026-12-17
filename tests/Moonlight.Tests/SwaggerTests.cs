@@ -88,6 +88,7 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "PUT /api/v1/dashboard/working-hours-templates/{id}",
         "DELETE /api/v1/dashboard/working-hours-templates/{id}",
         "POST /api/v1/dashboard/doctors/{id}/slots/apply-template",
+        "POST /api/v1/dashboard/doctors",
         "POST /api/v1/waiting-list",
         "GET /api/v1/waiting-list",
         "DELETE /api/v1/waiting-list/{id}",

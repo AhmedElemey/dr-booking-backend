@@ -29,13 +29,16 @@ public class QaMinorFixTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task A_method_that_does_not_exist_is_405_and_not_a_validation_failure()
     {
-        // There is no POST /dashboard/doctors: doctors are added from the console.
-        var response = await Staff.PostAsync("/api/v1/dashboard/doctors", new { name = "x" });
+        // There is no POST /dashboard/clinic: the clinic's own row is read and changed, never created.
+        // (This case used to be POST /dashboard/doctors, until item 14 gave that route a POST: the clinic admin adds a
+        // doctor from the dashboard, Dec 17, 2026.)
+        var response = await Staff.PostAsync("/api/v1/dashboard/clinic", new { name = "x" });
         Assert.Equal(405, response.StatusCode);
         Assert.Equal(ErrorCodes.MethodNotAllowed, response.Code);
         Assert.NotEqual(ErrorCodes.ValidationFailed, response.Code);
 
-        // The method that does exist at that route is unaffected.
+        // The methods that do exist at that route are unaffected.
+        Assert.Equal(200, (await Staff.GetAsync("/api/v1/dashboard/clinic")).StatusCode);
         Assert.Equal(200, (await Staff.GetAsync("/api/v1/dashboard/doctors")).StatusCode);
     }
 
