@@ -33,6 +33,7 @@ public static class ConsoleRegistration
         api.MapCatalog();
         api.MapClinics();
         api.MapOffers();
+        api.MapOfferBanners();
         api.MapAudit();
     }
 }
