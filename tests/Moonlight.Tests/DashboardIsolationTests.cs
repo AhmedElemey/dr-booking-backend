@@ -883,6 +883,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/expenses/categories",
         "POST /api/v1/dashboard/expenses/{id}/void",
         "DELETE /api/v1/dashboard/coupons/{id}",
+        "GET /api/v1/dashboard/offers",
+        "POST /api/v1/dashboard/offers/{couponId}/request-home",
         "DELETE /api/v1/dashboard/holidays/{id}",
         "DELETE /api/v1/dashboard/insurance-providers/{id}",
         "DELETE /api/v1/dashboard/recall-campaigns/{id}",
