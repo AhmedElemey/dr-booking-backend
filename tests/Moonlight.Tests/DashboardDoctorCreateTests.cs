@@ -3,7 +3,6 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Domain;
-using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Team;
 using Moonlight.Api.Infrastructure;
 
@@ -16,11 +15,11 @@ public sealed class DashboardDoctorCreateTests(PostgresFixture db) : Phase2TestB
 {
     private const string Route = "/api/v1/dashboard/doctors";
 
-    private static int _phoneSeed;
-
-    // A real Egyptian mobile shape, because the endpoint normalizes the number the way the app and the console do.
+    // A real Egyptian mobile shape, because the endpoint normalizes the number the way the app and the console do. It is
+    // built from a fresh Guid rather than a shared counter: a counter read by tests running at the same moment handed
+    // two of them the same number, and the second insert died on ix_users_phone.
     private static string NewMobile() =>
-        "+2010" + (10_000_000 + Interlocked.Increment(ref _phoneSeed)).ToString("D8", CultureInfo.InvariantCulture);
+        "+2010" + (BitConverter.ToUInt32(Guid.NewGuid().ToByteArray(), 0) % 100_000_000u).ToString("D8", CultureInfo.InvariantCulture);
 
     private static Dictionary<string, object?> Body(string phone, Guid? specialtyId = null, string nameAr = "دكتور أحمد سامي", decimal? fee = 250m) => new()
     {
@@ -184,8 +183,6 @@ public sealed class DashboardDoctorCreateTests(PostgresFixture db) : Phase2TestB
         Assert.Equal("PHONE_IN_USE", patientRefused.Code);
         Assert.Equal(UserRole.Patient, await World.WithDbAsync(d => d.Users.Where(u => u.Phone == patientPhone).Select(u => u.Role).FirstAsync()));
 
-        // Removing a member is the team screen's route, which sits behind the team switch.
-        Enable(FeatureKeys.TeamManagement);
         var phone = NewMobile();
         var first = await ClinicAdmin.PostAsync(Route, Body(phone));
         Assert.Equal(201, first.StatusCode);
@@ -233,8 +230,18 @@ public sealed class DashboardDoctorCreateTests(PostgresFixture db) : Phase2TestB
         var userId = first["userId"].GetGuid();
         var slug = first["slug"].GetString();
 
-        var removed = await ClinicAdmin.DeleteAsync($"/api/v1/dashboard/team/{userId}");
-        Assert.Equal(204, removed.StatusCode);
+        // The clinic takes him off the team the way the team screen does it: the membership goes, the doctor row stays and
+        // stops being published. Written straight to the database so the test is about adding him back, not about the
+        // team screen's own switch.
+        await World.WithDbAsync(async d =>
+        {
+            var membership = await d.Memberships.FirstAsync(m => m.UserId == userId && m.ClinicId == Clinic.Id);
+            d.Memberships.Remove(membership);
+            var row = await d.Doctors.FirstAsync(x => x.Id == doctorId);
+            row.IsPublished = false;
+            await d.SaveChangesAsync();
+            return 0;
+        });
 
         // Adding him back is not a second doctor for the same person: his old row comes back with his services, his
         // visits and his public address, and the membership is made again.
