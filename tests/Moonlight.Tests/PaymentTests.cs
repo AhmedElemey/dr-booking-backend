@@ -227,7 +227,7 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
     private async Task<Guid> CashPaidAsync()
     {
         var (id, _) = await BookedAsync();
-        await CompleteAsync(id);
+        await ArrivedAsync(id);
         var cash = await Staff.PostAsync($"{Dash(id)}/mark-paid");
         Assert.Equal(200, cash.StatusCode);
         return (await World.WithDbAsync(d => d.Payments.AsNoTracking().FirstAsync(p => p.AppointmentId == id))).Id;
@@ -239,7 +239,7 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         Disable(FeatureKeys.OnlinePayments);
         var (id, _) = await BookedAsync();
 
-        await CompleteAsync(id);
+        await ArrivedAsync(id);
 
         // reception still records cash while the online switch is off
         var cash = await Staff.PostAsync($"{Dash(id)}/mark-paid");
@@ -323,7 +323,7 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
     {
         Enable(FeatureKeys.OnlinePayments);
         var (id, patient) = await BookedAsync();
-        await CompleteAsync(id);
+        await ArrivedAsync(id);
 
         var cash = await Staff.PostAsync($"{Dash(id)}/mark-paid");
         Assert.Equal(200, cash.StatusCode);

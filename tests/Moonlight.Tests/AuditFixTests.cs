@@ -122,7 +122,7 @@ public class PaymentAuditTests(PostgresFixture db) : Phase2TestBase(db, new Dict
         Enable(FeatureKeys.OnlinePayments);
         var (id, patient) = await BookedAsync();
         var paymentId = await PayAsync(patient, id);
-        await CompleteAsync(id);
+        await ArrivedAsync(id);
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(id)}/mark-paid")).StatusCode);
 
         await WebhookAsync(paymentId);
