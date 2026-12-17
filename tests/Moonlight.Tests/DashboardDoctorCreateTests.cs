@@ -3,6 +3,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Team;
 using Moonlight.Api.Infrastructure;
 
@@ -183,6 +184,8 @@ public sealed class DashboardDoctorCreateTests(PostgresFixture db) : Phase2TestB
         Assert.Equal("PHONE_IN_USE", patientRefused.Code);
         Assert.Equal(UserRole.Patient, await World.WithDbAsync(d => d.Users.Where(u => u.Phone == patientPhone).Select(u => u.Role).FirstAsync()));
 
+        // Removing a member is the team screen's route, which sits behind the team switch.
+        Enable(FeatureKeys.TeamManagement);
         var phone = NewMobile();
         var first = await ClinicAdmin.PostAsync(Route, Body(phone));
         Assert.Equal(201, first.StatusCode);
