@@ -34,11 +34,8 @@ public static class ConsoleRegistration
         api.MapCatalog();
         api.MapClinics();
         api.MapOffers();
-<<<<<<< HEAD
         api.MapOfferBanners();
-=======
         api.MapPlatformCoupons();
->>>>>>> c11b2f3 (feat(promotions): platform coupons that work across clinics)
         api.MapAudit();
     }
 }
