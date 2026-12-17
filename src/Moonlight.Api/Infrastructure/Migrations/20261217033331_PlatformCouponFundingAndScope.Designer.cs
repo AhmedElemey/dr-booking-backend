@@ -9,11 +9,11 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
-namespace Moonlight.Api.Migrations
+namespace Moonlight.Api.Infrastructure.Migrations
 {
     [DbContext(typeof(MoonlightDbContext))]
-    [Migration("20261217012932_AddPlatformCoupons")]
-    partial class AddPlatformCoupons
+    [Migration("20261217033331_PlatformCouponFundingAndScope")]
+    partial class PlatformCouponFundingAndScope
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -919,6 +919,11 @@ namespace Moonlight.Api.Migrations
                     b.HasKey("Id")
                         .HasName("pk_coupons");
 
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_coupons_code")
+                        .HasFilter("clinic_id IS NULL");
+
                     b.HasIndex("DoctorId")
                         .HasDatabaseName("ix_coupons_doctor_id");
 
@@ -1235,6 +1240,11 @@ namespace Moonlight.Api.Migrations
                         .HasMaxLength(320)
                         .HasColumnType("character varying(320)")
                         .HasColumnName("decided_by");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("decision_note");
 
                     b.Property<DateTime?>("EndsAt")
                         .HasColumnType("timestamp with time zone")
