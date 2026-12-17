@@ -2286,6 +2286,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name_en");
 
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
                     b.HasKey("Id")
                         .HasName("pk_specialties");
 
@@ -2297,96 +2301,128 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000001"),
                             NameAr = "طب الأسنان العام",
                             NameEn = "General Dentistry"
+               ,
+                            SortOrder = 20
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000002"),
                             NameAr = "تقويم الأسنان",
                             NameEn = "Orthodontics"
+               ,
+                            SortOrder = 21
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000003"),
                             NameAr = "طب أسنان الأطفال",
                             NameEn = "Pediatric Dentistry"
+               ,
+                            SortOrder = 22
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000004"),
                             NameAr = "علاج الجذور",
                             NameEn = "Endodontics"
+               ,
+                            SortOrder = 23
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000005"),
                             NameAr = "تجميل الأسنان",
                             NameEn = "Cosmetic Dentistry"
+               ,
+                            SortOrder = 24
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000006"),
                             NameAr = "جراحة الفم",
                             NameEn = "Oral Surgery"
+               ,
+                            SortOrder = 25
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000101"),
                             NameAr = "الباطنة",
                             NameEn = "Internal Medicine"
+               ,
+                            SortOrder = 10
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000102"),
                             NameAr = "طب الأطفال",
                             NameEn = "Pediatrics"
+               ,
+                            SortOrder = 11
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000103"),
                             NameAr = "الجلدية",
                             NameEn = "Dermatology"
+               ,
+                            SortOrder = 13
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000104"),
                             NameAr = "النساء والتوليد",
                             NameEn = "Obstetrics and Gynecology"
+               ,
+                            SortOrder = 12
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000105"),
                             NameAr = "العظام",
                             NameEn = "Orthopedics"
+               ,
+                            SortOrder = 14
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000106"),
                             NameAr = "الأنف والأذن والحنجرة",
                             NameEn = "Ear, Nose and Throat"
+               ,
+                            SortOrder = 15
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000107"),
                             NameAr = "العيون",
                             NameEn = "Ophthalmology"
+               ,
+                            SortOrder = 16
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000108"),
                             NameAr = "القلب",
                             NameEn = "Cardiology"
+               ,
+                            SortOrder = 17
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000109"),
                             NameAr = "الطب النفسي",
                             NameEn = "Psychiatry"
+               ,
+                            SortOrder = 18
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000110"),
                             NameAr = "المسالك البولية",
                             NameEn = "Urology"
+               ,
+                            SortOrder = 19
                         });
                 });
 

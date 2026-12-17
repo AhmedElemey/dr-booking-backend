@@ -7,6 +7,10 @@ public class Specialty
     public required string NameAr { get; set; }
 
     public required string NameEn { get; set; }
+
+    // The order the list is shown in: the general branches first, in Ahmed's order, then the dental ones. A smaller
+    // number comes first, so a new specialty can be slotted in without renumbering the rest.
+    public int SortOrder { get; set; }
 }
 
 public class Doctor
