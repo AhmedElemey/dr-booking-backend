@@ -1,4 +1,4 @@
-﻿using Moonlight.Api.Domain;
+using Moonlight.Api.Domain;
 
 namespace Moonlight.Api.Infrastructure;
 
@@ -24,6 +24,15 @@ public static class ReferenceData
     public static readonly Guid CardiologyId = Guid.Parse("a1000000-0000-0000-0000-000000000108");
     public static readonly Guid PsychiatryId = Guid.Parse("a1000000-0000-0000-0000-000000000109");
     public static readonly Guid UrologyId = Guid.Parse("a1000000-0000-0000-0000-000000000110");
+
+    // The dental branches: the chart and the dental consent forms belong to a clinic that works in one of these, and
+    // nothing else. Kept as a set so a client can ask one question instead of matching names.
+    public static readonly Guid[] DentalSpecialtyIds =
+    [
+        GeneralDentistryId, OrthodonticsId, PediatricId, EndodonticsId, CosmeticId, OralSurgeryId,
+    ];
+
+    public static bool IsDentalSpecialty(Guid specialtyId) => DentalSpecialtyIds.Contains(specialtyId);
 
     public static readonly Specialty[] Specialties =
     [

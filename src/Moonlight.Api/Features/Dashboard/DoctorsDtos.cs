@@ -51,7 +51,8 @@ public sealed record ClinicDto(
     bool IsActive,
     bool ShowPrices,
     string? LogoUrl,
-    string? CoverImageUrl);
+    string? CoverImageUrl,
+    bool IsDental);
 
 public sealed record UpdateClinicDto(
     string? NameAr,

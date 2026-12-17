@@ -10,7 +10,7 @@ public sealed class ClinicManagementService(MoonlightDbContext db, DashboardScop
 {
     public const int MaxImageBytes = 2 * 1024 * 1024;
 
-    public async Task<ClinicDto> GetAsync(CancellationToken ct) => ToDto(await scope.RequireClinicAsync(ct));
+    public async Task<ClinicDto> GetAsync(CancellationToken ct) => await ToDtoAsync(await scope.RequireClinicAsync(ct), ct);
 
     public async Task<ClinicDto> UpdateAsync(UpdateClinicDto request, CancellationToken ct)
     {
@@ -70,7 +70,7 @@ public sealed class ClinicManagementService(MoonlightDbContext db, DashboardScop
             await DeleteStoredAsync(previousCover, ct);
         }
 
-        return ToDto(clinic);
+        return await ToDtoAsync(clinic, ct);
     }
 
     /// <summary>Stores the clinic's logo (or cover) and points the clinic at it.</summary>
@@ -114,7 +114,7 @@ public sealed class ClinicManagementService(MoonlightDbContext db, DashboardScop
             await DeleteStoredAsync(previousUrl, ct);
         }
 
-        return ToDto(clinic);
+        return await ToDtoAsync(clinic, ct);
     }
 
     /// <summary>Takes the clinic's logo (or cover) off the clinic page and out of storage.</summary>
@@ -138,12 +138,21 @@ public sealed class ClinicManagementService(MoonlightDbContext db, DashboardScop
             await DeleteStoredAsync(previousUrl, ct);
         }
 
-        return ToDto(clinic);
+        return await ToDtoAsync(clinic, ct);
     }
 
-    public static ClinicDto ToDto(Domain.Clinic c) => new(
+    // A clinic works in a specialty through its doctors: the dental chart and the dental consent forms belong to a
+    // clinic that has a doctor in a dental branch, and to no other clinic.
+    private async Task<ClinicDto> ToDtoAsync(Domain.Clinic clinic, CancellationToken ct)
+    {
+        var isDental = await db.Doctors.AnyAsync(
+            d => d.ClinicId == clinic.Id && ReferenceData.DentalSpecialtyIds.Contains(d.SpecialtyId), ct);
+        return ToDto(clinic, isDental);
+    }
+
+    public static ClinicDto ToDto(Domain.Clinic c, bool isDental) => new(
         c.Id, c.NameAr, c.NameEn, c.Slug, c.Region, c.AddressAr, c.AddressEn, c.City, c.Latitude, c.Longitude, c.Phone, c.Timezone, c.IsActive, c.ShowPrices,
-        c.LogoUrl, c.CoverImageUrl);
+        c.LogoUrl, c.CoverImageUrl, isDental);
 
     // The logo and cover are set by an upload and removed by an empty value, never by a link: anything else would put an
     // image from a host we do not control on the clinic's public page. The stored value echoed back is allowed so a form
