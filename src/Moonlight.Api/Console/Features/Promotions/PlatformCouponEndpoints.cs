@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Common;
@@ -350,7 +351,7 @@ public static class PlatformCouponEndpoints
             service.UpdateAsync(id, request, ct));
 
         // The platform's own bill: platform-funded redemptions only, by coupon and clinic, over clinic-local days.
-        coupons.MapGet("settlement", (DateOnly? from, DateOnly? to, PlatformCouponAdminService service, CancellationToken ct) =>
+        coupons.MapGet("settlement", ([FromQuery] DateOnly? from, [FromQuery] DateOnly? to, PlatformCouponAdminService service, CancellationToken ct) =>
         {
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
             return service.SettlementAsync(from ?? today.AddDays(-30), to ?? today, ct);
