@@ -19,7 +19,7 @@ namespace Moonlight.Api.Features.Dashboard;
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
-public class DashboardAppointmentsController(AppointmentService appointments, DashboardScope scope, MoonlightDbContext db) : ControllerBase
+public class DashboardAppointmentsController(AppointmentService appointments, DashboardScope scope, MoonlightDbContext db, Language lang, TimeProvider clock) : ControllerBase
 {
     /// <summary>List appointments in scope (doctor: own; staff: whole clinic), ordered by slot start. <c>from</c>/<c>to</c> are clinic-local dates, inclusive.</summary>
     [HttpGet]
@@ -30,17 +30,30 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
         Guid? doctorId, AppointmentStatus? status, DateOnly? from, DateOnly? to, int? page, int? pageSize, CancellationToken ct) =>
         appointments.DashboardListAsync(doctorId, status, from, to, PageRequest.Create(page, pageSize), ct);
 
-    /// <summary>Recent account-deletion cancellations for this clinic (or the doctor's own appointments).</summary>
+    /// <summary>
+    /// Account-deletion cancellations the clinic still has to act on: the visits that are still to come and the ones of
+    /// the last seven days. The window is the rule, not a screen's preference, so it is applied here: a clinic that has
+    /// not opened the strip for a month would otherwise page through old rows to find today's.
+    /// </summary>
     [HttpGet("deletion-notices")]
     [ProducesResponseType(typeof(List<AppointmentDeletionNoticeDto>), StatusCodes.Status200OK)]
-    public Task<List<AppointmentDeletionNoticeDto>> DeletionNotices(CancellationToken ct) =>
-        (from notice in db.ClinicAuditLog.AsNoTracking()
-         join appointment in scope.Appointments().AsNoTracking() on notice.EntityId equals appointment.Id
-         where notice.ClinicId == appointment.ClinicId && notice.Entity == DeletedPatientHistory.NoticeEntity
-               && notice.Action == DeletedPatientHistory.NoticeAction
-         orderby notice.CreatedAt descending, notice.Id
-         select new AppointmentDeletionNoticeDto(appointment.Id, appointment.Slot!.StartsAt, notice.CreatedAt))
-        .Take(20).ToListAsync(ct);
+    public Task<List<AppointmentDeletionNoticeDto>> DeletionNotices(CancellationToken ct)
+    {
+        var since = clock.GetUtcNow().UtcDateTime.AddDays(-7);
+        return (from notice in db.ClinicAuditLog.AsNoTracking()
+                join appointment in scope.Appointments().AsNoTracking() on notice.EntityId equals appointment.Id
+                where notice.ClinicId == appointment.ClinicId && notice.Entity == DeletedPatientHistory.NoticeEntity
+                      && notice.Action == DeletedPatientHistory.NoticeAction
+                      && appointment.Slot!.StartsAt >= since
+                orderby notice.CreatedAt descending, notice.Id
+                select new AppointmentDeletionNoticeDto(
+                    appointment.Id,
+                    appointment.Slot!.DoctorId,
+                    lang.Pick(appointment.Slot!.Doctor!.NameAr, appointment.Slot!.Doctor!.NameEn),
+                    appointment.Slot!.StartsAt,
+                    notice.CreatedAt))
+            .Take(20).ToListAsync(ct);
+    }
 
     /// <summary>Appointment detail including the patient's name and phone.</summary>
     [HttpGet("{id:guid}")]
