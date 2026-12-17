@@ -101,6 +101,19 @@ public class PlatformHomeOffersTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.True(home.AllClinics);
         Assert.Equal(2, home.Clinics);
 
+        // A campaign that names its clinics counts only the ones still active, even when the console named a stopped one.
+        var stopped = await World.NewClinicAsync("Named but stopped", active: false);
+        var selected = await NewPlatformCouponAsync("NAMEDSTOPPED", b =>
+        {
+            b["appliesToAllClinics"] = false;
+            b["clinicIds"] = new[] { Clinic.Id, stopped.Id };
+        });
+        var namedOffer = await OfferIdAsync("NAMEDSTOPPED");
+        Assert.Equal(200, (await selected.PostAsync($"/api/v1/console/offers/{namedOffer}/approve")).StatusCode);
+        var named = (await HomeAsync()).Single(h => h.Code == "NAMEDSTOPPED");
+        Assert.False(named.AllClinics);
+        Assert.Equal(1, named.Clinics);
+
         // A clinic's own offer answers the same number on the home screen and on the public list.
         await NewCouponAsync("SAME1");
         var clinicOffer = await OfferIdAsync("SAME1");

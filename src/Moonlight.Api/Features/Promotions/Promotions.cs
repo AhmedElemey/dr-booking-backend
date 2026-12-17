@@ -213,6 +213,9 @@ public sealed partial class CouponService(
             ? []
             : (await db.CouponClinics.AsNoTracking()
                     .Where(c => platformIds.Contains(c.CouponId))
+                    // A campaign that names its clinics still reaches only the active ones, so a clinic the platform has
+                    // switched off is not in the count even when the console named it.
+                    .Where(c => clinicIds.Contains(c.ClinicId))
                     .Select(c => new { c.CouponId, c.ClinicId })
                     .ToListAsync(ct))
                 .GroupBy(c => c.CouponId)
