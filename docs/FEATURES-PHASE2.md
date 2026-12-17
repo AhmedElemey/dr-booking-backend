@@ -179,6 +179,16 @@ doctorId?, serviceId?, isPublic, isActive, redemptionsCount, createdAt }` and `C
 - Booking accepts `couponCode`; invalid → 422 with `reason` and its own code: `COUPON_INVALID` (`NotFound`,
   `NotApplicable`, `NoPrice`), `COUPON_EXPIRED`, `COUPON_NOT_STARTED`, `COUPON_EXHAUSTED`, `COUPON_ALREADY_USED`.
   Cancelling releases the redemption.
+- Home screen placement: `HomeOffer { id, couponId (unique), clinicId?, state: Pending|Approved|Hidden, sortOrder,
+  startsAt?, endsAt?, bannerUrl?, createdAt, decidedBy?, decidedAt? }`. A coupon a clinic publishes waits `Pending`; the
+  console approves it, orders it and gives it a display window, and only an `Approved` offer inside its window reaches
+  `GET /api/v1/promotions/home`. The coupon itself keeps its own dates and works in booking whatever the state says, and
+  hiding an offer never changes the discount. Console routes (platform admin only, every change audited as
+  `offer.approved`, `offer.hidden`, `offer.reordered`, `offer.period`): `GET /api/v1/console/offers?state=&q=&page=`,
+  `POST /api/v1/console/offers/{id}/approve`, `POST /api/v1/console/offers/{id}/hide`,
+  `POST /api/v1/console/offers/{id}/order` `{sortOrder?}` (no value moves it to the end),
+  `PUT /api/v1/console/offers/{id}/period` `{startsAt?, endsAt?}`. Offers that were already public are migrated as
+  `Approved` in their previous order, so the section does not empty on deploy.
 - Dashboard CRUD `/api/v1/dashboard/coupons`, `GET /api/v1/dashboard/coupons/{id}/redemptions`.
   **Writes are the clinic admin's** (Ahmed, Dec 13, 2026): `POST/PUT/DELETE /api/v1/dashboard/coupons` answer
   `403 FORBIDDEN` for reception and for a doctor; the lists and the redemption log stay open to staff.

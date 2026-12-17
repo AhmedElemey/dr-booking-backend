@@ -1165,6 +1165,73 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("family_members", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.HomeOffer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("BannerUrl")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("banner_url");
+
+                    b.Property<Guid?>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<Guid>("CouponId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("coupon_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<string>("DecidedBy")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("decided_by");
+
+                    b.Property<DateTime?>("EndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ends_at");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTime?>("StartsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("starts_at");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id")
+                        .HasName("pk_home_offers");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_home_offers_clinic_id");
+
+                    b.HasIndex("CouponId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_home_offers_coupon_id");
+
+                    b.HasIndex("State", "SortOrder")
+                        .HasDatabaseName("ix_home_offers_state_sort_order");
+
+                    b.ToTable("home_offers", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.InsuranceProvider", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2300,128 +2367,112 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000001"),
                             NameAr = "طب الأسنان العام",
-                            NameEn = "General Dentistry"
-               ,
+                            NameEn = "General Dentistry",
                             SortOrder = 20
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000002"),
                             NameAr = "تقويم الأسنان",
-                            NameEn = "Orthodontics"
-               ,
+                            NameEn = "Orthodontics",
                             SortOrder = 21
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000003"),
                             NameAr = "طب أسنان الأطفال",
-                            NameEn = "Pediatric Dentistry"
-               ,
+                            NameEn = "Pediatric Dentistry",
                             SortOrder = 22
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000004"),
                             NameAr = "علاج الجذور",
-                            NameEn = "Endodontics"
-               ,
+                            NameEn = "Endodontics",
                             SortOrder = 23
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000005"),
                             NameAr = "تجميل الأسنان",
-                            NameEn = "Cosmetic Dentistry"
-               ,
+                            NameEn = "Cosmetic Dentistry",
                             SortOrder = 24
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000006"),
                             NameAr = "جراحة الفم",
-                            NameEn = "Oral Surgery"
-               ,
+                            NameEn = "Oral Surgery",
                             SortOrder = 25
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000101"),
                             NameAr = "الباطنة",
-                            NameEn = "Internal Medicine"
-               ,
+                            NameEn = "Internal Medicine",
                             SortOrder = 10
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000102"),
                             NameAr = "طب الأطفال",
-                            NameEn = "Pediatrics"
-               ,
+                            NameEn = "Pediatrics",
                             SortOrder = 11
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000103"),
                             NameAr = "الجلدية",
-                            NameEn = "Dermatology"
-               ,
+                            NameEn = "Dermatology",
                             SortOrder = 13
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000104"),
                             NameAr = "النساء والتوليد",
-                            NameEn = "Obstetrics and Gynecology"
-               ,
+                            NameEn = "Obstetrics and Gynecology",
                             SortOrder = 12
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000105"),
                             NameAr = "العظام",
-                            NameEn = "Orthopedics"
-               ,
+                            NameEn = "Orthopedics",
                             SortOrder = 14
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000106"),
                             NameAr = "الأنف والأذن والحنجرة",
-                            NameEn = "Ear, Nose and Throat"
-               ,
+                            NameEn = "Ear, Nose and Throat",
                             SortOrder = 15
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000107"),
                             NameAr = "العيون",
-                            NameEn = "Ophthalmology"
-               ,
+                            NameEn = "Ophthalmology",
                             SortOrder = 16
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000108"),
                             NameAr = "القلب",
-                            NameEn = "Cardiology"
-               ,
+                            NameEn = "Cardiology",
                             SortOrder = 17
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000109"),
                             NameAr = "الطب النفسي",
-                            NameEn = "Psychiatry"
-               ,
+                            NameEn = "Psychiatry",
                             SortOrder = 18
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000110"),
                             NameAr = "المسالك البولية",
-                            NameEn = "Urology"
-               ,
+                            NameEn = "Urology",
                             SortOrder = 19
                         });
                 });
@@ -3344,6 +3395,22 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_family_members_users_owner_user_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.HomeOffer", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_home_offers_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Coupon", null)
+                        .WithMany()
+                        .HasForeignKey("CouponId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_home_offers_coupons_coupon_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.MedicalRecordAccess", b =>

@@ -45,7 +45,9 @@ public sealed record PromotionDto(
     Guid? ServiceId,
     Guid? ClinicId,
     string? ClinicName,
-    string? ClinicSlug);
+    string? ClinicSlug,
+    // The offer's banner on the home screen, when the console has given it one. Null keeps the plain card.
+    string? ImageUrl = null);
 
 public sealed record CouponDto(
     Guid Id,
@@ -149,6 +151,58 @@ public sealed partial class CouponService(
                 clinic?.Id,
                 clinic is null ? null : lang.Pick(clinic.NameAr, clinic.NameEn),
                 clinic?.Slug);
+        }).ToList();
+    }
+
+    /// <summary>
+    /// The home screen's offers: the console-approved placements, in the console's order, inside their display window.
+    /// A coupon a clinic has published but the console has not approved yet is not here; it still works in booking.
+    /// </summary>
+    public async Task<List<PromotionDto>> HomeOffersAsync(CancellationToken ct)
+    {
+        var now = Now;
+        var today = ClinicTime.LocalDate(now, ClinicTime.FindZone(Clinic.DefaultTimezone));
+        var clinicIds = await db.Clinics.AsNoTracking().Select(c => c.Id).ToListAsync(ct);
+        var enabled = clinicIds.Where(id => features.IsEnabled(FeatureKeys.Promotions, id)).ToList();
+        if (enabled.Count == 0)
+        {
+            features.Require(FeatureKeys.Promotions);
+        }
+
+        var rows = await db.HomeOffers.AsNoTracking()
+            .Where(o => o.State == HomeOfferState.Approved)
+            .Where(o => o.StartsAt == null || o.StartsAt <= now)
+            .Where(o => o.EndsAt == null || o.EndsAt >= now)
+            .Where(o => o.ClinicId != null && enabled.Contains(o.ClinicId!.Value))
+            .Join(db.Coupons.AsNoTracking(), o => o.CouponId, c => c.Id, (o, c) => new { Offer = o, Coupon = c })
+            .Where(x => x.Coupon.IsPublic && x.Coupon.IsActive && x.Coupon.ValidFrom <= today && x.Coupon.ValidTo >= today)
+            .Where(x => x.Coupon.MaxRedemptions == null || x.Coupon.RedemptionsCount < x.Coupon.MaxRedemptions)
+            // The console's order first; two offers the console left on the same number fall to the newest.
+            .OrderBy(x => x.Offer.SortOrder).ThenByDescending(x => x.Offer.CreatedAt).ThenBy(x => x.Coupon.Code)
+            .ToListAsync(ct);
+
+        var clinics = await db.Clinics.AsNoTracking()
+            .Where(c => enabled.Contains(c.Id))
+            .Select(c => new { c.Id, c.NameAr, c.NameEn, c.Slug })
+            .ToDictionaryAsync(c => c.Id, ct);
+
+        return rows.Select(x =>
+        {
+            var coupon = x.Coupon;
+            var clinic = coupon.ClinicId is { } id && clinics.TryGetValue(id, out var found) ? found : null;
+            return new PromotionDto(
+                coupon.Code,
+                lang.Pick(coupon.TitleAr, coupon.TitleEn),
+                lang.PickOptional(coupon.DescriptionAr, coupon.DescriptionEn),
+                coupon.DiscountType,
+                coupon.Value,
+                coupon.ValidTo,
+                coupon.DoctorId,
+                coupon.ServiceId,
+                clinic?.Id,
+                clinic is null ? null : lang.Pick(clinic.NameAr, clinic.NameEn),
+                clinic?.Slug,
+                x.Offer.BannerUrl);
         }).ToList();
     }
 
@@ -330,6 +384,13 @@ public sealed partial class CouponService(
         };
         Apply(coupon, request);
         db.Coupons.Add(coupon);
+        // The placement rides in the same save as the coupon: a public coupon can never end up without its row because a
+        // second save failed.
+        if (coupon.IsPublic)
+        {
+            db.HomeOffers.Add(PendingOffer(coupon));
+        }
+
         await SaveAsync(ct);
         return ToDto(coupon);
     }
@@ -341,8 +402,31 @@ public sealed partial class CouponService(
         var clinicId = scope.ClinicId;
         await ValidateAsync(request, clinicId, id, ct);
         var coupon = await LoadAsync(id, tracking: true, ct);
+        var offer = await db.HomeOffers.FirstOrDefaultAsync(o => o.CouponId == coupon.Id, ct);
+        // What the console approved is the offer a patient saw. Changing what it says, or what it is worth, sends it back
+        // for approval; changing its dates, its cap or whether it is active does not.
+        var contentChanged = coupon.TitleAr != request.TitleAr!.Trim()
+            || coupon.TitleEn != request.TitleEn!.Trim()
+            || coupon.DescriptionAr != (string.IsNullOrWhiteSpace(request.DescriptionAr) ? null : request.DescriptionAr.Trim())
+            || coupon.DescriptionEn != (string.IsNullOrWhiteSpace(request.DescriptionEn) ? null : request.DescriptionEn.Trim())
+            || coupon.DiscountType != request.DiscountType!.Value
+            || coupon.Value != request.Value!.Value;
         coupon.Code = NormalizeCode(request.Code);
         Apply(coupon, request);
+        if (offer is null)
+        {
+            if (coupon.IsPublic)
+            {
+                db.HomeOffers.Add(PendingOffer(coupon));
+            }
+        }
+        else if (offer.State == HomeOfferState.Approved && contentChanged)
+        {
+            offer.State = HomeOfferState.Pending;
+            offer.DecidedBy = null;
+            offer.DecidedAt = null;
+        }
+
         await SaveAsync(ct);
         return ToDto(coupon);
     }
@@ -442,6 +526,17 @@ public sealed partial class CouponService(
         coupon.IsActive = request.IsActive ?? true;
     }
 
+    // A coupon a clinic publishes waits for the console's approval before it reaches the home screen; the coupon itself
+    // works in booking straight away (Ahmed, Dec 17, 2026). Turning the public flag off leaves the row alone, and the home
+    // list skips a coupon that is not public, so turning it back on cannot skip the approval it never got.
+    private HomeOffer PendingOffer(Coupon coupon) => new()
+    {
+        CouponId = coupon.Id,
+        ClinicId = coupon.ClinicId,
+        State = HomeOfferState.Pending,
+        CreatedAt = Now,
+    };
+
     private async Task SaveAsync(CancellationToken ct)
     {
         try
@@ -472,6 +567,16 @@ public class PromotionsController(CouponService coupons) : ControllerBase
     [RequireSignInUnlessGuestBrowsing]
     [ProducesResponseType(typeof(List<PromotionDto>), StatusCodes.Status200OK)]
     public Task<List<PromotionDto>> Offers(CancellationToken ct) => coupons.PublicOffersAsync(ct);
+
+    /// <summary>
+    /// The home screen's offers: only the placements the console approved, inside their display window, in the console's
+    /// order. A clinic's coupon that is waiting for approval is not here, but it still works in booking.
+    /// </summary>
+    [HttpGet("api/v1/promotions/home")]
+    [AllowAnonymous]
+    [RequireSignInUnlessGuestBrowsing]
+    [ProducesResponseType(typeof(List<PromotionDto>), StatusCodes.Status200OK)]
+    public Task<List<PromotionDto>> HomeOffers(CancellationToken ct) => coupons.HomeOffersAsync(ct);
 
     /// <summary>Check a coupon for a doctor/service without booking. Answers 200 with <c>valid=false</c> and a <c>reason</c> when it cannot be used.</summary>
     [HttpPost("api/v1/coupons/validate")]
