@@ -35,7 +35,8 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
     {
         var console = await ConsoleAsync();
         var created = await console.PostAsync("/api/v1/console/platform-coupons", Body(code, tweak));
-        Assert.Equal(200, created.StatusCode);
+        // The body is in the message so a failure says which field the API refused.
+        Assert.True(created.StatusCode == 200, $"POST platform-coupons answered {created.StatusCode}: {created.Body}");
         return console;
     }
 
