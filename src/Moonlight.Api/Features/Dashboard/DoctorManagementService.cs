@@ -13,6 +13,10 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
 {
     public const int MaxPhotoBytes = 2 * 1024 * 1024;
 
+    // The index behind a doctor's public address. It is unique across every clinic, which is the whole point of the
+    // name: the site routes on the address, so two rows can never share one.
+    private const string SlugIndex = "ix_doctors_slug";
+
     public async Task<List<ManagedDoctorDto>> ListAsync(CancellationToken ct)
     {
         // The list is the clinic's team as it stands. A doctor whose user is no longer on this clinic keeps his row, his
@@ -132,6 +136,21 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
         try
         {
             await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation(SlugIndex))
+        {
+            // The address is one address across the platform, so two admins in two clinics adding the same name at the
+            // same moment collide on it although neither is on the other's team. The loser takes an address of its own
+            // and writes once more: this is a second row in a second clinic, not a membership that already exists.
+            doctor.Slug = await RandomSlugAsync(ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException again) when (again.IsUniqueViolation(SlugIndex))
+            {
+                throw new ApiException(ErrorCodes.InternalError);
+            }
         }
         catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
@@ -341,24 +360,39 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
         var baseSlug = Slug.From(name);
         if (string.Equals(baseSlug, "doctor", StringComparison.Ordinal))
         {
-            string suffix;
-            do
-            {
-                suffix = $"doctor-{Guid.NewGuid().ToString("N")[..6]}";
-            }
-            while (await db.Doctors.AnyAsync(d => d.Slug == suffix, ct));
-
-            return suffix;
+            return await RandomSlugAsync(ct);
         }
 
+        // A doctor whose name another clinic already uses takes the next free number: the same doctor working at two
+        // clinics is the normal case, so his second row gets an address of its own instead of colliding with his first.
         var slug = baseSlug;
-        for (var n = 2; await db.Doctors.AnyAsync(d => d.Slug == slug, ct); n++)
+        for (var n = 2; await SlugTakenAsync(slug, ct); n++)
         {
             slug = $"{baseSlug}-{n}";
         }
 
         return slug;
     }
+
+    // An address with a short piece of a fresh id in it, for a name that has no Latin letters to build one from and for
+    // the moment two admins pick the same name at once.
+    private async Task<string> RandomSlugAsync(CancellationToken ct)
+    {
+        string slug;
+        do
+        {
+            slug = $"doctor-{Guid.NewGuid().ToString("N")[..6]}";
+        }
+        while (await SlugTakenAsync(slug, ct));
+
+        return slug;
+    }
+
+    // The address index is unique across every clinic, so this check reads every clinic's doctors. A check that saw only
+    // the session's own clinic let a name another clinic already used reach the database, and the insert answered the
+    // admin with MEMBERSHIP_EXISTS for a membership that did not exist.
+    private Task<bool> SlugTakenAsync(string slug, CancellationToken ct) =>
+        db.Doctors.IgnoreQueryFilters().AnyAsync(d => d.Slug == slug, ct);
 
     private async Task<ManagedDoctorDto> ToDtoAsync(Doctor d, CancellationToken ct)
     {
