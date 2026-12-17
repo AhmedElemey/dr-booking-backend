@@ -149,6 +149,7 @@ public class DepositTests(PostgresFixture db) : Phase2TestBase(db, new Dictionar
         Assert.Equal(200, (await WebhookAsync(pay["paymentId"].GetGuid(), true)).StatusCode);
         Assert.Equal("DepositPaid", (await Staff.GetAsync(Dash(id)))["paymentStatus"].GetString());
 
+        await CompleteAsync(id);
         var marked = await Staff.PostAsync($"{Dash(id)}/mark-paid");
         Assert.Equal(200, marked.StatusCode);
         Assert.Equal("Paid", marked["paymentStatus"].GetString());

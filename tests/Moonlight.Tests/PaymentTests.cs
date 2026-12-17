@@ -196,12 +196,38 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         return payment.Id;
     });
 
+    [Fact]
+    public async Task Cash_is_recorded_only_once_the_patient_is_in_the_clinic()
+    {
+        var (id, _) = await BookedAsync();
+
+        // Nobody has arrived for a confirmed booking, so there is nothing to collect at the desk yet.
+        var early = await Staff.PostAsync($"{Dash(id)}/mark-paid");
+        Assert.Equal(409, early.StatusCode);
+        Assert.Equal("PAYMENT_BEFORE_VISIT", early.Code);
+        Assert.Empty(await World.WithDbAsync(d => d.Payments.AsNoTracking().Where(p => p.AppointmentId == id).ToListAsync()));
+
+        // Checked in: the desk collects the visit.
+        await World.WithDbAsync(async d =>
+        {
+            var appointment = await d.Appointments.FirstAsync(a => a.Id == id);
+            appointment.Status = AppointmentStatus.CheckedIn;
+            appointment.CheckedInAt = Now;
+            await d.SaveChangesAsync();
+            return true;
+        });
+        var paid = await Staff.PostAsync($"{Dash(id)}/mark-paid");
+        Assert.Equal(200, paid.StatusCode);
+        Assert.Equal("Paid", paid["paymentStatus"].GetString());
+    }
+
     private Task<List<PaymentRefund>> RefundsAsync(Guid paymentId) =>
         World.WithDbAsync(d => d.PaymentRefunds.AsNoTracking().Where(r => r.PaymentId == paymentId).OrderBy(r => r.CreatedAt).ToListAsync());
 
     private async Task<Guid> CashPaidAsync()
     {
         var (id, _) = await BookedAsync();
+        await CompleteAsync(id);
         var cash = await Staff.PostAsync($"{Dash(id)}/mark-paid");
         Assert.Equal(200, cash.StatusCode);
         return (await World.WithDbAsync(d => d.Payments.AsNoTracking().FirstAsync(p => p.AppointmentId == id))).Id;
@@ -212,6 +238,8 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
     {
         Disable(FeatureKeys.OnlinePayments);
         var (id, _) = await BookedAsync();
+
+        await CompleteAsync(id);
 
         // reception still records cash while the online switch is off
         var cash = await Staff.PostAsync($"{Dash(id)}/mark-paid");
@@ -295,6 +323,7 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
     {
         Enable(FeatureKeys.OnlinePayments);
         var (id, patient) = await BookedAsync();
+        await CompleteAsync(id);
 
         var cash = await Staff.PostAsync($"{Dash(id)}/mark-paid");
         Assert.Equal(200, cash.StatusCode);

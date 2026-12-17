@@ -81,6 +81,18 @@ public abstract class AppointmentTestBase(PostgresFixture db, Dictionary<string,
     protected void OpenTheVisit(Slot slot, int minutesBefore = 30) =>
         Factory.Clock.Advance(slot.StartsAt.AddMinutes(-minutesBefore) - Now);
 
+    // A visit the desk is collecting for. Cash is only recorded once the patient is in the clinic, so a test that wants
+    // a paid visit marks it arrived first. It stays open: closing it is a different report and a different refund.
+    protected Task ArrivedAsync(Guid id) =>
+        World.WithDbAsync(async d =>
+        {
+            var appointment = await d.Appointments.FirstAsync(a => a.Id == id);
+            appointment.Status = AppointmentStatus.CheckedIn;
+            appointment.CheckedInAt = Now;
+            await d.SaveChangesAsync();
+            return true;
+        });
+
     protected Task<Slot> SlotAsync(TimeSpan fromNow, Doctor? doctor = null, int minutes = 30) =>
         World.NewSlotAsync(doctor ?? Doctor, fromNow, minutes);
 
