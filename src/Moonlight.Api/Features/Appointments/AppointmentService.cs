@@ -336,6 +336,19 @@ public sealed class AppointmentService(
 
     // ---- Live queue (feature liveQueue) ---------------------------------------------------------------------------
 
+    // The desk opens a visit on the day of the appointment, and no more than an hour before its slot: earlier than that
+    // the patient has not set out, and a visit opened days early is a mistake the queue then carries. Both opening the
+    // visit and starting it answer the same refusal, so the desk reads one sentence for one rule.
+    private async Task EnsureVisitOpenAsync(Slot slot, CancellationToken ct)
+    {
+        var zone = ClinicTime.FindZone((await scope.RequireClinicAsync(ct)).Timezone);
+        var sameDay = ClinicTime.LocalDate(Now, zone) == ClinicTime.LocalDate(slot.StartsAt, zone);
+        if (!sameDay || Now < slot.StartsAt.AddHours(-1))
+        {
+            throw new ApiException(ErrorCodes.VisitNotOpen);
+        }
+    }
+
     public async Task<DashboardAppointmentDto> CheckInAsync(Guid id, CancellationToken ct)
     {
         var appointment = await LoadScopedAsync(id, ct);
@@ -345,11 +358,7 @@ public sealed class AppointmentService(
         }
 
         var slot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
-        var zone = ClinicTime.FindZone((await scope.RequireClinicAsync(ct)).Timezone);
-        if (ClinicTime.LocalDate(Now, zone) != ClinicTime.LocalDate(slot.StartsAt, zone))
-        {
-            throw new ApiException(ErrorCodes.InvalidTransition, "Check-in opens on the day of the visit.");
-        }
+        await EnsureVisitOpenAsync(slot, ct);
 
         appointment.Status = AppointmentStatus.CheckedIn;
         appointment.CheckedInAt = Now;
@@ -369,6 +378,7 @@ public sealed class AppointmentService(
         }
 
         var slot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
+        await EnsureVisitOpenAsync(slot, ct);
         // Only a visit that is in progress today blocks the doctor; an InProgress row left over from an earlier day does not.
         var zone = ClinicTime.FindZone((await scope.RequireClinicAsync(ct)).Timezone);
         var today = ClinicTime.LocalDate(Now, zone);

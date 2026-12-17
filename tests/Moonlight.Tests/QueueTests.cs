@@ -26,8 +26,48 @@ public class QueueTests(PostgresFixture db) : Phase2TestBase(db, new Dictionary<
     private async Task<(Guid Id, Session Patient)> BookedTodayAsync(TimeSpan fromNow)
     {
         var patient = await World.NewPatientAsync();
-        var id = await World.BookAsync(patient, await SlotAsync(fromNow));
+        var slot = await SlotAsync(fromNow);
+        var id = await World.BookAsync(patient, slot);
+        OpenTheVisit(slot);
         return (id, patient);
+    }
+
+    [Fact]
+    public async Task Check_in_more_than_an_hour_before_the_slot_is_refused()
+    {
+        Enable(FeatureKeys.LiveQueue);
+        var patient = await World.NewPatientAsync();
+        var slot = await SlotAsync(TimeSpan.FromHours(2));
+        var id = await World.BookAsync(patient, slot);
+
+        var early = await Staff.PostAsync($"{Dash(id)}/check-in");
+        Assert.Equal(409, early.StatusCode);
+        Assert.Equal("VISIT_NOT_OPEN", early.Code);
+
+        // Inside the hour the desk opens the visit, as it always did.
+        OpenTheVisit(slot);
+        Assert.Equal(200, (await Staff.PostAsync($"{Dash(id)}/check-in")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Starting_a_visit_before_its_window_is_refused()
+    {
+        Enable(FeatureKeys.LiveQueue);
+        var patient = await World.NewPatientAsync();
+        var id = await World.BookAsync(patient, await SlotAsync(TimeSpan.FromHours(3)));
+        // Checked in earlier than the rule allows (a row the old build could have left behind): the start is still shut.
+        await World.WithDbAsync(async d =>
+        {
+            var appointment = await d.Appointments.FirstAsync(a => a.Id == id);
+            appointment.Status = AppointmentStatus.CheckedIn;
+            appointment.CheckedInAt = Now;
+            await d.SaveChangesAsync();
+            return true;
+        });
+
+        var early = await Staff.PostAsync($"{Dash(id)}/start");
+        Assert.Equal(409, early.StatusCode);
+        Assert.Equal("VISIT_NOT_OPEN", early.Code);
     }
 
     [Fact]
@@ -145,6 +185,7 @@ public class QueueTests(PostgresFixture db) : Phase2TestBase(db, new Dictionary<
         var patient = await World.NewPatientAsync();
         var slot = await SlotAsync(TimeSpan.FromHours(2));
         var id = await World.BookAsync(patient, slot);
+        OpenTheVisit(slot);
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(id)}/check-in")).StatusCode);
 
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(id)}/start")).StatusCode);
