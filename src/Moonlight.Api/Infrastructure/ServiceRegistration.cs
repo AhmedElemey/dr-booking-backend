@@ -15,6 +15,7 @@ using Moonlight.Api.Console.Auth;
 using Moonlight.Api.Console.Features.Admins;
 using Moonlight.Api.Console.Features.Audit;
 using Moonlight.Api.Console.Features.Offers;
+using Moonlight.Api.Console.Features.Promotions;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Admin;
 using Moonlight.Api.Features.Appointments;
@@ -315,6 +316,7 @@ public static class ServiceRegistration
         services.AddScoped<AuditLog>();
         services.AddScoped<HomeOfferAdminService>();
         services.AddScoped<HomeOfferBannerService>();
+        services.AddScoped<PlatformCouponAdminService>();
         services.AddAuthentication().AddJwtBearer(ConsoleOptions.Scheme);
         services.AddOptions<JwtBearerOptions>(ConsoleOptions.Scheme).Configure<IOptions<ConsoleOptions>, TimeProvider>((options, consoleOptions, clock) =>
         {

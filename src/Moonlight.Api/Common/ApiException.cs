@@ -74,6 +74,9 @@ public static class ErrorCodes
     public const string CouponNotStarted = "COUPON_NOT_STARTED";
     public const string CouponExhausted = "COUPON_EXHAUSTED";
     public const string CouponAlreadyUsed = "COUPON_ALREADY_USED";
+
+    /// <summary>A code is one code across the platform: a clinic and a platform coupon cannot share it.</summary>
+    public const string CouponCodeTaken = "COUPON_CODE_TAKEN";
     public const string AlreadyReviewed = "ALREADY_REVIEWED";
     public const string NotReviewable = "NOT_REVIEWABLE";
     public const string PaymentNotAllowed = "PAYMENT_NOT_ALLOWED";
@@ -129,6 +132,7 @@ public static class ErrorCodes
         [CouponNotStarted] = new(422, "Coupon not valid yet", "الكوبون لم يبدأ بعد", "This coupon is not valid yet. It works from its first valid day.", "هذا الكوبون غير ساري بعد. يعمل من أول يوم صلاحية له."),
         [CouponExhausted] = new(422, "Coupon used up", "انتهى عدد استخدامات الكوبون", "This coupon has reached its limit of uses.", "هذا الكوبون وصل للحد الأقصى من مرات الاستخدام."),
         [CouponAlreadyUsed] = new(422, "Coupon already used", "الكوبون مستخدم بالفعل", "You have already used this coupon the number of times it allows.", "لقد استخدمت هذا الكوبون بالعدد المسموح به بالفعل."),
+        [CouponCodeTaken] = new(409, "Coupon code already used", "كود الكوبون مستخدم", "This code is already used by another coupon, at a clinic or on the platform.", "هذا الكود مستخدم بالفعل في كوبون آخر، في عيادة أو على المنصة."),
         [AlreadyReviewed] = new(409, "Already reviewed", "تم التقييم مسبقا", "You have already reviewed this visit.", "لقد قمت بتقييم هذه الزيارة من قبل."),
         [NotReviewable] = new(409, "Visit cannot be reviewed", "لا يمكن تقييم الزيارة", "Only completed visits can be reviewed.", "يمكن تقييم الزيارات المكتملة فقط."),
         [PaymentNotAllowed] = new(409, "Payment not allowed", "الدفع غير متاح", "This appointment cannot be paid online (it must be confirmed, upcoming, unpaid and have an amount due).", "لا يمكن دفع هذا الحجز إلكترونيا (يجب أن يكون مؤكدا وقادما وغير مدفوع وله مبلغ مستحق)."),

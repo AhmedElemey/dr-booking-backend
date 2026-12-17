@@ -815,6 +815,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("AppliesToAllClinics")
+                        .HasColumnType("boolean")
+                        .HasColumnName("applies_to_all_clinics");
+
                     b.Property<Guid?>("ClinicId")
                         .HasColumnType("uuid")
                         .HasColumnName("clinic_id");
@@ -848,6 +852,12 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Property<Guid?>("DoctorId")
                         .HasColumnType("uuid")
                         .HasColumnName("doctor_id");
+
+                    b.Property<string>("Funding")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("funding");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
@@ -906,6 +916,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_coupons");
 
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_coupons_code")
+                        .HasFilter("clinic_id IS NULL");
+
                     b.HasIndex("DoctorId")
                         .HasDatabaseName("ix_coupons_doctor_id");
 
@@ -917,6 +932,25 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasDatabaseName("ix_coupons_clinic_id_code");
 
                     b.ToTable("coupons", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.CouponClinic", b =>
+                {
+                    b.Property<Guid>("CouponId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("coupon_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.HasKey("CouponId", "ClinicId")
+                        .HasName("pk_coupon_clinics");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_coupon_clinics_clinic_id");
+
+                    b.ToTable("coupon_clinics", (string)null);
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.CouponRedemption", b =>
@@ -937,6 +971,12 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("discount_egp");
+
+                    b.Property<string>("Funding")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("funding");
 
                     b.Property<Guid>("PatientUserId")
                         .HasColumnType("uuid")
@@ -3309,6 +3349,23 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_coupons_services_service_id");
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.CouponClinic", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_coupon_clinics_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Coupon", null)
+                        .WithMany("Clinics")
+                        .HasForeignKey("CouponId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_coupon_clinics_coupons_coupon_id");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.CouponRedemption", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.Appointment", null)
@@ -3831,6 +3888,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Navigation("Payments");
 
                     b.Navigation("Review");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.Coupon", b =>
+                {
+                    b.Navigation("Clinics");
                 });
 #pragma warning restore 612, 618
         }

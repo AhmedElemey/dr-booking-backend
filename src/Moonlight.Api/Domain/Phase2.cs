@@ -411,7 +411,32 @@ public class Coupon
 
     public int RedemptionsCount { get; set; }
 
+    // Who pays for the discount. A clinic's own coupon is the clinic's; a platform coupon is the platform's, which only
+    // matters for reports: the patient pays the reduced price at the clinic either way.
+    public CouponFunding Funding { get; set; } = CouponFunding.Clinic;
+
+    // A platform coupon (no clinic of its own) works at every clinic when this is set, and only at the clinics listed in
+    // coupon_clinics when it is not. A clinic's own coupon ignores both.
+    public bool AppliesToAllClinics { get; set; }
+
     public DateTime CreatedAt { get; set; }
+
+    public List<CouponClinic> Clinics { get; set; } = [];
+}
+
+/// <summary>Who carries the discount: the clinic that sells the visit, or the platform running the offer.</summary>
+public enum CouponFunding
+{
+    Clinic,
+    Platform,
+}
+
+/// <summary>One clinic a platform coupon was given to, when it is not for every clinic.</summary>
+public class CouponClinic
+{
+    public Guid CouponId { get; set; }
+
+    public Guid ClinicId { get; set; }
 }
 
 public class CouponRedemption
@@ -423,6 +448,9 @@ public class CouponRedemption
     public Guid PatientUserId { get; set; }
 
     public decimal DiscountEgp { get; set; }
+
+    // The coupon's funding when it was used, copied so a report never changes because the coupon was edited afterwards.
+    public CouponFunding Funding { get; set; }
 
     public DateTime CreatedAt { get; set; }
 }
