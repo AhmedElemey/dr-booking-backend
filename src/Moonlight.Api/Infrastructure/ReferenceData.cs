@@ -1,4 +1,4 @@
-using Moonlight.Api.Domain;
+﻿using Moonlight.Api.Domain;
 
 namespace Moonlight.Api.Infrastructure;
 
@@ -27,22 +27,22 @@ public static class ReferenceData
 
     public static readonly Specialty[] Specialties =
     [
-        new() { Id = GeneralDentistryId, NameEn = "General Dentistry", NameAr = "طب الأسنان العام" },
-        new() { Id = OrthodonticsId, NameEn = "Orthodontics", NameAr = "تقويم الأسنان" },
-        new() { Id = PediatricId, NameEn = "Pediatric Dentistry", NameAr = "طب أسنان الأطفال" },
-        new() { Id = EndodonticsId, NameEn = "Endodontics", NameAr = "علاج الجذور" },
-        new() { Id = CosmeticId, NameEn = "Cosmetic Dentistry", NameAr = "تجميل الأسنان" },
-        new() { Id = OralSurgeryId, NameEn = "Oral Surgery", NameAr = "جراحة الفم" },
-        new() { Id = InternalMedicineId, NameEn = "Internal Medicine", NameAr = "الباطنة" },
-        new() { Id = PediatricsId, NameEn = "Pediatrics", NameAr = "طب الأطفال" },
-        new() { Id = DermatologyId, NameEn = "Dermatology", NameAr = "الجلدية" },
-        new() { Id = ObstetricsGynecologyId, NameEn = "Obstetrics and Gynecology", NameAr = "النساء والتوليد" },
-        new() { Id = OrthopedicsId, NameEn = "Orthopedics", NameAr = "العظام" },
-        new() { Id = EarNoseThroatId, NameEn = "Ear, Nose and Throat", NameAr = "الأنف والأذن والحنجرة" },
-        new() { Id = OphthalmologyId, NameEn = "Ophthalmology", NameAr = "العيون" },
-        new() { Id = CardiologyId, NameEn = "Cardiology", NameAr = "القلب" },
-        new() { Id = PsychiatryId, NameEn = "Psychiatry", NameAr = "الطب النفسي" },
-        new() { Id = UrologyId, NameEn = "Urology", NameAr = "المسالك البولية" },
+        new() { Id = GeneralDentistryId, NameEn = "General Dentistry", NameAr = "طب الأسنان العام", SortOrder = 20 },
+        new() { Id = OrthodonticsId, NameEn = "Orthodontics", NameAr = "تقويم الأسنان", SortOrder = 21 },
+        new() { Id = PediatricId, NameEn = "Pediatric Dentistry", NameAr = "طب أسنان الأطفال", SortOrder = 22 },
+        new() { Id = EndodonticsId, NameEn = "Endodontics", NameAr = "علاج الجذور", SortOrder = 23 },
+        new() { Id = CosmeticId, NameEn = "Cosmetic Dentistry", NameAr = "تجميل الأسنان", SortOrder = 24 },
+        new() { Id = OralSurgeryId, NameEn = "Oral Surgery", NameAr = "جراحة الفم", SortOrder = 25 },
+        new() { Id = InternalMedicineId, NameEn = "Internal Medicine", NameAr = "الباطنة", SortOrder = 10 },
+        new() { Id = PediatricsId, NameEn = "Pediatrics", NameAr = "طب الأطفال", SortOrder = 11 },
+        new() { Id = DermatologyId, NameEn = "Dermatology", NameAr = "الجلدية", SortOrder = 13 },
+        new() { Id = ObstetricsGynecologyId, NameEn = "Obstetrics and Gynecology", NameAr = "النساء والتوليد", SortOrder = 12 },
+        new() { Id = OrthopedicsId, NameEn = "Orthopedics", NameAr = "العظام", SortOrder = 14 },
+        new() { Id = EarNoseThroatId, NameEn = "Ear, Nose and Throat", NameAr = "الأنف والأذن والحنجرة", SortOrder = 15 },
+        new() { Id = OphthalmologyId, NameEn = "Ophthalmology", NameAr = "العيون", SortOrder = 16 },
+        new() { Id = CardiologyId, NameEn = "Cardiology", NameAr = "القلب", SortOrder = 17 },
+        new() { Id = PsychiatryId, NameEn = "Psychiatry", NameAr = "الطب النفسي", SortOrder = 18 },
+        new() { Id = UrologyId, NameEn = "Urology", NameAr = "المسالك البولية", SortOrder = 19 },
     ];
 
     // The seeded city list a clinic's city must come from.

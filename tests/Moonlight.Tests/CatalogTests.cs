@@ -67,6 +67,18 @@ public class CatalogTests(CatalogFixture fixture) : IClassFixture<CatalogFixture
         Assert.Contains(en.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "Internal Medicine");
         Assert.Contains(ar.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "النساء والتوليد");
         Assert.Contains(ar.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "المسالك البولية");
+
+        // The order is fixed and not alphabetical: the ten general branches in Ahmed's order, then the six dental
+        // ones. Alphabetical by the Arabic name put «الأنف والأذن والحنجرة» first and mixed the dental branches in.
+        var order = en.Body.EnumerateArray().Select(s => s.GetProperty("name").GetString()).ToList();
+        Assert.Equal(
+            [
+                "Internal Medicine", "Pediatrics", "Obstetrics and Gynecology", "Dermatology", "Orthopedics",
+                "Ear, Nose and Throat", "Ophthalmology", "Cardiology", "Psychiatry", "Urology",
+                "General Dentistry", "Orthodontics", "Pediatric Dentistry", "Endodontics", "Cosmetic Dentistry",
+                "Oral Surgery",
+            ],
+            order);
     }
 
     [Fact]

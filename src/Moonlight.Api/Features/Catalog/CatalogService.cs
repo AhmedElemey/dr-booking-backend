@@ -29,8 +29,10 @@ public sealed class CatalogService(
 
     public async Task<List<SpecialtyDto>> SpecialtiesAsync(CancellationToken ct)
     {
-        var rows = await db.Specialties.AsNoTracking().ToListAsync(ct);
-        return rows.Select(s => new SpecialtyDto(s.Id, lang.Pick(s.NameAr, s.NameEn))).OrderBy(s => s.Name, StringComparer.Ordinal).ThenBy(s => s.Id).ToList();
+        // The list is shown in its fixed order (general branches first, then the dental ones), not alphabetically:
+        // an alphabetical list in Arabic put a dental branch at the top of a platform for every specialty.
+        var rows = await db.Specialties.AsNoTracking().OrderBy(s => s.SortOrder).ThenBy(s => s.Id).ToListAsync(ct);
+        return rows.Select(s => new SpecialtyDto(s.Id, lang.Pick(s.NameAr, s.NameEn))).ToList();
     }
 
     public Task<List<string>> CitiesAsync(CancellationToken ct) =>
