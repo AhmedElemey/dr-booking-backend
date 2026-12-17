@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+
 using Moonlight.Api.Domain;
 
 namespace Moonlight.Tests;
