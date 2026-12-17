@@ -99,6 +99,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<HomeOffer> HomeOffers => Set<HomeOffer>();
 
+    public DbSet<CouponClinic> CouponClinics => Set<CouponClinic>();
+
     public DbSet<RecallCampaign> RecallCampaigns => Set<RecallCampaign>();
 
     public DbSet<RecallSend> RecallSends => Set<RecallSend>();
@@ -618,6 +620,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(c => c.DescriptionAr).HasMaxLength(1000);
             e.Property(c => c.DescriptionEn).HasMaxLength(1000);
             e.Property(c => c.DiscountType).HasConversion<string>().HasMaxLength(20);
+            e.Property(c => c.Funding).HasConversion<string>().HasMaxLength(20);
             e.Property(c => c.Value).HasPrecision(10, 2);
             e.Property(c => c.MaxDiscountEgp).HasPrecision(10, 2);
             e.HasOne<Clinic>().WithMany().HasForeignKey(c => c.ClinicId).OnDelete(DeleteBehavior.Cascade);
@@ -629,10 +632,19 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         {
             e.HasKey(r => new { r.CouponId, r.AppointmentId });
             e.Property(r => r.DiscountEgp).HasPrecision(10, 2);
+            e.Property(r => r.Funding).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(r => new { r.CouponId, r.PatientUserId });
             e.HasOne<Coupon>().WithMany().HasForeignKey(r => r.CouponId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Appointment>().WithMany().HasForeignKey(r => r.AppointmentId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<User>().WithMany().HasForeignKey(r => r.PatientUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<CouponClinic>(e =>
+        {
+            e.HasKey(c => new { c.CouponId, c.ClinicId });
+            e.HasIndex(c => c.ClinicId);
+            e.HasOne<Coupon>().WithMany(c => c.Clinics).HasForeignKey(c => c.CouponId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(c => c.ClinicId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<HomeOffer>(e =>

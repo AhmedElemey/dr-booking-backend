@@ -222,12 +222,18 @@ public sealed partial class CouponService(
             .ThrowIfAny();
 
         var doctor = await db.Doctors.AsNoTracking().Include(d => d.Clinic).FirstOrDefaultAsync(d => d.Id == request.DoctorId, ct) ?? throw ApiException.NotFound();
-        features.Require(FeatureKeys.Promotions, doctor.ClinicId);
         var service = request.ServiceId is { } serviceId
             ? await db.Services.AsNoTracking().FirstOrDefaultAsync(s => s.Id == serviceId && s.DoctorId == doctor.Id && s.IsActive, ct)
               ?? throw ApiException.Validation("serviceId", "The service does not exist for this doctor.")
             : null;
         var evaluation = await EvaluateAsync(request.Code, doctor, service, current.Id, ct);
+        // A clinic's promotions are behind its switch. A platform-funded coupon is the platform's own campaign and pays for
+        // itself, so it works at that clinic anyway; a clinic-funded coupon there stays closed with the rest of its offers.
+        if (evaluation.Coupon is null || evaluation.Coupon.Funding != CouponFunding.Platform)
+        {
+            features.Require(FeatureKeys.Promotions, doctor.ClinicId);
+        }
+
         var pricesVisible = doctor.Clinic!.ShowPrices && features.IsEnabled(FeatureKeys.PublicPrices, doctor.Clinic.Id);
         return new CouponValidationDto(evaluation.Valid, evaluation.DiscountEgp, pricesVisible ? evaluation.Total : null, evaluation.Reason, evaluation.Valid ? null : CodeFor(evaluation.Reason!));
     }
@@ -237,17 +243,26 @@ public sealed partial class CouponService(
     {
         var price = PriceOf(doctor, service) ?? 0m;
         var normalized = NormalizeCode(code);
-        // A code belongs to one clinic: a coupon with no clinic is not offered to anyone any more.
+        // A code is either a clinic's own coupon or a platform coupon that covers this clinic. When both carry the same
+        // code the clinic's own wins: the clinic made it for its own patients, and two coupons never stack on one booking.
         var coupon = normalized.Length == 0
             ? null
             : await db.Coupons.AsNoTracking()
-                .FirstOrDefaultAsync(c => c.Code == normalized && c.ClinicId == doctor.ClinicId, ct);
+                .Include(c => c.Clinics)
+                .Where(c => c.Code == normalized)
+                .Where(c => c.ClinicId == doctor.ClinicId || c.ClinicId == null)
+                .OrderByDescending(c => c.ClinicId != null)
+                .FirstOrDefaultAsync(ct);
         if (coupon is null || !coupon.IsActive)
         {
             return Invalid(CouponReasons.NotFound, price);
         }
 
-        var applicable = (coupon.ClinicId is null || coupon.ClinicId == doctor.ClinicId)
+        // A platform coupon reaches the clinics it was given to: every clinic, or the ones listed on it.
+        var reachesClinic = coupon.ClinicId is { } own
+            ? own == doctor.ClinicId
+            : coupon.AppliesToAllClinics || coupon.Clinics.Any(c => c.ClinicId == doctor.ClinicId);
+        var applicable = reachesClinic
             && (coupon.DoctorId is null || coupon.DoctorId == doctor.Id)
             && (coupon.ServiceId is null || coupon.ServiceId == service?.Id);
         if (!applicable)
@@ -319,6 +334,7 @@ public sealed partial class CouponService(
             AppointmentId = appointmentId,
             PatientUserId = patientUserId,
             DiscountEgp = discountEgp,
+            Funding = coupon.Funding,
             CreatedAt = Now,
         });
     }

@@ -844,12 +844,20 @@ public sealed class AppointmentService(
         }
 
         CouponEvaluation? evaluation = null;
-        if (features.IsEnabled(FeatureKeys.Promotions) && !string.IsNullOrWhiteSpace(request.CouponCode))
+        if (!string.IsNullOrWhiteSpace(request.CouponCode))
         {
-            evaluation = await coupons.EvaluateAsync(request.CouponCode, doctor, service, patientId, ct);
-            if (!evaluation.Valid)
+            var candidate = await coupons.EvaluateAsync(request.CouponCode, doctor, service, patientId, ct);
+            // A clinic's own promotions sit behind its switch. A platform-funded coupon is the platform's campaign and pays
+            // for itself, so it is honoured at a clinic whose switch is off; with the switch off, anything else is ignored.
+            var honoured = features.IsEnabled(FeatureKeys.Promotions, doctor.ClinicId) || candidate.Coupon?.Funding == CouponFunding.Platform;
+            if (honoured)
             {
-                throw CouponService.Invalid(evaluation.Reason!);
+                if (!candidate.Valid)
+                {
+                    throw CouponService.Invalid(candidate.Reason!);
+                }
+
+                evaluation = candidate;
             }
         }
 
