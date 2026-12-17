@@ -671,11 +671,16 @@ public sealed class AdminService(
 
     // A clinic works in a specialty through its doctors: one query for the page, one for a single clinic.
     private Task<bool> IsDentalClinicAsync(Guid clinicId, CancellationToken ct) =>
-        db.Doctors.AnyAsync(d => d.ClinicId == clinicId && ReferenceData.DentalSpecialtyIds.Contains(d.SpecialtyId), ct);
+        db.Doctors.AnyAsync(
+            d => d.ClinicId == clinicId
+                && ReferenceData.DentalSpecialtyIds.Contains(d.SpecialtyId)
+                && db.Memberships.Any(m => m.UserId == d.UserId && m.ClinicId == d.ClinicId),
+            ct);
 
     private async Task<HashSet<Guid>> DentalClinicIdsAsync(CancellationToken ct) =>
         (await db.Doctors
-            .Where(d => ReferenceData.DentalSpecialtyIds.Contains(d.SpecialtyId))
+            .Where(d => ReferenceData.DentalSpecialtyIds.Contains(d.SpecialtyId)
+                && db.Memberships.Any(m => m.UserId == d.UserId && m.ClinicId == d.ClinicId))
             .Select(d => d.ClinicId)
             .Distinct()
             .ToListAsync(ct))

@@ -48,6 +48,21 @@ public class ScopeTests(PostgresFixture db) : IClassFixture<PostgresFixture>, IA
         var generalStaff = await _world.LoginAsync(await _world.NewStaffAsync(general));
         var generalClinic = await generalStaff.GetAsync("/api/v1/dashboard/clinic");
         Assert.False(generalClinic["isDental"].GetBoolean());
+
+        // A doctor who is no longer on the clinic keeps his rows but is not on its team (the same condition the
+        // doctors list uses), so he cannot make the clinic a dental one either.
+        var left = await _world.NewClinicAsync("D");
+        var leftDoctor = await _world.NewDoctorAsync(left, "Doc D");
+        var leftStaff = await _world.LoginAsync(await _world.NewStaffAsync(left));
+        Assert.True((await leftStaff.GetAsync("/api/v1/dashboard/clinic"))["isDental"].GetBoolean());
+        await _world.WithDbAsync(async d =>
+        {
+            var membership = await d.Memberships.FirstAsync(m => m.UserId == leftDoctor.UserId && m.ClinicId == left.Id);
+            d.Memberships.Remove(membership);
+            await d.SaveChangesAsync();
+            return true;
+        });
+        Assert.False((await leftStaff.GetAsync("/api/v1/dashboard/clinic"))["isDental"].GetBoolean());
     }
 
     [Fact]

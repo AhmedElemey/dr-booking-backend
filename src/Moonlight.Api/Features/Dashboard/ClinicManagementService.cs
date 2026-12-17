@@ -145,8 +145,13 @@ public sealed class ClinicManagementService(MoonlightDbContext db, DashboardScop
     // clinic that has a doctor in a dental branch, and to no other clinic.
     private async Task<ClinicDto> ToDtoAsync(Domain.Clinic clinic, CancellationToken ct)
     {
+        // The team as it stands, the same condition the doctors list uses: a doctor whose user is no longer on this
+        // clinic keeps his rows but is not on the team, so he cannot make the clinic a dental one either.
         var isDental = await db.Doctors.AnyAsync(
-            d => d.ClinicId == clinic.Id && ReferenceData.DentalSpecialtyIds.Contains(d.SpecialtyId), ct);
+            d => d.ClinicId == clinic.Id
+                && ReferenceData.DentalSpecialtyIds.Contains(d.SpecialtyId)
+                && db.Memberships.Any(m => m.UserId == d.UserId && m.ClinicId == d.ClinicId),
+            ct);
         return ToDto(clinic, isDental);
     }
 
