@@ -314,6 +314,7 @@ public static class ServiceRegistration
         services.AddScoped<PlatformAdminService>();
         services.AddScoped<AuditLog>();
         services.AddScoped<HomeOfferAdminService>();
+        services.AddScoped<HomeOfferBannerService>();
         services.AddAuthentication().AddJwtBearer(ConsoleOptions.Scheme);
         services.AddOptions<JwtBearerOptions>(ConsoleOptions.Scheme).Configure<IOptions<ConsoleOptions>, TimeProvider>((options, consoleOptions, clock) =>
         {

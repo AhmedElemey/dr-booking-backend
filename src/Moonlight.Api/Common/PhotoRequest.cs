@@ -9,7 +9,10 @@ public static class PhotoRequest
     // A clinic's logo and cover live here, next to the doctor photos and behind the same public path.
     public const string ClinicsFolder = "clinics";
 
-    private static readonly string[] PublicFolders = [PublicFolder, ClinicsFolder];
+    // An offer's banner lives here too: the console uploads it, and the app and the site draw it on the offer card.
+    public const string OffersFolder = "offers";
+
+    private static readonly string[] PublicFolders = [PublicFolder, ClinicsFolder, OffersFolder];
 
     public static bool TryResolve(string folder, string file, out string fileName)
     {
