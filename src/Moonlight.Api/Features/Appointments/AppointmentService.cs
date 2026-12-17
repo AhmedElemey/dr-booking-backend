@@ -50,6 +50,14 @@ public sealed class AppointmentService(
 
     public async Task<AppointmentDto> PatientBookAsync(BookAppointmentDto request, CancellationToken ct)
     {
+        // The clinic's day list is names, and sign-in creates the account with a phone only: a booking from an account
+        // with no name reaches the desk as "No name". The name comes first, from the profile the app already opens. A
+        // booking for a family member carries that member's own name, so it needs nothing here.
+        if (request.FamilyMemberId is null && !await HasNameAsync(ct))
+        {
+            throw new ApiException(ErrorCodes.PatientNameRequired, extensions: new Dictionary<string, object?> { ["field"] = "fullName" });
+        }
+
         var slotId = RequireSlotId(request.SlotId);
         ValidateNote(request.PatientNote);
         var slot = await FindBookableSlotAsync(slotId, patient: true, ct);
@@ -559,6 +567,9 @@ public sealed class AppointmentService(
 
     // A serialization failure or deadlock aborts the whole transaction without saying the slot is gone, so the booking is
     // tried once more on a clean change tracker before it answers 409 SLOT_TAKEN.
+    private Task<bool> HasNameAsync(CancellationToken ct) =>
+        db.Users.AnyAsync(u => u.Id == current.Id && u.FullName != null && u.FullName.Trim() != "", ct);
+
     private async Task<Appointment> CreateAsync(
         Slot slot, Guid patientId, Guid? serviceId, string? note, Guid createdBy, bool enforceLimits, BookingExtras extras, CancellationToken ct, bool requiresApproval = false)
     {

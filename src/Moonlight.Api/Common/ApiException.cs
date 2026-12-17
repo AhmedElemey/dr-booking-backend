@@ -59,6 +59,9 @@ public static class ErrorCodes
     public const string LastAdmin = "LAST_ADMIN";
     public const string MembershipExists = "MEMBERSHIP_EXISTS";
 
+    /// <summary>A booking needs a name the clinic can read: sign-in creates the account with a phone only.</summary>
+    public const string PatientNameRequired = "PATIENT_NAME_REQUIRED";
+
     /// <summary>Removing the membership would leave booked patients with no doctor to answer for them.</summary>
     public const string MemberHasAppointments = "MEMBER_HAS_APPOINTMENTS";
 
@@ -127,6 +130,7 @@ public static class ErrorCodes
         [PhoneTaken] = new(409, "Phone already used", "رقم الهاتف مستخدم", "An account with this phone number already exists.", "يوجد حساب بهذا الرقم بالفعل."),
         [LastAdmin] = new(409, "Last super admin", "آخر مشرف عام", "You cannot deactivate yourself or the last active super admin.", "لا يمكنك تعطيل نفسك أو آخر مشرف عام نشط."),
         [MembershipExists] = new(409, "Already on this clinic", "موجود في هذه العيادة بالفعل", "This person is already on this clinic's team.", "هذا الشخص موجود في فريق هذه العيادة بالفعل."),
+        [PatientNameRequired] = new(400, "Your name is required", "الاسم مطلوب", "Add your name before booking: the clinic reads it on its list.", "من فضلك اكتب اسمك قبل الحجز، لأن العيادة بتشوفه في قائمة المواعيد."),
         [MemberHasAppointments] = new(409, "Appointments still booked", "لا تزال هناك مواعيد محجوزة", "This doctor still has appointments booked. Cancel or move them first.", "لا يزال لدى هذا الطبيب مواعيد محجوزة. ألغِها أو انقلها أولا."),
         [DoctorNotOnClinic] = new(409, "Doctor is off the clinic", "الطبيب خارج العيادة", "This doctor is no longer on the clinic's team, so he cannot be published. Add him back to the clinic first.", "هذا الطبيب لم يعد ضمن فريق العيادة، لذلك لا يمكن نشره. أضفه إلى العيادة أولا."),
         [BookingLimit] = new(409, "Booking limit reached", "تم الوصول للحد الأقصى للحجوزات", "You have reached the booking limit. Cancel an upcoming booking or pick another day.", "وصلت للحد الأقصى للحجوزات. ألغِ حجزا قادما أو اختر يوما آخر."),

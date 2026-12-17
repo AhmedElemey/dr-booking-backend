@@ -164,7 +164,20 @@ public sealed class TestWorld(MoonlightApiFactory factory)
         return match.Success ? match.Value : null;
     }
 
-    public async Task<Session> NewPatientAsync() => await LoginAsync(NewPhone());
+    // Sign-in creates the account with a phone and no name, and a booking needs one. A test patient is given the name the
+    // app asks for, so tests about booking are about booking; the one test that wants a nameless account removes it.
+    public async Task<Session> NewPatientAsync()
+    {
+        var patient = await LoginAsync(NewPhone());
+        await WithDbAsync(async db =>
+        {
+            var user = await db.Users.FirstAsync(u => u.Id == patient.User!.Id);
+            user.FullName = "مريض اختبار";
+            await db.SaveChangesAsync();
+            return 0;
+        });
+        return patient;
+    }
 
     public Task<Clinic> NewClinicAsync(string name = "Clinic", bool active = true, string city = "Cairo") =>
         WithDbAsync(async db =>
