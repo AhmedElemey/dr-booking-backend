@@ -59,26 +59,34 @@ public class CatalogTests(CatalogFixture fixture) : IClassFixture<CatalogFixture
         var en = await anon.GetAsync("/api/v1/specialties", "en");
         var ar = await anon.GetAsync("/api/v1/specialties", "ar");
 
-        // Six dental branches and ten general ones: the platform is for every specialty, and the home chips are
-        // this list, so a short list here is what made the product look dental-only.
-        Assert.Equal(16, en.Body.GetArrayLength());
+        // Ten general branches, the seventeen Ahmed added on Dec 17, 2026, and six dental ones: the platform is for every
+        // specialty, and the home chips are this list, so a short list here is what made the product look dental-only.
+        Assert.Equal(33, en.Body.GetArrayLength());
         Assert.Contains(en.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "Orthodontics");
         Assert.Contains(ar.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "تقويم الأسنان");
         Assert.Contains(en.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "Internal Medicine");
         Assert.Contains(ar.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "النساء والتوليد");
         Assert.Contains(ar.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "المسالك البولية");
 
-        // The order is fixed and not alphabetical: the ten general branches in Ahmed's order, then the six dental
-        // ones. Alphabetical by the Arabic name put «الأنف والأذن والحنجرة» first and mixed the dental branches in.
+        // The order is fixed and not alphabetical: the ten general branches in Ahmed's order, then the seventeen he
+        // added, then the six dental ones last. Alphabetical by the Arabic name put «الأنف والأذن والحنجرة» first and
+        // mixed the dental branches in.
         var order = en.Body.EnumerateArray().Select(s => s.GetProperty("name").GetString()).ToList();
         Assert.Equal(
             [
                 "Internal Medicine", "Pediatrics", "Obstetrics and Gynecology", "Dermatology", "Orthopedics",
                 "Ear, Nose and Throat", "Ophthalmology", "Cardiology", "Psychiatry", "Urology",
+                "Physical Therapy", "Neurology", "General Surgery", "Gastroenterology & Hepatology",
+                "Chest & Pulmonology", "Diabetes & Endocrinology", "Nephrology", "Clinical Nutrition",
+                "Plastic Surgery", "Andrology & Infertility", "Rheumatology", "Allergy & Immunology", "Oncology",
+                "Hematology", "Neurosurgery", "Speech Therapy", "Family Medicine",
                 "General Dentistry", "Orthodontics", "Pediatric Dentistry", "Endodontics", "Cosmetic Dentistry",
                 "Oral Surgery",
             ],
             order);
+
+        // Every branch is listed even when no doctor works in it: the list is the platform's, not a search result.
+        Assert.Contains(en.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "Speech Therapy" && !s.GetProperty("isDental").GetBoolean());
 
         // Each row says whether it is a dental branch, so the dashboard can show the chart and the dental consent
         // forms only in a clinic that works in one. Six rows carry it, and they are the six dental ids.
