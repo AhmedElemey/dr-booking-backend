@@ -327,7 +327,15 @@ public sealed class PaymentService(
             var live = appointment.Payments.Where(p => p.Status is PaymentStatus.Paid or PaymentStatus.Refunding).ToList();
             var depositPaid = live.Where(p => p.Kind == PaymentKind.Deposit).Sum(p => p.AmountEgp);
             var balance = total - depositPaid;
-            if (appointment.Status == AppointmentStatus.Cancelled || total <= 0 || live.Any(p => p.Kind != PaymentKind.Deposit) || balance <= 0)
+            // Cash is collected at the desk, once the patient is in the clinic: a booking nobody has arrived for is not
+            // paid before the visit (Ahmed, Dec 17, 2026). Checked in, in progress and completed are the three states the
+            // desk collects in; a pending, confirmed or cancelled visit is refused before the money is touched.
+            if (appointment.Status is not (AppointmentStatus.CheckedIn or AppointmentStatus.InProgress or AppointmentStatus.Completed))
+            {
+                throw new ApiException(ErrorCodes.PaymentBeforeVisit);
+            }
+
+            if (total <= 0 || live.Any(p => p.Kind != PaymentKind.Deposit) || balance <= 0)
             {
                 throw new ApiException(ErrorCodes.PaymentNotAllowed);
             }

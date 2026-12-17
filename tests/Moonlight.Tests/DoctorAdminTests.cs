@@ -25,6 +25,7 @@ public class DoctorAdminTests(PostgresFixture db) : Phase2TestBase(db)
         var service = await World.NewServiceAsync(doctor);
         var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, serviceId = service.Id });
         Assert.Equal(201, booked.StatusCode);
+        await ArrivedAsync(booked.Id);
         var paid = await Staff.PostAsync($"/api/v1/dashboard/appointments/{booked.Id}/mark-paid");
         Assert.Equal(200, paid.StatusCode);
         return booked.Id;
