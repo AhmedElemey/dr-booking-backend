@@ -595,4 +595,10 @@ public class HomeOffer
     public string? DecidedBy { get; set; }
 
     public DateTime? DecidedAt { get; set; }
+
+    /// <summary>
+    /// The console's short reason when it hides an offer, shown to the clinic in its dashboard. Null on approval, because
+    /// the clinic then knows why the offer is on the home screen.
+    /// </summary>
+    public string? DecisionNote { get; set; }
 }

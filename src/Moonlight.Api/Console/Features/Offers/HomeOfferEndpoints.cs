@@ -31,7 +31,12 @@ public sealed record HomeOfferRowDto(
     string? BannerUrl,
     DateTime CreatedAt,
     string? DecidedBy,
-    DateTime? DecidedAt);
+    DateTime? DecidedAt,
+    // The console's short reason when it hid the offer; the clinic reads it in its dashboard.
+    string? DecisionNote);
+
+/// <summary>The console's short reason for hiding an offer, which the clinic reads in its dashboard.</summary>
+public sealed record HomeOfferDecisionDto(string? Note);
 
 public sealed record HomeOfferOrderDto(int? SortOrder);
 
@@ -103,17 +108,28 @@ public sealed class HomeOfferAdminService(MoonlightDbContext db, CurrentUser cur
                 r.Offer.BannerUrl,
                 r.Offer.CreatedAt,
                 r.Offer.DecidedBy,
-                r.Offer.DecidedAt);
+                r.Offer.DecidedAt,
+                r.Offer.DecisionNote);
         }).ToList();
 
         return new PagedResult<HomeOfferRowDto>(items, page.Page, page.PageSize, total);
     }
 
-    public Task<HomeOfferRowDto> ApproveAsync(Guid id, CancellationToken ct) => DecideAsync(id, HomeOfferState.Approved, "offer.approved", ct);
+    public Task<HomeOfferRowDto> ApproveAsync(Guid id, CancellationToken ct) => DecideAsync(id, HomeOfferState.Approved, null, "offer.approved", ct);
 
-    public Task<HomeOfferRowDto> HideAsync(Guid id, CancellationToken ct) => DecideAsync(id, HomeOfferState.Hidden, "offer.hidden", ct);
+    /// <summary>
+    /// Hiding an offer needs a reason: the clinic made the offer, and "why not" is the one thing it cannot work out itself.
+    /// </summary>
+    public Task<HomeOfferRowDto> HideAsync(Guid id, string? note, CancellationToken ct)
+    {
+        var reason = (note ?? "").Trim();
+        new ValidationErrors()
+            .Require(reason.Length is > 0 and <= 300, "note", "Say in a line why the offer is not going on the home screen.")
+            .ThrowIfAny();
+        return DecideAsync(id, HomeOfferState.Hidden, reason, "offer.hidden", ct);
+    }
 
-    private async Task<HomeOfferRowDto> DecideAsync(Guid id, HomeOfferState state, string action, CancellationToken ct)
+    private async Task<HomeOfferRowDto> DecideAsync(Guid id, HomeOfferState state, string? note, string action, CancellationToken ct)
     {
         var offer = await LoadAsync(id, tracking: true, ct);
         if (offer.State != state)
@@ -131,12 +147,15 @@ public sealed class HomeOfferAdminService(MoonlightDbContext db, CurrentUser cur
             offer.State = state;
             offer.DecidedBy = actor;
             offer.DecidedAt = Now;
+            // The reason belongs to a refusal: an approval clears the one from before.
+            offer.DecisionNote = note;
             audit.Add(actor, action, offer.ClinicId, new
             {
                 offerId = offer.Id,
                 couponId = offer.CouponId,
                 from = from.ToString(),
                 to = state.ToString(),
+                note,
                 sortOrder = placedLast ? offer.SortOrder : (int?)null,
             });
             await db.SaveChangesAsync(ct);
@@ -233,7 +252,8 @@ public sealed class HomeOfferAdminService(MoonlightDbContext db, CurrentUser cur
             offer.Offer.BannerUrl,
             offer.Offer.CreatedAt,
             offer.Offer.DecidedBy,
-            offer.Offer.DecidedAt);
+            offer.Offer.DecidedAt,
+            offer.Offer.DecisionNote);
     }
 
     /// <summary>The console admin behind this call, as the audit trail names them: their email, never a bare id.</summary>
@@ -268,8 +288,9 @@ public static class HomeOfferEndpoints
         offers.MapPost("{id:guid}/approve", (Guid id, HomeOfferAdminService service, CancellationToken ct) =>
             service.ApproveAsync(id, ct));
 
-        offers.MapPost("{id:guid}/hide", (Guid id, HomeOfferAdminService service, CancellationToken ct) =>
-            service.HideAsync(id, ct));
+        // Hiding asks for the reason the clinic will read; approving needs none.
+        offers.MapPost("{id:guid}/hide", (Guid id, HomeOfferDecisionDto request, HomeOfferAdminService service, CancellationToken ct) =>
+            service.HideAsync(id, request.Note, ct));
 
         // Without a sortOrder the offer moves to the end of the list, which is what "show this next" means.
         offers.MapPost("{id:guid}/order", (Guid id, HomeOfferOrderDto request, HomeOfferAdminService service, CancellationToken ct) =>

@@ -646,6 +646,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(o => o.DecidedBy).HasMaxLength(320);
             e.HasOne<Coupon>().WithMany().HasForeignKey(o => o.CouponId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Clinic>().WithMany().HasForeignKey(o => o.ClinicId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(o => o.DecisionNote).HasMaxLength(300);
+
         });
 
         modelBuilder.Entity<RecallCampaign>(e =>
