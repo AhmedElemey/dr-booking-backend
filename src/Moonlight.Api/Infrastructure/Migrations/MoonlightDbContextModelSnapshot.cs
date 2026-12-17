@@ -1198,6 +1198,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(320)")
                         .HasColumnName("decided_by");
 
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("decision_note");
+
                     b.Property<DateTime?>("EndsAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ends_at");
