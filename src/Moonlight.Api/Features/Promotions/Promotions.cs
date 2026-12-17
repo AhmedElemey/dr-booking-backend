@@ -27,10 +27,12 @@ public static class CouponReasons
 
 public sealed record ValidateCouponDto(string? Code, Guid? DoctorId, Guid? ServiceId);
 
-// TotalEgp is null while the clinic's prices are hidden (clinic switch off or publicPrices off), like every other price a patient reads.
+// The amount a code is worth is the price by another name, so DiscountEgp and TotalEgp are both null while the clinic's
+// prices are hidden (the doctor's own switch, the clinic's, or publicPrices off): the patient is told the code applied and
+// nothing about what it is worth, like every other price he reads.
 // Code is the same machine code the booking answers with (COUPON_INVALID, COUPON_EXPIRED, ...), so a client shows one
 // sentence per failure instead of guessing from Reason; Reason stays for the finer detail.
-public sealed record CouponValidationDto(bool Valid, decimal DiscountEgp, decimal? TotalEgp, string? Reason, string? Code);
+public sealed record CouponValidationDto(bool Valid, decimal? DiscountEgp, decimal? TotalEgp, string? Reason, string? Code);
 
 // A code belongs to one clinic, so the public list names the clinic it was made for: the app shows that name
 // on the offer card and takes the patient into that clinic, where the code works.
@@ -294,7 +296,12 @@ public sealed partial class CouponService(
         }
 
         var pricesVisible = doctor.ShowPrices && doctor.Clinic!.ShowPrices && features.IsEnabled(FeatureKeys.PublicPrices, doctor.Clinic.Id);
-        return new CouponValidationDto(evaluation.Valid, evaluation.DiscountEgp, pricesVisible ? evaluation.Total : null, evaluation.Reason, evaluation.Valid ? null : CodeFor(evaluation.Reason!));
+        return new CouponValidationDto(
+            evaluation.Valid,
+            pricesVisible ? evaluation.DiscountEgp : null,
+            pricesVisible ? evaluation.Total : null,
+            evaluation.Reason,
+            evaluation.Valid ? null : CodeFor(evaluation.Reason!));
     }
 
     /// <summary>Checks a coupon for one booking. The doctor must have its Clinic loaded.</summary>
