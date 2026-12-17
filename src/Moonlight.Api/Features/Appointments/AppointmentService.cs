@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -36,6 +38,9 @@ public sealed class AppointmentService(
     ILogger<AppointmentService> logger)
 {
     private const string ActiveSlotIndex = "ux_appointments_active_slot";
+
+    // A list that takes longer than this is worth a line in the log, whether the time went to the count or the page.
+    private const double SlowListMilliseconds = 2000;
 
     private BookingOptions Booking => bookingOptions.Value;
 
@@ -210,8 +215,26 @@ public sealed class AppointmentService(
             }
         }
 
-        return await query.OrderBy(a => a.Slot!.StartsAt).ThenBy(a => a.Id).ToPagedAsync(
-            page, rows => Task.FromResult<IReadOnlyList<DashboardAppointmentDto>>(rows.Select(mapper.ToDashboardDto).ToList()), ct);
+        var ordered = query.OrderBy(a => a.Slot!.StartsAt).ThenBy(a => a.Id);
+        // The agenda was reported as a 500 after thirty seconds. Until its plan is read, the two halves are timed apart and
+        // written to the log, so the deployed instance says which one is slow, with the filters that were asked for.
+        var countStarted = Stopwatch.GetTimestamp();
+        var total = await ordered.CountAsync(ct);
+        var countMs = Stopwatch.GetElapsedTime(countStarted).TotalMilliseconds;
+        var pageStarted = Stopwatch.GetTimestamp();
+        // The row carries the visit's payments, and a single query would multiply the page by them; the split keeps the
+        // page at one row per visit. It is asked for here only: the other lists page without that collection.
+        var rows = await ordered.Skip(page.Skip).Take(page.PageSize).AsSplitQuery().ToListAsync(ct);
+        var pageMs = Stopwatch.GetElapsedTime(pageStarted).TotalMilliseconds;
+        if (countMs > SlowListMilliseconds || pageMs > SlowListMilliseconds)
+        {
+            logger.LogWarning(
+                "The dashboard appointments list was slow: count {CountMs} ms, page {PageMs} ms (page {Page} of {PageSize}, doctor {DoctorId}, status {Status}, {From}..{To}).",
+                Math.Round(countMs), Math.Round(pageMs), page.Page, page.PageSize, doctorId, status, from, to);
+        }
+
+        return new PagedResult<DashboardAppointmentDto>(
+            rows.Select(mapper.ToDashboardDto).ToList(), page.Page, page.PageSize, total);
     }
 
     public async Task<DashboardAppointmentDto> GetDashboardAsync(Guid id, CancellationToken ct)
