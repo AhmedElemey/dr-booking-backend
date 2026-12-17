@@ -12,6 +12,19 @@ public static class ReferenceData
     public static readonly Guid CosmeticId = Guid.Parse("a1000000-0000-0000-0000-000000000005");
     public static readonly Guid OralSurgeryId = Guid.Parse("a1000000-0000-0000-0000-000000000006");
 
+    // The platform is for every specialty: these ten are the general branches a patient can pick, and dentistry
+    // keeps its six branches above. The dental ids never change because existing doctors point at them.
+    public static readonly Guid InternalMedicineId = Guid.Parse("a1000000-0000-0000-0000-000000000101");
+    public static readonly Guid PediatricsId = Guid.Parse("a1000000-0000-0000-0000-000000000102");
+    public static readonly Guid DermatologyId = Guid.Parse("a1000000-0000-0000-0000-000000000103");
+    public static readonly Guid ObstetricsGynecologyId = Guid.Parse("a1000000-0000-0000-0000-000000000104");
+    public static readonly Guid OrthopedicsId = Guid.Parse("a1000000-0000-0000-0000-000000000105");
+    public static readonly Guid EarNoseThroatId = Guid.Parse("a1000000-0000-0000-0000-000000000106");
+    public static readonly Guid OphthalmologyId = Guid.Parse("a1000000-0000-0000-0000-000000000107");
+    public static readonly Guid CardiologyId = Guid.Parse("a1000000-0000-0000-0000-000000000108");
+    public static readonly Guid PsychiatryId = Guid.Parse("a1000000-0000-0000-0000-000000000109");
+    public static readonly Guid UrologyId = Guid.Parse("a1000000-0000-0000-0000-000000000110");
+
     public static readonly Specialty[] Specialties =
     [
         new() { Id = GeneralDentistryId, NameEn = "General Dentistry", NameAr = "طب الأسنان العام" },
@@ -20,6 +33,16 @@ public static class ReferenceData
         new() { Id = EndodonticsId, NameEn = "Endodontics", NameAr = "علاج الجذور" },
         new() { Id = CosmeticId, NameEn = "Cosmetic Dentistry", NameAr = "تجميل الأسنان" },
         new() { Id = OralSurgeryId, NameEn = "Oral Surgery", NameAr = "جراحة الفم" },
+        new() { Id = InternalMedicineId, NameEn = "Internal Medicine", NameAr = "الباطنة" },
+        new() { Id = PediatricsId, NameEn = "Pediatrics", NameAr = "طب الأطفال" },
+        new() { Id = DermatologyId, NameEn = "Dermatology", NameAr = "الجلدية" },
+        new() { Id = ObstetricsGynecologyId, NameEn = "Obstetrics and Gynecology", NameAr = "النساء والتوليد" },
+        new() { Id = OrthopedicsId, NameEn = "Orthopedics", NameAr = "العظام" },
+        new() { Id = EarNoseThroatId, NameEn = "Ear, Nose and Throat", NameAr = "الأنف والأذن والحنجرة" },
+        new() { Id = OphthalmologyId, NameEn = "Ophthalmology", NameAr = "العيون" },
+        new() { Id = CardiologyId, NameEn = "Cardiology", NameAr = "القلب" },
+        new() { Id = PsychiatryId, NameEn = "Psychiatry", NameAr = "الطب النفسي" },
+        new() { Id = UrologyId, NameEn = "Urology", NameAr = "المسالك البولية" },
     ];
 
     // The seeded city list a clinic's city must come from.

@@ -406,7 +406,7 @@ public static class ServiceRegistration
             {
                 Title = $"{clinic.Name.En} API",
                 Version = "v1",
-                Description = $"Dentist reservation platform for {clinic.Name.En}. Errors are RFC 7807 problem+json with a stable `code`.",
+                Description = $"Doctor booking platform for {clinic.Name.En}. Errors are RFC 7807 problem+json with a stable `code`.",
             });
             options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, $"{Assembly.GetExecutingAssembly().GetName().Name}.xml"));
             options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme

@@ -59,9 +59,14 @@ public class CatalogTests(CatalogFixture fixture) : IClassFixture<CatalogFixture
         var en = await anon.GetAsync("/api/v1/specialties", "en");
         var ar = await anon.GetAsync("/api/v1/specialties", "ar");
 
-        Assert.Equal(6, en.Body.GetArrayLength());
+        // Six dental branches and ten general ones: the platform is for every specialty, and the home chips are
+        // this list, so a short list here is what made the product look dental-only.
+        Assert.Equal(16, en.Body.GetArrayLength());
         Assert.Contains(en.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "Orthodontics");
         Assert.Contains(ar.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "تقويم الأسنان");
+        Assert.Contains(en.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "Internal Medicine");
+        Assert.Contains(ar.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "النساء والتوليد");
+        Assert.Contains(ar.Body.EnumerateArray(), s => s.GetProperty("name").GetString() == "المسالك البولية");
     }
 
     [Fact]
