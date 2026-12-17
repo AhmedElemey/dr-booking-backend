@@ -30,6 +30,9 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
         var clinic = doctor.Clinic!;
         var (local, zone) = Local(slot.StartsAt, clinic.Timezone);
         var price = PriceOf(a);
+        // A price the patient may not read is not a price: with the doctor's prices hidden the amount fields answer null,
+        // the way his card and the coupon check already do. The clinic's own view keeps the real numbers.
+        var pricesVisible = doctor.ShowPrices && clinic.ShowPrices && features.IsEnabled(FeatureKeys.PublicPrices, slot.ClinicId);
         return new AppointmentDto(
             a.Id,
             a.Status,
@@ -40,14 +43,14 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             zone,
             new DoctorRefDto(doctor.Id, doctor.Slug, lang.Pick(doctor.NameAr, doctor.NameEn), doctor.PhotoUrl),
             new ClinicRefDto(clinic.Id, lang.Pick(clinic.NameAr, clinic.NameEn), lang.Pick(clinic.AddressAr, clinic.AddressEn), clinic.Phone, clinic.Latitude, clinic.Longitude),
-            ToService(a.Service),
+            ToService(a.Service, pricesVisible),
             a.PatientNote,
             a.CancelledBy,
             a.CancelReason,
             a.Mode,
-            price,
-            a.DiscountEgp,
-            Math.Max(0, price - a.DiscountEgp),
+            pricesVisible ? price : null,
+            pricesVisible ? a.DiscountEgp : null,
+            pricesVisible ? Math.Max(0, price - a.DiscountEgp) : null,
             PaymentStatusOf(a),
             DepositRequiredOf(a, price),
             DepositPaidOf(a),
@@ -145,6 +148,6 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
         return (new DateTimeOffset(ClinicTime.ToLocal(utc, zone), offset), timezone);
     }
 
-    private ServiceRefDto? ToService(Service? s) =>
-        s is null ? null : new ServiceRefDto(s.Id, lang.Pick(s.NameAr, s.NameEn), s.DurationMinutes, s.PriceEgp);
+    private ServiceRefDto? ToService(Service? s, bool pricesVisible = true) =>
+        s is null ? null : new ServiceRefDto(s.Id, lang.Pick(s.NameAr, s.NameEn), s.DurationMinutes, pricesVisible ? s.PriceEgp : null);
 }
