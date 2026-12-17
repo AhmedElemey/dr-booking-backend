@@ -35,7 +35,10 @@ public sealed record PatientRefDto(Guid Id, string? FullName, string Phone);
 
 public sealed record DashboardDoctorRefDto(Guid Id, string Name);
 
-/// <summary>Patient-facing appointment. Doctor, clinic and times come from the slot.</summary>
+/// <summary>
+/// Patient-facing appointment. Doctor, clinic and times come from the slot. The amounts are null while the doctor hides
+/// his prices: the clinic's own view is <see cref="DashboardAppointmentDto"/> and keeps the real numbers.
+/// </summary>
 public sealed record AppointmentDto(
     Guid Id,
     AppointmentStatus Status,
@@ -51,9 +54,9 @@ public sealed record AppointmentDto(
     CancelledBy? CancelledBy,
     string? CancelReason,
     AppointmentMode Mode,
-    decimal PriceEgp,
-    decimal DiscountEgp,
-    decimal TotalEgp,
+    decimal? PriceEgp,
+    decimal? DiscountEgp,
+    decimal? TotalEgp,
     AppointmentPaymentStatus PaymentStatus,
     decimal DepositRequiredEgp,
     decimal DepositPaidEgp,

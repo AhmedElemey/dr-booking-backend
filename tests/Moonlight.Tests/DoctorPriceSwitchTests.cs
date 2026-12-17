@@ -92,6 +92,59 @@ public class DoctorPriceSwitchTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_patient_appointment_answers_no_amount_while_the_prices_are_hidden()
+    {
+        await SetFeeAsync(Doctor.Id, 250);
+        var patient = await World.NewPatientAsync();
+        var slot = await SlotAsync(TimeSpan.FromDays(1));
+
+        // While his prices show, the booking answer carries them.
+        var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, serviceId = Service.Id });
+        Assert.Equal(201, booked.StatusCode);
+        Assert.Equal(300m, booked["priceEgp"].GetDecimal());
+        Assert.Equal(300m, booked["totalEgp"].GetDecimal());
+        Assert.Equal(300m, booked["service"].GetProperty("priceEgp").GetDecimal());
+
+        var hidden = await DoctorSession.PutAsync($"{Route}/{Doctor.Id}", Body(Doctor, 250, false));
+        Assert.Equal(200, hidden.StatusCode);
+
+        // The three patient reads answer no amount: the details of that visit, the list it appears in, and the answer
+        // to a new booking.
+        AssertNoAmounts((await patient.GetAsync($"/api/v1/appointments/{booked.Id}")).Body);
+
+        var list = await patient.GetAsync("/api/v1/appointments");
+        Assert.Equal(200, list.StatusCode);
+        var row = list.Body.GetProperty("items").EnumerateArray().Single(a => a.GetProperty("id").GetGuid() == booked.Id);
+        AssertNoAmounts(row);
+
+        var second = await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(2))).Id, serviceId = Service.Id });
+        Assert.Equal(201, second.StatusCode);
+        AssertNoAmounts(second.Body);
+
+        // The status does not bring it back: once the visit is over, the patient's own reads still name no amount.
+        Factory.Clock.Advance(slot.StartsAt.AddHours(1) - Now);
+        Assert.Equal(200, (await Staff.PostAsync($"{Dash(booked.Id)}/complete")).StatusCode);
+        var past = await patient.GetAsync($"/api/v1/appointments/{booked.Id}");
+        Assert.Equal(200, past.StatusCode);
+        Assert.Equal("Completed", past["status"].GetString());
+        AssertNoAmounts(past.Body);
+
+        // The clinic still sees what it charges: the desk collects it.
+        var desk = await ClinicAdmin.GetAsync($"/api/v1/dashboard/appointments/{booked.Id}");
+        Assert.Equal(200, desk.StatusCode);
+        Assert.Equal(300m, desk["priceEgp"].GetDecimal());
+        Assert.Equal(300m, desk["totalEgp"].GetDecimal());
+    }
+
+    private static void AssertNoAmounts(System.Text.Json.JsonElement appointment)
+    {
+        Assert.Equal(JsonValueKind.Null, appointment.GetProperty("priceEgp").ValueKind);
+        Assert.Equal(JsonValueKind.Null, appointment.GetProperty("discountEgp").ValueKind);
+        Assert.Equal(JsonValueKind.Null, appointment.GetProperty("totalEgp").ValueKind);
+        Assert.Equal(JsonValueKind.Null, appointment.GetProperty("service").GetProperty("priceEgp").ValueKind);
+    }
+
+    [Fact]
     public async Task The_clinic_admin_sets_the_switch_for_any_doctor_and_reception_cannot_touch_it()
     {
         await SetFeeAsync(Doctor.Id, 250);
