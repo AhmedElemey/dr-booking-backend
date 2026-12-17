@@ -127,7 +127,7 @@ public class HomeOffersTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, (await console.PostAsync($"/api/v1/console/offers/{offerId}/approve")).StatusCode);
         Assert.Contains("HIDEABLE", await HomeCodesAsync());
 
-        Assert.Equal(200, (await console.PostAsync($"/api/v1/console/offers/{offerId}/hide")).StatusCode);
+        Assert.Equal(200, (await console.PostAsync($"/api/v1/console/offers/{offerId}/hide", new { note = "Not this week." })).StatusCode);
         Assert.DoesNotContain("HIDEABLE", await HomeCodesAsync());
         Assert.Contains("HIDEABLE", await ClinicCodesAsync());
 

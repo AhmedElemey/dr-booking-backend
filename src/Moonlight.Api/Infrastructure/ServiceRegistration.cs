@@ -232,6 +232,7 @@ public static class ServiceRegistration
         services.AddScoped<ChartService>();
         services.AddScoped<ReviewService>();
         services.AddScoped<CouponService>();
+        services.AddScoped<ClinicOffersService>();
         services.AddScoped<RecallService>();
         services.AddScoped<ReportService>();
         services.AddScoped<VideoService>();

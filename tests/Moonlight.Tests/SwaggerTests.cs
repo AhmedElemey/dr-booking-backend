@@ -142,6 +142,8 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "PUT /api/v1/dashboard/coupons/{id}",
         "DELETE /api/v1/dashboard/coupons/{id}",
         "GET /api/v1/dashboard/coupons/{id}/redemptions",
+        "GET /api/v1/dashboard/offers",
+        "POST /api/v1/dashboard/offers/{couponId}/request-home",
         "GET /api/v1/dashboard/recall-campaigns",
         "POST /api/v1/dashboard/recall-campaigns",
         "GET /api/v1/dashboard/recall-campaigns/{id}",

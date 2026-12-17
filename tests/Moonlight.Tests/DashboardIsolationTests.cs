@@ -48,6 +48,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/messages",
         "GET /api/v1/dashboard/reviews",
         "GET /api/v1/dashboard/coupons",
+        "GET /api/v1/dashboard/offers",
         "GET /api/v1/dashboard/recall-campaigns",
         "GET /api/v1/dashboard/waiting-list",
         "GET /api/v1/dashboard/holidays",
@@ -552,6 +553,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/coupons"] = s => s.GetAsync("/api/v1/dashboard/coupons"),
             ["POST /api/v1/dashboard/coupons"] = s => s.PostAsync("/api/v1/dashboard/coupons", couponBody),
             ["GET /api/v1/dashboard/coupons/{id}"] = s => s.GetAsync($"/api/v1/dashboard/coupons/{_couponB}"),
+            // The clinic's own offers: a list, so the proof is that none of clinic B's rows come back.
+            ["GET /api/v1/dashboard/offers"] = s => s.GetAsync("/api/v1/dashboard/offers"),
+            // Asking for the home screen on a coupon of another clinic is a 404, never a 400.
+            ["POST /api/v1/dashboard/offers/{couponId}/request-home"] = s =>
+                s.PostAsync($"/api/v1/dashboard/offers/{_couponB}/request-home", new { }),
             // A distinct code: the coupon of this run is already in clinic A, and a code is unique per clinic.
             ["PUT /api/v1/dashboard/coupons/{id}"] = s => s.PutAsync($"/api/v1/dashboard/coupons/{_couponB}", new Dictionary<string, object?>(couponBody) { ["code"] = $"ISOU{run}X20" }),
             ["DELETE /api/v1/dashboard/coupons/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/coupons/{_couponB}"),
