@@ -104,7 +104,29 @@ public class PlatformHomeOffersTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.False(home.AllClinics);
         Assert.Equal(1, home.Clinics);
 
-        // With no clinic taking promotions at all the home screen has nothing to show and answers the way it always has.
+        // The platform pays for this one, so no clinic's switch can take it off the home screen.
+        Disable(FeatureKeys.Promotions);
+        var stillThere = (await HomeAsync()).Single(h => h.Code == "PLATFORMSOME");
+        Assert.True(stillThere.Platform);
+        Assert.Equal(1, stillThere.Clinics);
+    }
+
+    [Fact]
+    public async Task A_platform_campaign_the_clinic_funds_stays_behind_the_clinics_switch()
+    {
+        Enable(FeatureKeys.Promotions);
+        var console = await NewPlatformCouponAsync("CLINICFUNDS", b =>
+        {
+            b["appliesToAllClinics"] = false;
+            b["clinicIds"] = new[] { Clinic.Id };
+            b["funding"] = "Clinic";
+        });
+
+        var offerId = await OfferIdAsync("CLINICFUNDS");
+        Assert.Equal(200, (await console.PostAsync($"/api/v1/console/offers/{offerId}/approve")).StatusCode);
+        Assert.Contains("CLINICFUNDS", (await HomeAsync()).Select(h => h.Code));
+
+        // The clinic pays for this discount, so its own switch decides whether the home screen shows it.
         Disable(FeatureKeys.Promotions);
         Assert.Equal(403, (await World.Anonymous().GetAsync("/api/v1/promotions/home", "en")).StatusCode);
     }
