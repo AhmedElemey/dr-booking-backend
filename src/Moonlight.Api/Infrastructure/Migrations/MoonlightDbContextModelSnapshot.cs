@@ -2413,42 +2413,42 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000001"),
                             NameAr = "طب الأسنان العام",
                             NameEn = "General Dentistry",
-                            SortOrder = 20
+                            SortOrder = 100
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000002"),
                             NameAr = "تقويم الأسنان",
                             NameEn = "Orthodontics",
-                            SortOrder = 21
+                            SortOrder = 101
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000003"),
                             NameAr = "طب أسنان الأطفال",
                             NameEn = "Pediatric Dentistry",
-                            SortOrder = 22
+                            SortOrder = 102
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000004"),
                             NameAr = "علاج الجذور",
                             NameEn = "Endodontics",
-                            SortOrder = 23
+                            SortOrder = 103
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000005"),
                             NameAr = "تجميل الأسنان",
                             NameEn = "Cosmetic Dentistry",
-                            SortOrder = 24
+                            SortOrder = 104
                         },
                         new
                         {
                             Id = new Guid("a1000000-0000-0000-0000-000000000006"),
                             NameAr = "جراحة الفم",
                             NameEn = "Oral Surgery",
-                            SortOrder = 25
+                            SortOrder = 105
                         },
                         new
                         {
@@ -2519,6 +2519,125 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             NameAr = "المسالك البولية",
                             NameEn = "Urology",
                             SortOrder = 19
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000111"),
+                            NameAr = "العلاج الطبيعي",
+                            NameEn = "Physical Therapy",
+                            SortOrder = 30
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000112"),
+                            NameAr = "المخ والأعصاب",
+                            NameEn = "Neurology",
+                            SortOrder = 31
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000113"),
+                            NameAr = "الجراحة العامة",
+                            NameEn = "General Surgery",
+                            SortOrder = 32
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000114"),
+                            NameAr = "الجهاز الهضمي والكبد",
+                            NameEn = "Gastroenterology & Hepatology",
+                            SortOrder = 33
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000115"),
+                            NameAr = "الصدر",
+                            NameEn = "Chest & Pulmonology",
+                            SortOrder = 34
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000116"),
+                            NameAr = "السكر والغدد الصماء",
+                            NameEn = "Diabetes & Endocrinology",
+                            SortOrder = 35
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000117"),
+                            NameAr = "الكلى",
+                            NameEn = "Nephrology",
+                            SortOrder = 36
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000118"),
+                            NameAr = "التغذية العلاجية",
+                            NameEn = "Clinical Nutrition",
+                            SortOrder = 37
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000119"),
+                            NameAr = "جراحة التجميل",
+                            NameEn = "Plastic Surgery",
+                            SortOrder = 38
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000120"),
+                            NameAr = "الذكورة والعقم",
+                            NameEn = "Andrology & Infertility",
+                            SortOrder = 39
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000121"),
+                            NameAr = "الروماتيزم",
+                            NameEn = "Rheumatology",
+                            SortOrder = 40
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000122"),
+                            NameAr = "الحساسية والمناعة",
+                            NameEn = "Allergy & Immunology",
+                            SortOrder = 41
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000123"),
+                            NameAr = "الأورام",
+                            NameEn = "Oncology",
+                            SortOrder = 42
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000124"),
+                            NameAr = "أمراض الدم",
+                            NameEn = "Hematology",
+                            SortOrder = 43
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000125"),
+                            NameAr = "جراحة المخ والأعصاب",
+                            NameEn = "Neurosurgery",
+                            SortOrder = 44
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000126"),
+                            NameAr = "التخاطب",
+                            NameEn = "Speech Therapy",
+                            SortOrder = 45
+                        },
+                        new
+                        {
+                            Id = new Guid("a1000000-0000-0000-0000-000000000127"),
+                            NameAr = "طب الأسرة",
+                            NameEn = "Family Medicine",
+                            SortOrder = 46
                         });
                 });
 

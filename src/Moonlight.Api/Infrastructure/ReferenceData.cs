@@ -25,6 +25,27 @@ public static class ReferenceData
     public static readonly Guid PsychiatryId = Guid.Parse("a1000000-0000-0000-0000-000000000109");
     public static readonly Guid UrologyId = Guid.Parse("a1000000-0000-0000-0000-000000000110");
 
+    // The branches Ahmed added on Dec 17, 2026, in the order he named them. They sit after the ten general branches and
+    // before the dental ones, and none of them is a dental branch: a clinic that works in one of these keeps the plain
+    // records, not the chart.
+    public static readonly Guid PhysicalTherapyId = Guid.Parse("a1000000-0000-0000-0000-000000000111");
+    public static readonly Guid NeurologyId = Guid.Parse("a1000000-0000-0000-0000-000000000112");
+    public static readonly Guid GeneralSurgeryId = Guid.Parse("a1000000-0000-0000-0000-000000000113");
+    public static readonly Guid GastroenterologyId = Guid.Parse("a1000000-0000-0000-0000-000000000114");
+    public static readonly Guid ChestId = Guid.Parse("a1000000-0000-0000-0000-000000000115");
+    public static readonly Guid EndocrinologyId = Guid.Parse("a1000000-0000-0000-0000-000000000116");
+    public static readonly Guid NephrologyId = Guid.Parse("a1000000-0000-0000-0000-000000000117");
+    public static readonly Guid ClinicalNutritionId = Guid.Parse("a1000000-0000-0000-0000-000000000118");
+    public static readonly Guid PlasticSurgeryId = Guid.Parse("a1000000-0000-0000-0000-000000000119");
+    public static readonly Guid AndrologyId = Guid.Parse("a1000000-0000-0000-0000-000000000120");
+    public static readonly Guid RheumatologyId = Guid.Parse("a1000000-0000-0000-0000-000000000121");
+    public static readonly Guid AllergyImmunologyId = Guid.Parse("a1000000-0000-0000-0000-000000000122");
+    public static readonly Guid OncologyId = Guid.Parse("a1000000-0000-0000-0000-000000000123");
+    public static readonly Guid HematologyId = Guid.Parse("a1000000-0000-0000-0000-000000000124");
+    public static readonly Guid NeurosurgeryId = Guid.Parse("a1000000-0000-0000-0000-000000000125");
+    public static readonly Guid SpeechTherapyId = Guid.Parse("a1000000-0000-0000-0000-000000000126");
+    public static readonly Guid FamilyMedicineId = Guid.Parse("a1000000-0000-0000-0000-000000000127");
+
     // The dental branches: the chart and the dental consent forms belong to a clinic that works in one of these, and
     // nothing else. Kept as a set so a client can ask one question instead of matching names.
     public static readonly Guid[] DentalSpecialtyIds =
@@ -36,12 +57,12 @@ public static class ReferenceData
 
     public static readonly Specialty[] Specialties =
     [
-        new() { Id = GeneralDentistryId, NameEn = "General Dentistry", NameAr = "طب الأسنان العام", SortOrder = 20 },
-        new() { Id = OrthodonticsId, NameEn = "Orthodontics", NameAr = "تقويم الأسنان", SortOrder = 21 },
-        new() { Id = PediatricId, NameEn = "Pediatric Dentistry", NameAr = "طب أسنان الأطفال", SortOrder = 22 },
-        new() { Id = EndodonticsId, NameEn = "Endodontics", NameAr = "علاج الجذور", SortOrder = 23 },
-        new() { Id = CosmeticId, NameEn = "Cosmetic Dentistry", NameAr = "تجميل الأسنان", SortOrder = 24 },
-        new() { Id = OralSurgeryId, NameEn = "Oral Surgery", NameAr = "جراحة الفم", SortOrder = 25 },
+        new() { Id = GeneralDentistryId, NameEn = "General Dentistry", NameAr = "طب الأسنان العام", SortOrder = 100 },
+        new() { Id = OrthodonticsId, NameEn = "Orthodontics", NameAr = "تقويم الأسنان", SortOrder = 101 },
+        new() { Id = PediatricId, NameEn = "Pediatric Dentistry", NameAr = "طب أسنان الأطفال", SortOrder = 102 },
+        new() { Id = EndodonticsId, NameEn = "Endodontics", NameAr = "علاج الجذور", SortOrder = 103 },
+        new() { Id = CosmeticId, NameEn = "Cosmetic Dentistry", NameAr = "تجميل الأسنان", SortOrder = 104 },
+        new() { Id = OralSurgeryId, NameEn = "Oral Surgery", NameAr = "جراحة الفم", SortOrder = 105 },
         new() { Id = InternalMedicineId, NameEn = "Internal Medicine", NameAr = "الباطنة", SortOrder = 10 },
         new() { Id = PediatricsId, NameEn = "Pediatrics", NameAr = "طب الأطفال", SortOrder = 11 },
         new() { Id = DermatologyId, NameEn = "Dermatology", NameAr = "الجلدية", SortOrder = 13 },
@@ -52,6 +73,23 @@ public static class ReferenceData
         new() { Id = CardiologyId, NameEn = "Cardiology", NameAr = "القلب", SortOrder = 17 },
         new() { Id = PsychiatryId, NameEn = "Psychiatry", NameAr = "الطب النفسي", SortOrder = 18 },
         new() { Id = UrologyId, NameEn = "Urology", NameAr = "المسالك البولية", SortOrder = 19 },
+        new() { Id = PhysicalTherapyId, NameEn = "Physical Therapy", NameAr = "العلاج الطبيعي", SortOrder = 30 },
+        new() { Id = NeurologyId, NameEn = "Neurology", NameAr = "المخ والأعصاب", SortOrder = 31 },
+        new() { Id = GeneralSurgeryId, NameEn = "General Surgery", NameAr = "الجراحة العامة", SortOrder = 32 },
+        new() { Id = GastroenterologyId, NameEn = "Gastroenterology & Hepatology", NameAr = "الجهاز الهضمي والكبد", SortOrder = 33 },
+        new() { Id = ChestId, NameEn = "Chest & Pulmonology", NameAr = "الصدر", SortOrder = 34 },
+        new() { Id = EndocrinologyId, NameEn = "Diabetes & Endocrinology", NameAr = "السكر والغدد الصماء", SortOrder = 35 },
+        new() { Id = NephrologyId, NameEn = "Nephrology", NameAr = "الكلى", SortOrder = 36 },
+        new() { Id = ClinicalNutritionId, NameEn = "Clinical Nutrition", NameAr = "التغذية العلاجية", SortOrder = 37 },
+        new() { Id = PlasticSurgeryId, NameEn = "Plastic Surgery", NameAr = "جراحة التجميل", SortOrder = 38 },
+        new() { Id = AndrologyId, NameEn = "Andrology & Infertility", NameAr = "الذكورة والعقم", SortOrder = 39 },
+        new() { Id = RheumatologyId, NameEn = "Rheumatology", NameAr = "الروماتيزم", SortOrder = 40 },
+        new() { Id = AllergyImmunologyId, NameEn = "Allergy & Immunology", NameAr = "الحساسية والمناعة", SortOrder = 41 },
+        new() { Id = OncologyId, NameEn = "Oncology", NameAr = "الأورام", SortOrder = 42 },
+        new() { Id = HematologyId, NameEn = "Hematology", NameAr = "أمراض الدم", SortOrder = 43 },
+        new() { Id = NeurosurgeryId, NameEn = "Neurosurgery", NameAr = "جراحة المخ والأعصاب", SortOrder = 44 },
+        new() { Id = SpeechTherapyId, NameEn = "Speech Therapy", NameAr = "التخاطب", SortOrder = 45 },
+        new() { Id = FamilyMedicineId, NameEn = "Family Medicine", NameAr = "طب الأسرة", SortOrder = 46 },
     ];
 
     // The seeded city list a clinic's city must come from.
