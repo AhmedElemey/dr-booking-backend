@@ -31,7 +31,8 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
         var (local, zone) = Local(slot.StartsAt, clinic.Timezone);
         var price = PriceOf(a);
         // A price the patient may not read is not a price: with the doctor's prices hidden the amount fields answer null,
-        // the way his card and the coupon check already do. The clinic's own view keeps the real numbers.
+        // the way his card and the coupon check already do. It does not depend on the visit's status or on whether it was
+        // paid, and the clinic's own view keeps the real numbers.
         var pricesVisible = doctor.ShowPrices && clinic.ShowPrices && features.IsEnabled(FeatureKeys.PublicPrices, slot.ClinicId);
         return new AppointmentDto(
             a.Id,
