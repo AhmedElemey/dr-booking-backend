@@ -83,7 +83,7 @@ public sealed class ChartService(MoonlightDbContext db, CurrentUser current, Das
             var appointment = await scope.Appointments().AsNoTracking()
                 .Where(a => a.Id == appointmentId && a.PatientUserId == userId)
                 .Select(a => new { a.Slot!.DoctorId }).FirstOrDefaultAsync(ct)
-                ?? throw ApiException.Validation("appointmentId", "The appointment does not belong to this patient.");
+                ?? throw ApiException.Validation("appointmentId", "This appointment is not one of yours.");
             doctorId ??= appointment.DoctorId;
         }
 
