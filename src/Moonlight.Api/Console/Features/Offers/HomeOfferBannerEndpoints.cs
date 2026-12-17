@@ -93,6 +93,9 @@ public static class HomeOfferBannerEndpoints
         // The banner on top of the offer card: multipart field "file", jpeg/png/webp, at most 2 MB.
         banners.MapPost("{id:guid}/banner", async (Guid id, IFormFile? file, HomeOfferBannerService service, HttpRequest request, CancellationToken ct) =>
             await service.UploadAsync(id, file, $"{request.Scheme}://{request.Host}", ct))
+            // This is a token-authenticated JSON API with no browser form on this route, so there is no antiforgery
+            // middleware to validate the upload; without this the minimal API refuses the endpoint when it is called.
+            .DisableAntiforgery()
             .Accepts<IFormFile>("multipart/form-data")
             .Produces<OfferBannerDto>(StatusCodes.Status200OK, MediaTypeNames.Application.Json);
 
