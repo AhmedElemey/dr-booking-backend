@@ -97,6 +97,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<CouponRedemption> CouponRedemptions => Set<CouponRedemption>();
 
+    public DbSet<HomeOffer> HomeOffers => Set<HomeOffer>();
+
     public DbSet<RecallCampaign> RecallCampaigns => Set<RecallCampaign>();
 
     public DbSet<RecallSend> RecallSends => Set<RecallSend>();
@@ -633,6 +635,19 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<User>().WithMany().HasForeignKey(r => r.PatientUserId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<HomeOffer>(e =>
+        {
+            // One row per coupon: a coupon is on the home screen once, or not at all.
+            e.HasIndex(o => o.CouponId).IsUnique();
+            e.HasIndex(o => new { o.State, o.SortOrder });
+            e.HasIndex(o => o.ClinicId);
+            e.Property(o => o.State).HasConversion<string>().HasMaxLength(20);
+            e.Property(o => o.BannerUrl).HasMaxLength(400);
+            e.Property(o => o.DecidedBy).HasMaxLength(320);
+            e.HasOne<Coupon>().WithMany().HasForeignKey(o => o.CouponId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(o => o.ClinicId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<RecallCampaign>(e =>
         {
             e.Property(c => c.Name).HasMaxLength(200);
@@ -704,6 +719,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<Review>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WaitingListEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Coupon>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<HomeOffer>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<PatientRecordEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ToothEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<OutboundMessage>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);

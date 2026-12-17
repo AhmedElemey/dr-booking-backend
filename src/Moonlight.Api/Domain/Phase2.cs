@@ -554,3 +554,45 @@ public class ToothEntry
 
     public DateTime UpdatedAt { get; set; }
 }
+
+/// <summary>Where a clinic's offer stands on the platform home screen. The coupon keeps working in booking whatever this says.</summary>
+public enum HomeOfferState
+{
+    Pending,
+    Approved,
+    Hidden,
+}
+
+/// <summary>
+/// One clinic offer's place on the home screen: whether it shows there, in what order, and from when to when. The coupon
+/// keeps its own validity dates; this row only decides display, so hiding an offer never changes the discount it carries.
+/// </summary>
+public class HomeOffer
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid CouponId { get; set; }
+
+    // The coupon's clinic, copied here so the row is clinic-owned like every other row and the clinic scope filter applies.
+    public Guid? ClinicId { get; set; }
+
+    public HomeOfferState State { get; set; } = HomeOfferState.Pending;
+
+    // The console's own order: lower first. Ties fall to the newest row.
+    public int SortOrder { get; set; }
+
+    // Display window only, independent of the coupon's own dates. Null on either side is open-ended.
+    public DateTime? StartsAt { get; set; }
+
+    public DateTime? EndsAt { get; set; }
+
+    /// <summary>Optional banner, stored like doctor photos. Null keeps the card the app and the site draw today.</summary>
+    public string? BannerUrl { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    // Who decided the current state, as the console audit trail names them (their email).
+    public string? DecidedBy { get; set; }
+
+    public DateTime? DecidedAt { get; set; }
+}
