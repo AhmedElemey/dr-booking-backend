@@ -16,6 +16,9 @@ public static class ClinicAudit
     /// <summary>A person's membership of the clinic, which is not a staff row and outlives neither.</summary>
     public const string MembershipEntity = "membership";
 
+    /// <summary>A doctor row: adding one to the clinic is a change to look back at.</summary>
+    public const string DoctorEntity = "doctor";
+
     /// <summary>An advance is audited as its own row, not as part of the staff record it was given to.</summary>
     public const string AdvanceEntity = "staffAdvance";
 

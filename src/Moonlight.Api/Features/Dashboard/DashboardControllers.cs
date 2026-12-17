@@ -28,6 +28,21 @@ public class DashboardDoctorsController(DoctorManagementService doctors) : Contr
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<ManagedDoctorDto> Get(Guid id, CancellationToken ct) => doctors.GetAsync(id, ct);
 
+    /// <summary>
+    /// Add a doctor to the caller's own clinic (the clinic admin only): phone, name, specialty and fee, no console. A
+    /// number that already belongs to a doctor joins this clinic as a membership with no new account, and a new doctor
+    /// starts unpublished until the admin publishes him.
+    /// </summary>
+    [HttpPost]
+    [ProducesResponseType(typeof(ManagedDoctorDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Create(CreateManagedDoctorDto request, CancellationToken ct)
+    {
+        var created = await doctors.CreateAsync(request, ct);
+        return Created($"/api/v1/dashboard/doctors/{created.Id}", created);
+    }
+
     /// <summary>Update a doctor: his name, bio, specialty, fee and publish state (the clinic admin, or the doctor himself).</summary>
     [HttpPut("{id:guid}")]
     [ProducesResponseType(typeof(ManagedDoctorDto), StatusCodes.Status200OK)]
