@@ -298,8 +298,11 @@ public sealed class AuthService(
             return [];
         }
 
+        // Only a doctor has a doctor row: reception and the clinic admin are members of the clinic with no profile of
+        // their own, so their membership answers no doctor id at all. A zero GUID is not an id: a client that reads it as
+        // one asks for a doctor nobody has.
         var doctorIds = await db.Doctors.Where(d => d.UserId == user.Id)
-            .ToDictionaryAsync(d => d.ClinicId, d => d.Id, ct);
+            .ToDictionaryAsync(d => d.ClinicId, d => (Guid?)d.Id, ct);
         return rows
             .Select(m => new MembershipDto(m.ClinicId, m.NameAr, m.NameEn, m.Role, m.IsClinicAdmin, doctorIds.GetValueOrDefault(m.ClinicId)))
             .ToList();

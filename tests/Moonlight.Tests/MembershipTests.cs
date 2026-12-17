@@ -59,6 +59,8 @@ public class MembershipTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(Clinic.Id, memberships[0].GetProperty("clinicId").GetGuid());
         Assert.Equal("ClinicStaff", memberships[0].GetProperty("role").GetString());
         Assert.False(memberships[0].GetProperty("isClinicAdmin").GetBoolean());
+        // Reception has no doctor profile, so the membership answers no doctor id: not a zero GUID.
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, memberships[0].GetProperty("doctorId").ValueKind);
 
         var clinic = await AsNewClient(session, refreshed).GetAsync("/api/v1/dashboard/clinic");
         Assert.Equal(200, clinic.StatusCode);
