@@ -1098,6 +1098,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("photo_url");
 
+                    b.Property<bool>("ShowPrices")
+                        .HasColumnType("boolean")
+                        .HasColumnName("show_prices");
+
                     b.Property<string>("Slug")
                         .IsRequired()
                         .HasMaxLength(200)

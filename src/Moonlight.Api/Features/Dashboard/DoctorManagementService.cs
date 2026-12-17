@@ -81,12 +81,13 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
         doctor.SpecialtyId = request.SpecialtyId!.Value;
         doctor.IsPublished = request.IsPublished ?? doctor.IsPublished;
         doctor.OffersVideo = request.OffersVideo ?? doctor.OffersVideo;
+        doctor.ShowPrices = request.ShowPrices ?? doctor.ShowPrices;
         await db.SaveChangesAsync(ct);
         return await ToDtoAsync(doctor, ct);
     }
 
-    // What a doctor may change about himself: his bio and his specialty. The fee, his name, his years and whether he is
-    // published are the clinic's; a form that sends them back unchanged is not a change and passes.
+    // What a doctor may change about himself: his bio, his specialty, and whether his prices show. The fee, his name, his
+    // years and whether he is published are the clinic's; a form that sends them back unchanged is not a change and passes.
     private static void EnsureDoctorEditsOnlyHisOwnWords(Doctor doctor, UpdateDoctorDto request)
     {
         // The fee and the years are compared as they arrive, null included: leaving them out would otherwise clear the
@@ -225,7 +226,7 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
     }
 
     private static ManagedDoctorDto ToDto(Doctor d, IReadOnlyList<InsuranceProviderRefDto> accepted) => new(
-        d.Id, d.ClinicId, d.UserId, d.SpecialtyId, d.Slug, d.NameAr, d.NameEn, d.BioAr, d.BioEn, d.PhotoUrl, d.YearsExperience, d.ConsultationFeeEgp, d.IsPublished, d.OffersVideo, accepted);
+        d.Id, d.ClinicId, d.UserId, d.SpecialtyId, d.Slug, d.NameAr, d.NameEn, d.BioAr, d.BioEn, d.PhotoUrl, d.YearsExperience, d.ConsultationFeeEgp, d.IsPublished, d.OffersVideo, accepted, d.ShowPrices);
 
     private static ManagedServiceDto ToDto(Service s) => new(s.Id, s.NameAr, s.NameEn, s.DurationMinutes, s.PriceEgp, s.IsActive);
 }

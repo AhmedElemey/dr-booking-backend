@@ -164,8 +164,8 @@ public sealed class CatalogService(
                 clinic.Longitude,
                 clinic.Timezone),
             doctor.YearsExperience,
-            PricesVisible(clinic) ? doctor.ConsultationFeeEgp : null,
-            services.Select(s => new PublicServiceDto(s.Id, lang.Pick(s.NameAr, s.NameEn), s.DurationMinutes, PricesVisible(clinic) ? s.PriceEgp : null)).ToList(),
+            PricesVisible(doctor) ? doctor.ConsultationFeeEgp : null,
+            services.Select(s => new PublicServiceDto(s.Id, lang.Pick(s.NameAr, s.NameEn), s.DurationMinutes, PricesVisible(doctor) ? s.PriceEgp : null)).ToList(),
             OffersVideoPublic(doctor),
             accepted.GetValueOrDefault(doctor.Id) ?? [],
             ratings.GetValueOrDefault(doctor.Id));
@@ -289,6 +289,10 @@ public sealed class CatalogService(
     // Prices show only when the clinic keeps its own switch on and the platform admin's publicPrices feature is on for it.
     private bool PricesVisible(Clinic clinic) => clinic.ShowPrices && features.IsEnabled(FeatureKeys.PublicPrices, clinic.Id);
 
+    // A doctor may hide his own prices on top of that. The clinic's switch and the platform's win: either of them being
+    // off hides every price in that clinic whatever the doctor chose.
+    private bool PricesVisible(Doctor doctor) => doctor.ShowPrices && PricesVisible(doctor.Clinic!);
+
     // The nearest slot each card could book, so a list can say when the doctor is next free without a request per card.
     // The rules are the slots endpoint's own: open slots only, past the booking lead time, and never a date the clinic
     // keeps closed for a holiday.
@@ -346,7 +350,7 @@ public sealed class CatalogService(
         new SpecialtyDto(d.Specialty!.Id, lang.Pick(d.Specialty.NameAr, d.Specialty.NameEn), ReferenceData.IsDentalSpecialty(d.Specialty.Id)),
         new ClinicSummaryDto(d.Clinic!.Id, d.Clinic.Slug, lang.Pick(d.Clinic.NameAr, d.Clinic.NameEn), d.Clinic.City),
         d.YearsExperience,
-        PricesVisible(d.Clinic!) ? d.ConsultationFeeEgp : null,
+        PricesVisible(d) ? d.ConsultationFeeEgp : null,
         OffersVideoPublic(d),
         accepted,
         rating,
