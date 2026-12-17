@@ -33,7 +33,11 @@ public sealed record HomeOfferRowDto(
     string? DecidedBy,
     DateTime? DecidedAt,
     // The console's short reason when it hid the offer; the clinic reads it in its dashboard.
-    string? DecisionNote);
+    string? DecisionNote,
+    // A platform coupon has no clinic: the row says how many clinics it reaches instead of naming one.
+    bool PlatformOffer = false,
+    bool AppliesToAllClinics = false,
+    int ClinicCount = 0);
 
 /// <summary>The console's short reason for hiding an offer, which the clinic reads in its dashboard.</summary>
 public sealed record HomeOfferDecisionDto(string? Note);
@@ -80,6 +84,7 @@ public sealed class HomeOfferAdminService(MoonlightDbContext db, CurrentUser cur
             .Where(c => clinicIds.Contains(c.Id))
             .Select(c => new { c.Id, c.NameAr, c.NameEn, c.Slug })
             .ToDictionaryAsync(c => c.Id, ct);
+        var reaches = await PlatformReachAsync(rows.Where(r => r.Coupon.ClinicId is null).Select(r => r.Coupon.Id), ct);
 
         var items = rows.Select(r =>
         {
@@ -109,7 +114,10 @@ public sealed class HomeOfferAdminService(MoonlightDbContext db, CurrentUser cur
                 r.Offer.CreatedAt,
                 r.Offer.DecidedBy,
                 r.Offer.DecidedAt,
-                r.Offer.DecisionNote);
+                r.Offer.DecisionNote,
+                r.Coupon.ClinicId is null,
+                r.Coupon.ClinicId is null && r.Coupon.AppliesToAllClinics,
+                r.Coupon.ClinicId is null ? reaches.GetValueOrDefault(r.Coupon.Id) : 0);
         }).ToList();
 
         return new PagedResult<HomeOfferRowDto>(items, page.Page, page.PageSize, total);
@@ -220,6 +228,19 @@ public sealed class HomeOfferAdminService(MoonlightDbContext db, CurrentUser cur
         return await query.FirstOrDefaultAsync(o => o.Id == id, ct) ?? throw ApiException.NotFound();
     }
 
+    // How many clinics each platform coupon reaches; the console's row says it instead of naming one clinic.
+    private async Task<Dictionary<Guid, int>> PlatformReachAsync(IEnumerable<Guid> couponIds, CancellationToken ct)
+    {
+        var ids = couponIds.Distinct().ToList();
+        return ids.Count == 0
+            ? []
+            : await db.CouponClinics.AsNoTracking()
+                .Where(c => ids.Contains(c.CouponId))
+                .GroupBy(c => c.CouponId)
+                .Select(g => new { CouponId = g.Key, Clinics = g.Count() })
+                .ToDictionaryAsync(x => x.CouponId, x => x.Clinics, ct);
+    }
+
     private async Task<HomeOfferRowDto> RowAsync(Guid id, CancellationToken ct)
     {
         var offer = await db.HomeOffers.AsNoTracking()
@@ -229,6 +250,7 @@ public sealed class HomeOfferAdminService(MoonlightDbContext db, CurrentUser cur
             ? await db.Clinics.AsNoTracking().Where(c => c.Id == clinicId).Select(c => new { c.Id, c.NameAr, c.NameEn, c.Slug }).FirstOrDefaultAsync(ct)
             : null;
         var coupon = offer.Coupon;
+        var reaches = await PlatformReachAsync(coupon.ClinicId is null ? [coupon.Id] : [], ct);
         return new HomeOfferRowDto(
             offer.Offer.Id,
             coupon.Id,
@@ -253,7 +275,10 @@ public sealed class HomeOfferAdminService(MoonlightDbContext db, CurrentUser cur
             offer.Offer.CreatedAt,
             offer.Offer.DecidedBy,
             offer.Offer.DecidedAt,
-            offer.Offer.DecisionNote);
+            offer.Offer.DecisionNote,
+            coupon.ClinicId is null,
+            coupon.ClinicId is null && coupon.AppliesToAllClinics,
+            coupon.ClinicId is null ? reaches.GetValueOrDefault(coupon.Id) : 0);
     }
 
     /// <summary>The console admin behind this call, as the audit trail names them: their email, never a bare id.</summary>

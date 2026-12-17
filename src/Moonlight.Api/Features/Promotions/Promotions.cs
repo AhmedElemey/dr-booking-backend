@@ -47,7 +47,12 @@ public sealed record PromotionDto(
     string? ClinicName,
     string? ClinicSlug,
     // The offer's banner on the home screen, when the console has given it one. Null keeps the plain card.
-    string? ImageUrl = null);
+    string? ImageUrl = null,
+    // True when the platform runs the coupon rather than a clinic: the card names the platform and the clinics it reaches
+    // instead of one clinic, and it takes the patient to the doctors search.
+    bool PlatformOffer = false,
+    bool AppliesToAllClinics = false,
+    int ClinicCount = 0);
 
 public sealed record CouponDto(
     Guid Id,
@@ -173,23 +178,45 @@ public sealed partial class CouponService(
             .Where(o => o.State == HomeOfferState.Approved)
             .Where(o => o.StartsAt == null || o.StartsAt <= now)
             .Where(o => o.EndsAt == null || o.EndsAt >= now)
-            .Where(o => o.ClinicId != null && enabled.Contains(o.ClinicId!.Value))
+            // A clinic's own offer needs that clinic's promotions switch on. A platform offer belongs to no clinic, so it
+            // is kept below, once the clinics its coupon reaches are known.
+            .Where(o => o.ClinicId == null || enabled.Contains(o.ClinicId.Value))
             .Join(db.Coupons.AsNoTracking(), o => o.CouponId, c => c.Id, (o, c) => new { Offer = o, Coupon = c })
             .Where(x => x.Coupon.IsPublic && x.Coupon.IsActive && x.Coupon.ValidFrom <= today && x.Coupon.ValidTo >= today)
             .Where(x => x.Coupon.MaxRedemptions == null || x.Coupon.RedemptionsCount < x.Coupon.MaxRedemptions)
+            .ToListAsync(ct);
+
+        // How many clinics with promotions on each platform coupon reaches; a coupon whose clinics all have the switch off
+        // is not a campaign the home screen can show.
+        var platformIds = rows.Where(x => x.Coupon.ClinicId is null).Select(x => x.Coupon.Id).Distinct().ToList();
+        var reached = platformIds.Count == 0
+            ? []
+            : await db.CouponClinics.AsNoTracking()
+                .Where(c => platformIds.Contains(c.CouponId) && enabled.Contains(c.ClinicId))
+                .GroupBy(c => c.CouponId)
+                .Select(g => new { CouponId = g.Key, Clinics = g.Count() })
+                .ToDictionaryAsync(x => x.CouponId, x => x.Clinics, ct);
+
+        var shown = rows
+            .Where(x => x.Coupon.ClinicId is not null
+                || (x.Coupon.AppliesToAllClinics ? enabled.Count > 0 : reached.GetValueOrDefault(x.Coupon.Id) > 0))
             // The console's order first; two offers the console left on the same number fall to the newest.
             .OrderBy(x => x.Offer.SortOrder).ThenByDescending(x => x.Offer.CreatedAt).ThenBy(x => x.Coupon.Code)
-            .ToListAsync(ct);
+            .ToList();
 
         var clinics = await db.Clinics.AsNoTracking()
             .Where(c => enabled.Contains(c.Id))
             .Select(c => new { c.Id, c.NameAr, c.NameEn, c.Slug })
             .ToDictionaryAsync(c => c.Id, ct);
 
-        return rows.Select(x =>
+        return shown.Select(x =>
         {
             var coupon = x.Coupon;
             var clinic = coupon.ClinicId is { } id && clinics.TryGetValue(id, out var found) ? found : null;
+            var platform = coupon.ClinicId is null;
+            var reaches = !platform ? 0
+                : coupon.AppliesToAllClinics ? enabled.Count
+                : reached.GetValueOrDefault(coupon.Id);
             return new PromotionDto(
                 coupon.Code,
                 lang.Pick(coupon.TitleAr, coupon.TitleEn),
@@ -202,7 +229,10 @@ public sealed partial class CouponService(
                 clinic?.Id,
                 clinic is null ? null : lang.Pick(clinic.NameAr, clinic.NameEn),
                 clinic?.Slug,
-                x.Offer.BannerUrl);
+                x.Offer.BannerUrl,
+                platform,
+                platform && coupon.AppliesToAllClinics,
+                reaches);
         }).ToList();
     }
 

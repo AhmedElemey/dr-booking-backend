@@ -145,6 +145,15 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
         };
         coupon.Clinics = clinicIds.Select(id => new CouponClinic { CouponId = coupon.Id, ClinicId = id }).ToList();
         db.Coupons.Add(coupon);
+        // The platform's campaign is a card on the home screen like a clinic's, and the console decides when it shows: it
+        // starts pending, with no clinic of its own.
+        db.HomeOffers.Add(new HomeOffer
+        {
+            CouponId = coupon.Id,
+            ClinicId = null,
+            State = HomeOfferState.Pending,
+            CreatedAt = Now,
+        });
         audit.Add(await ActorAsync(ct), "platform-coupon.created", null, new { couponId = coupon.Id, coupon.Code });
         await SaveAsync(ct);
         var clinics = await ClinicNamesAsync(coupon.Clinics.Select(c => c.ClinicId), ct);
