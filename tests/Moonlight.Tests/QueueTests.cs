@@ -185,6 +185,7 @@ public class QueueTests(PostgresFixture db) : Phase2TestBase(db, new Dictionary<
         var patient = await World.NewPatientAsync();
         var slot = await SlotAsync(TimeSpan.FromHours(2));
         var id = await World.BookAsync(patient, slot);
+        OpenTheVisit(slot);
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(id)}/check-in")).StatusCode);
 
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(id)}/start")).StatusCode);
