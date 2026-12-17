@@ -49,6 +49,9 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         const string notices = "/api/v1/dashboard/appointments/deletion-notices";
         var notice = Assert.Single((await Staff.GetAsync(notices)).Body.EnumerateArray());
         Assert.Equal(id, notice.GetProperty("appointmentId").GetGuid());
+        // The row names the doctor whose diary lost the visit.
+        Assert.Equal(Doctor.Id, notice.GetProperty("doctorId").GetGuid());
+        Assert.False(string.IsNullOrWhiteSpace(notice.GetProperty("doctorName").GetString()));
         Assert.DoesNotContain(patient.User.Phone, notice.ToString());
         Assert.Single((await DoctorSession.GetAsync(notices)).Body.EnumerateArray());
         var other = await World.LoginAsync(await World.NewStaffAsync(await World.NewClinicAsync()));
@@ -56,6 +59,21 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         var newSession = await World.LoginAsync(patient.User.Phone);
         Assert.NotEqual(patient.User.Id, newSession.User!.Id);
         Assert.Equal(0, (await newSession.GetAsync("/api/v1/appointments"))["totalCount"].GetInt32());
+    }
+
+    [Fact]
+    public async Task A_deletion_notice_older_than_a_week_is_not_listed()
+    {
+        var (id, slot, patient) = await BookedAsync(TimeSpan.FromDays(1));
+        Assert.Equal(204, (await patient.DeleteAsync("/api/v1/me")).StatusCode);
+
+        const string notices = "/api/v1/dashboard/appointments/deletion-notices";
+        Assert.Contains((await Staff.GetAsync(notices)).Body.EnumerateArray(), n => n.GetProperty("appointmentId").GetGuid() == id);
+
+        // The visit the deletion cancelled was ten days ago: the strip keeps the last week, so the row is gone.
+        await World.WithDbAsync(d => d.Slots.Where(s => s.Id == slot.Id).ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.StartsAt, Now.AddDays(-10)).SetProperty(s => s.EndsAt, Now.AddDays(-10).AddMinutes(30))));
+        Assert.DoesNotContain((await Staff.GetAsync(notices)).Body.EnumerateArray(), n => n.GetProperty("appointmentId").GetGuid() == id);
     }
 
     private void EnableWhatsApp()

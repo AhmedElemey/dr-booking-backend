@@ -103,4 +103,6 @@ public sealed record DashboardBookAppointmentDto(
 /// <summary>One row of the clinic's live queue for today.</summary>
 public sealed record DashboardQueueEntryDto(DashboardAppointmentDto Appointment, int Position);
 
-public sealed record AppointmentDeletionNoticeDto(Guid AppointmentId, DateTime StartsAt, DateTime CreatedAt);
+// A visit a patient's account deletion took out of the diary. The doctor is named because the strip that shows these
+// sits in the clinic's own diary: without him the row says an appointment went away and not whose.
+public sealed record AppointmentDeletionNoticeDto(Guid AppointmentId, Guid DoctorId, string DoctorName, DateTime StartsAt, DateTime CreatedAt);
