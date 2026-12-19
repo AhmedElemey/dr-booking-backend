@@ -53,7 +53,7 @@ public sealed class ClinicFeatureService(
             .ToListAsync(ct))
         .ToHashSet(StringComparer.Ordinal);
 
-        public async Task<List<ClinicFeatureDto>> UpdateAsync(UpdateClinicSwitchesDto request, CancellationToken ct)
+    public async Task<List<ClinicFeatureDto>> UpdateAsync(UpdateClinicSwitchesDto request, CancellationToken ct)
     {
         var clinicId = scope.ClinicId;
         await scope.RequireClinicAdminAsync(ct);
