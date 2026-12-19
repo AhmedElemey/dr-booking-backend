@@ -75,7 +75,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
 
     public async Task<PlanMoneyDto> GetAsync(Guid planId, CancellationToken ct)
     {
-        var plan = await LoadEditableAsync(planId, ct);
+        var plan = await LoadAsync(planId, ct);
         return ToDto(plan);
     }
 
@@ -100,7 +100,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
 
     public async Task<PlanMoneyDto> AddAsync(Guid planId, InstallmentScheduleDto request, CancellationToken ct)
     {
-        var plan = await LoadEditableAsync(planId, ct);
+        var plan = await LoadForScheduleAsync(planId, ct);
         RequireOpen(plan);
         var inputs = request.Installments ?? [];
         if (inputs.Count == 0)
@@ -125,7 +125,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
 
     public async Task<PlanMoneyDto> UpdateAsync(Guid planId, Guid installmentId, InstallmentInputDto request, CancellationToken ct)
     {
-        var plan = await LoadEditableAsync(planId, ct);
+        var plan = await LoadForScheduleAsync(planId, ct);
         RequireOpen(plan);
         var installment = plan.Installments.FirstOrDefault(i => i.Id == installmentId) ?? throw ApiException.NotFound();
         if (installment.Payments.Count > 0 && request.AmountEgp is { } smaller && smaller < PaidOf(installment))
@@ -149,7 +149,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
 
     public async Task<PlanMoneyDto> DeleteAsync(Guid planId, Guid installmentId, CancellationToken ct)
     {
-        var plan = await LoadEditableAsync(planId, ct);
+        var plan = await LoadForScheduleAsync(planId, ct);
         RequireOpen(plan);
         var installment = plan.Installments.FirstOrDefault(i => i.Id == installmentId) ?? throw ApiException.NotFound();
         if (installment.Payments.Count > 0)
@@ -167,7 +167,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
     /// <summary>Divides what is not yet scheduled into equal installments; the last one carries the rounding.</summary>
     public async Task<PlanMoneyDto> SplitAsync(Guid planId, InstallmentSplitDto request, CancellationToken ct)
     {
-        var plan = await LoadEditableAsync(planId, ct);
+        var plan = await LoadForScheduleAsync(planId, ct);
         RequireOpen(plan);
         var count = request.Count ?? 0;
         if (count is < 1 or > MaxInstallments)
@@ -221,7 +221,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
 
     public async Task<PlanMoneyDto> PayAsync(Guid planId, Guid installmentId, PaymentInputDto request, CancellationToken ct)
     {
-        var plan = await LoadEditableAsync(planId, ct);
+        var plan = await LoadAsync(planId, ct);
         RequireOpen(plan);
         var installment = plan.Installments.FirstOrDefault(i => i.Id == installmentId) ?? throw ApiException.NotFound();
         var amount = ValidateAmount(request.AmountEgp, required: true)!.Value;
@@ -270,7 +270,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
     /// </summary>
     public async Task<PlanMoneyDto> CancelPaymentAsync(Guid planId, Guid installmentId, Guid paymentId, CancelPaymentDto request, CancellationToken ct)
     {
-        var plan = await LoadEditableAsync(planId, ct);
+        var plan = await LoadAsync(planId, ct);
         if (!await db.IsClinicAdminAsync(current.Id, plan.ClinicId, ct))
         {
             throw new ApiException(ErrorCodes.Forbidden);
@@ -376,7 +376,8 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         }
     }
 
-    private async Task<TreatmentPlan> LoadEditableAsync(Guid planId, CancellationToken ct)
+    /// <summary>The plan's money as any of the clinic's people read it: the desk records payments too.</summary>
+    private async Task<TreatmentPlan> LoadAsync(Guid planId, CancellationToken ct)
     {
         var clinicId = scope.ClinicId;
         var plan = await db.TreatmentPlans
@@ -388,12 +389,20 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
             throw ApiException.NotFound();
         }
 
-        if (scope.IsDoctor && plan.CreatedByUserId != current.Id && !await db.IsClinicAdminAsync(current.Id, plan.ClinicId, ct))
+        return plan;
+    }
+
+    /// <summary>Laying out the schedule is the doctor's or the clinic admin's work; the desk records the money only.</summary>
+    private async Task<TreatmentPlan> LoadForScheduleAsync(Guid planId, CancellationToken ct)
+    {
+        // The role question comes first: the desk is refused outright, and another clinic's plan stays a 404 for the
+        // people who may lay a schedule out.
+        if (!scope.IsDoctor && !await db.IsClinicAdminAsync(current.Id, scope.ClinicId, ct))
         {
             throw new ApiException(ErrorCodes.Forbidden);
         }
 
-        return plan;
+        return await LoadAsync(planId, ct);
     }
 
     private void Touch(TreatmentPlan plan, DateTime now, string entity, string action, Guid targetId, object? before = null)

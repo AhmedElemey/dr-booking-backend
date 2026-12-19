@@ -113,6 +113,10 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/treatment-plans/{id}/stages/{stageId}/items",
         "PUT /api/v1/dashboard/treatment-plans/{id}/stages/{stageId}/items/{itemId}",
         "DELETE /api/v1/dashboard/treatment-plans/{id}/stages/{stageId}/items/{itemId}",
+        "POST /api/v1/dashboard/treatment-plans/{id}/installments",
+        "POST /api/v1/dashboard/treatment-plans/{id}/installments/split",
+        "PUT /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}",
+        "DELETE /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}",
     ];
 
     // The staff routes that take an id: the clinic admin gets 404 for clinic B's id, everyone else is refused by role.
