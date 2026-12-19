@@ -567,6 +567,15 @@ public class ToothEntry
 
     public Guid AuthorUserId { get; set; }
 
+    /// <summary>The clinic's price-list line this work is billed as, when the desk picked one.</summary>
+    public Guid? ProcedureId { get; set; }
+
+    /// <summary>
+    /// What the treatment cost when this entry was written. A snapshot, not a lookup: a later change to the clinic's
+    /// price list must never rewrite the price of work that was already planned or done.
+    /// </summary>
+    public decimal? PriceEgp { get; set; }
+
     public int Tooth { get; set; }
 
     // Any of M (mesial), O (occlusal), D (distal), B (buccal), L (lingual), I (incisal); null for the whole tooth.
