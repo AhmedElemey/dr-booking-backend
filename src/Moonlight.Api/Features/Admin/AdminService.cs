@@ -154,12 +154,15 @@ public sealed class AdminService(
                         ClinicId = clinicId,
                         Key = key,
                         Enabled = value.Value,
+                        // The platform set it, so the clinic's own settings screen cannot change it back.
+                        Pinned = true,
                         UpdatedAt = clock.GetUtcNow().UtcDateTime,
                     });
                 }
                 else
                 {
                     row.Enabled = value.Value;
+                    row.Pinned = true;
                     row.UpdatedAt = clock.GetUtcNow().UtcDateTime;
                 }
 
@@ -498,7 +501,7 @@ public sealed class AdminService(
             var firstDoctor = !await db.Doctors.AnyAsync(d => d.ClinicId == clinic.Id && d.Id != doctor.Id, ct);
             var chart = await db.ClinicFeatureOverrides
                 .FirstOrDefaultAsync(o => o.ClinicId == clinic.Id && o.Key == FeatureKeys.DentalChart, ct);
-            if (firstDoctor && chart is not null && chart.Enabled != ReferenceData.IsDentalSpecialty(doctor.SpecialtyId))
+            if (firstDoctor && chart is not null && !chart.Pinned && chart.Enabled != ReferenceData.IsDentalSpecialty(doctor.SpecialtyId))
             {
                 chart.Enabled = ReferenceData.IsDentalSpecialty(doctor.SpecialtyId);
                 chart.UpdatedAt = clock.GetUtcNow().UtcDateTime;
@@ -578,7 +581,7 @@ public sealed class AdminService(
             var firstDoctor = !await db.Doctors.AnyAsync(d => d.ClinicId == clinic.Id && d.Id != doctor.Id, ct);
             var chart = await db.ClinicFeatureOverrides
                 .FirstOrDefaultAsync(o => o.ClinicId == clinic.Id && o.Key == FeatureKeys.DentalChart, ct);
-            if (firstDoctor && chart is not null && chart.Enabled != ReferenceData.IsDentalSpecialty(doctor.SpecialtyId))
+            if (firstDoctor && chart is not null && !chart.Pinned && chart.Enabled != ReferenceData.IsDentalSpecialty(doctor.SpecialtyId))
             {
                 chart.Enabled = ReferenceData.IsDentalSpecialty(doctor.SpecialtyId);
                 chart.UpdatedAt = clock.GetUtcNow().UtcDateTime;

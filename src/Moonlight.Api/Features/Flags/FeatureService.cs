@@ -75,8 +75,7 @@ public static class FeatureKeys
     ];
 
     public static readonly IReadOnlyList<string> All =
-    [
-        MobileApp,
+    [        MobileApp,
         Website,
         GuestBrowsing,
         PatientSelfService,
@@ -109,7 +108,7 @@ public static class FeatureKeys
         DentalPlans,
         DentalInstallments,
         DentalChart,
-    ];
+];
 }
 
 public static class FeatureSources
