@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Microsoft.EntityFrameworkCore;
 
 namespace Moonlight.Tests;
@@ -7,6 +9,19 @@ namespace Moonlight.Tests;
 public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
 {
     private const string Route = "/api/v1/dashboard/clinic/features";
+
+    /// <summary>The switch's value in one audit row's JSON, or null when the row is about another key.</summary>
+    private static bool? ValueOf(string? json, string key)
+    {
+        if (json is null)
+        {
+            return null;
+        }
+
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        return root.GetProperty("key").GetString() == key ? root.GetProperty("enabled").GetBoolean() : null;
+    }
 
     [Fact]
     public async Task The_clinic_owner_opens_the_dental_chart_for_his_clinic()
@@ -26,21 +41,21 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
         // Every change leaves an audit row with both values; the class shares one database, so the row is looked up by its key.
         var audit = await World.WithDbAsync(d => d.ClinicAuditLog.AsNoTracking().Where(a => a.Entity == "feature").ToListAsync());
         Assert.Contains(audit, a => a.Action == "changed"
-            && a.AfterJson is not null && a.AfterJson.Contains("\"key\":\"dentalChart\"")
-            && a.AfterJson.Contains("\"enabled\":true")
-            && a.BeforeJson is not null && a.BeforeJson.Contains("\"enabled\":false"));
+            && ValueOf(a.AfterJson, "dentalChart") == true
+            && ValueOf(a.BeforeJson, "dentalChart") == false);
     }
 
     [Fact]
     public async Task Another_clinic_keeps_its_own_value()
     {
-        await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
+        // The chart is on by default, so this clinic closes it and the other one still reads it on.
+        await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = false } });
         var other = await World.NewClinicAsync();
         var otherAdmin = await World.LoginAsync(await World.NewStaffAsync(other, isAdmin: true));
 
         var read = await otherAdmin.GetAsync(Route);
 
-        Assert.False(Assert.Single(read.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.True(Assert.Single(read.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
     }
 
     [Fact]
