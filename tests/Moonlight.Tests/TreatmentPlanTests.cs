@@ -147,6 +147,7 @@ public class TreatmentPlanTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(400, retired.StatusCode);
     }
 
+    // Writing a plan is the doctor's or the admin's work; the desk reads it and records the money, and never writes one.
     [Fact]
     public async Task The_writer_or_the_clinic_admin_changes_a_plan_and_another_doctor_only_reads_it()
     {
@@ -164,8 +165,12 @@ public class TreatmentPlanTests(PostgresFixture db) : Phase2TestBase(db)
         var colleagueSession = await World.LoginAsync((await World.WithDbAsync(d => d.Users.FindAsync(colleague.UserId).AsTask()))!);
         Assert.True((await colleagueSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { title = "خطة تانية" })).StatusCode is 403 or 404);
 
-        // The desk and the clinic admin write and change plans; the doctor who wrote it keeps changing his own.
-        Assert.Equal(200, (await Staff.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { title = "خطة العلاج" })).StatusCode);
+        // The desk reads plans and records money against them, but writes none: a new plan and a change are both refused.
+        Assert.Equal(403, (await Staff.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { title = "خطة العلاج" })).StatusCode);
+        Assert.Equal(403, (await Staff.PostAsync(Plans(userId), new { title = "خطة من الاستقبال" })).StatusCode);
+        Assert.Equal(200, (await Staff.GetAsync(Plans(userId))).StatusCode);
+
+        // The clinic admin changes any plan, and the doctor who wrote it keeps changing his own.
         Assert.Equal(200, (await ClinicAdmin.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { note = "اتفقنا على مرحلتين" })).StatusCode);
         Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { title = "خطة الضروس" })).StatusCode);
 
