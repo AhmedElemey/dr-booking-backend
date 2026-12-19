@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Finance;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Infrastructure;
 
@@ -47,7 +48,12 @@ public sealed record PurchaseInventoryDto(decimal Quantity, decimal TotalCostEgp
 /// What the clinic keeps on the shelf. Stock changes only through a movement, so the trail and the number always agree.
 /// Receiving stock does not write an expense here: the purchase unit records that once, in the clinic's books.
 /// </summary>
-public sealed class InventoryService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, TimeProvider clock)
+public sealed class InventoryService(
+    MoonlightDbContext db,
+    DashboardScope scope,
+    CurrentUser current,
+    ExpenseService expenses,
+    TimeProvider clock)
 {
     /// <summary>The category a purchase writes into: one of the five every clinic starts with.</summary>
     private const string MaterialsCategory = "خامات";
@@ -165,6 +171,9 @@ public sealed class InventoryService(MoonlightDbContext db, DashboardScope scope
         }
 
         var item = await FindAsync(id, ct);
+
+        // The five categories a clinic starts with come first, the way the expenses screen seeds them.
+        await expenses.EnsureCategoriesAsync(item.ClinicId, ct);
         var category = await db.ClinicExpenseCategories
             .Where(c => c.ClinicId == item.ClinicId && c.Name == MaterialsCategory)
             .FirstOrDefaultAsync(ct);
@@ -196,6 +205,7 @@ public sealed class InventoryService(MoonlightDbContext db, DashboardScope scope
             AmountEgp = request.TotalCostEgp,
             SpentOn = request.SpentOn ?? ClinicTime.LocalDate(Now, zone),
             Note = $"{item.Name} × {request.Quantity:0.###}{(string.IsNullOrWhiteSpace(item.Unit) ? "" : " " + item.Unit)}",
+            CreatedByUserId = current.Id,
             InventoryMovementId = movement.Id,
             Status = ExpenseStatus.Recorded,
             CreatedAt = Now,

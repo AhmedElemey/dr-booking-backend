@@ -90,11 +90,23 @@ public class InventoryTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(200, bought.StatusCode);
         Assert.Equal(12m, bought["quantity"].GetDecimal());
-        var expense = await World.WithDbAsync(d => d.ClinicExpenses.FirstAsync());
+
+        // The purchase seeds the five categories a clinic starts with before it writes its own row into them.
+        var categories = await World.WithDbAsync(d => d.ClinicExpenseCategories.AsNoTracking()
+            .Where(c => c.ClinicId == Clinic.Id).ToListAsync());
+        Assert.Equal(5, categories.Count);
+
+        // The class shares one database, so the row is this item's: the movement carries the expense and nothing else can.
+        var movementId = await World.WithDbAsync(d => d.InventoryMovements.AsNoTracking()
+            .Where(m => m.ItemId == id && m.Kind == InventoryMovementKind.In)
+            .Select(m => m.Id)
+            .FirstAsync());
+        var expense = await World.WithDbAsync(d => d.ClinicExpenses.AsNoTracking().FirstAsync(x => x.InventoryMovementId == movementId));
         Assert.Equal(450.5m, expense.AmountEgp);
-        var category = await World.WithDbAsync(d => d.ClinicExpenseCategories.FirstAsync(c => c.Id == expense.CategoryId));
+        Assert.Equal(ClinicAdmin.User!.Id, expense.CreatedByUserId);
+        var category = Assert.Single(categories, c => c.Id == expense.CategoryId);
         Assert.Equal("خامات", category.Name);
-        Assert.NotNull(expense.InventoryMovementId);
+        Assert.False(category.IsSystem);
     }
 
     [Fact]
