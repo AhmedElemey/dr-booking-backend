@@ -98,12 +98,15 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
 
     public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
+    public DbSet<LabOrder> LabOrders => Set<LabOrder>();
 
     public DbSet<FamilyMember> FamilyMembers => Set<FamilyMember>();
 
     public DbSet<OutboundMessage> OutboundMessages => Set<OutboundMessage>();
 
     public DbSet<Payment> Payments => Set<Payment>();
+
+    public DbSet<PaymentAllocation> PaymentAllocations => Set<PaymentAllocation>();
 
     public DbSet<InsuranceProvider> InsuranceProviders => Set<InsuranceProvider>();
 
@@ -595,6 +598,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasIndex(x => x.PayslipId);
             // A purchase writes its expense once: the unique index is what stops a retried request doubling the money.
             e.HasIndex(x => x.InventoryMovementId).IsUnique().HasFilter("inventory_movement_id IS NOT NULL");
+            // A lab order writes its expense once: the unique index is what stops a retried request doubling the money.
+            e.HasIndex(x => x.LabOrderId).IsUnique().HasFilter("lab_order_id IS NOT NULL");
             // Money rows are never removed by a delete: a category or a payslip going away must not take an expense with it.
             e.HasOne<ClinicExpenseCategory>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Payslip>().WithMany().HasForeignKey(x => x.PayslipId).OnDelete(DeleteBehavior.Restrict);
@@ -654,6 +659,20 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<FamilyMember>().WithMany().HasForeignKey(w => w.FamilyMemberId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<LabOrder>(e =>
+        {
+            e.Property(x => x.WorkType).HasMaxLength(120);
+            e.Property(x => x.LabName).HasMaxLength(120);
+            e.Property(x => x.Note).HasMaxLength(1000);
+            e.Property(x => x.CostEgp).HasPrecision(10, 2);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => new { x.ClinicId, x.Status });
+            e.HasIndex(x => x.PatientUserId);
+            e.HasOne(x => x.Patient).WithMany().HasForeignKey(x => x.PatientUserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Doctor).WithMany().HasForeignKey(x => x.DoctorId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(x => x.ClinicId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<FamilyMember>(e =>
         {
             e.Property(f => f.FullName).HasMaxLength(200);
@@ -693,7 +712,21 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasIndex(p => new { p.Provider, p.ProviderRef });
             e.HasIndex(p => p.CreatedAt);
             e.HasIndex(p => p.ClinicId);
+            e.Property(p => p.CreditEgp).HasPrecision(10, 2);
+            e.HasIndex(p => p.PatientUserId, "ix_payments_patient_user_id").HasDatabaseName("ix_payments_patient_user_id");
             e.HasOne<Clinic>().WithMany().HasForeignKey(p => p.ClinicId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PaymentAllocation>(e =>
+        {
+            e.Property(a => a.AmountEgp).HasPrecision(10, 2);
+            e.HasIndex(a => a.PaymentId, "ix_payment_allocations_payment_id").HasDatabaseName("ix_payment_allocations_payment_id");
+            e.HasIndex(a => a.InstallmentId, "ix_payment_allocations_installment_id").HasDatabaseName("ix_payment_allocations_installment_id");
+            e.HasIndex(a => a.ClinicId, "ix_payment_allocations_clinic_id").HasDatabaseName("ix_payment_allocations_clinic_id");
+            e.HasOne(a => a.Payment).WithMany().HasForeignKey(a => a.PaymentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(a => a.Appointment).WithMany(v => v.Allocations).HasForeignKey(a => a.AppointmentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(a => a.Installment).WithMany(i => i.Allocations).HasForeignKey(a => a.InstallmentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(a => a.ClinicId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<InsuranceProvider>(e =>
@@ -895,10 +928,12 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<TreatmentPlanInstallment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<TreatmentPlanPayment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Payment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<PaymentAllocation>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Review>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WaitingListEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<InventoryItem>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<InventoryMovement>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<LabOrder>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Coupon>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<HomeOffer>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<PatientRecordEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);

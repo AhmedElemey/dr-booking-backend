@@ -210,11 +210,24 @@ public class Payment
     // The clinic this row belongs to: the query filter reads it, so no query can see another clinic's rows.
     public Guid ClinicId { get; set; }
 
-    public Guid AppointmentId { get; set; }
+    // Null when the money was taken against a treatment plan or kept as the patient's credit rather than for one visit.
+    public Guid? AppointmentId { get; set; }
 
     public Appointment? Appointment { get; set; }
 
+    /// <summary>
+    /// Whose money this is, set on every desk payment so a payment that covers a plan or leaves credit still belongs to
+    /// somebody. Rows written before this column fall back to their appointment's patient.
+    /// </summary>
+    public Guid? PatientUserId { get; set; }
+
     public decimal AmountEgp { get; set; }
+
+    /// <summary>
+    /// The part of the amount the desk could not put against anything the patient owed: it stays with the clinic as the
+    /// patient's credit and is spent by the next charge (Ahmed, Dec 19, 2026).
+    /// </summary>
+    public decimal CreditEgp { get; set; }
 
     public PaymentStatus Status { get; set; } = PaymentStatus.Pending;
 
@@ -244,6 +257,35 @@ public class Payment
     public DateTime? PaidAt { get; set; }
 
     public DateTime? RefundedAt { get; set; }
+}
+
+/// <summary>
+/// What one payment was put against: an appointment, a treatment-plan installment, or neither when the money is the
+/// patient's credit. The payment row carries the amount; these rows carry the split, so a payment of 1,000 that clears a
+/// 300 visit and a 700 installment is one payment and two rows here (Ahmed, Dec 19, 2026).
+/// </summary>
+public class PaymentAllocation
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    // The clinic this row belongs to: the query filter reads it, so no query can see another clinic's rows.
+    public Guid ClinicId { get; set; }
+
+    public Guid PaymentId { get; set; }
+
+    public Payment? Payment { get; set; }
+
+    public Guid? AppointmentId { get; set; }
+
+    public Appointment? Appointment { get; set; }
+
+    public Guid? InstallmentId { get; set; }
+
+    public TreatmentPlanInstallment? Installment { get; set; }
+
+    public decimal AmountEgp { get; set; }
+
+    public DateTime CreatedAt { get; set; }
 }
 
 public enum InsuranceStatus
@@ -608,6 +650,73 @@ public class ToothEntry
     public ToothEntryStatus Status { get; set; }
 
     public string? Note { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>Where a lab order stands, from the desk writing it down to the crown coming back and going in.</summary>
+public enum LabOrderStatus
+{
+    /// <summary>Written down, not sent to the lab yet.</summary>
+    Draft,
+
+    /// <summary>At the lab.</summary>
+    Sent,
+
+    /// <summary>Back from the lab, not fitted yet.</summary>
+    Received,
+
+    /// <summary>Fitted in the patient's mouth. The end of the order.</summary>
+    Fitted,
+
+    /// <summary>Dropped: the patient changed their mind or the work was redone. Kept for the record.</summary>
+    Cancelled,
+}
+
+/// <summary>
+/// Work a clinic sends to a dental lab for one patient: what it is, which tooth, which lab, when it is due and what it
+/// costs. The lab is a name the clinic types, not a directory: the platform does not talk to labs.
+/// </summary>
+public class LabOrder
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid ClinicId { get; set; }
+
+    public Guid PatientUserId { get; set; }
+
+    public User? Patient { get; set; }
+
+    public Guid? FamilyMemberId { get; set; }
+
+    /// <summary>The doctor the work is for. Null when the desk wrote it down without one.</summary>
+    public Guid? DoctorId { get; set; }
+
+    public Doctor? Doctor { get; set; }
+
+    /// <summary>The visit it came out of, when it came out of one.</summary>
+    public Guid? AppointmentId { get; set; }
+
+    /// <summary>The tooth number, in the same numbering the chart uses. Null for work that is not on one tooth.</summary>
+    public int? Tooth { get; set; }
+
+    /// <summary>What the lab is making, in the clinic's own words (crown, bridge, denture...).</summary>
+    public required string WorkType { get; set; }
+
+    public string? LabName { get; set; }
+
+    public DateOnly? DueOn { get; set; }
+
+    public LabOrderStatus Status { get; set; } = LabOrderStatus.Draft;
+
+    /// <summary>What the lab charges, in EGP. Null when the price is not settled yet.</summary>
+    public decimal? CostEgp { get; set; }
+
+    public string? Note { get; set; }
+
+    public Guid CreatedByUserId { get; set; }
 
     public DateTime CreatedAt { get; set; }
 

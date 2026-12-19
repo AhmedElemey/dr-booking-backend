@@ -12,13 +12,13 @@ namespace Moonlight.Api.Features.Payments;
 public sealed record PatientBalanceDto(Guid UserId, string FullName, string Phone, decimal TotalEgp, decimal PaidEgp, decimal RemainingEgp);
 
 /// <summary>
-/// A patient's running balance over the visits the clinic collects for. The total is what those visits charge (the visit
-/// price after the discount it carries); the paid side is every recorded payment that still stands, so a refunded one no
-/// longer counts; the remaining is the difference, and it goes below zero when a patient paid more than the visits charge.
-/// The plan's priced items and the chart's priced procedures join the total when items 10 and 3 land; today a visit's own
-/// price is the only charge there is.
+/// A patient's running balance over everything the clinic collects for: the visits and the treatment plans. The total is
+/// what those charge (a visit's price after the discount it carries, a plan's priced items); the paid side is every
+/// recorded payment that still stands, a refunded visit payment or a cancelled plan payment no longer counting; the
+/// remaining is the difference, and it goes below zero when a patient paid more than the clinic charged. The chart's
+/// priced procedures join the total when item 3 lands.
 /// </summary>
-public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope scope)
+public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope scope, CurrentUser current)
 {
     public async Task<(List<PatientBalanceDto> Items, int Total)> ListAsync(string? search, bool onlyOwing, PageRequest page, CancellationToken ct)
     {
@@ -38,17 +38,94 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
             totals[visit.PatientUserId] = totals.GetValueOrDefault(visit.PatientUserId) + charge;
         }
 
+        // A treatment plan is a charge like a visit: its priced items are what the patient owes for it, whatever is
+        // scheduled and whatever has been paid against it (item 10).
+        // A draft plan is not a charge yet, and a cancelled one never was.
+        var plansQuery = db.TreatmentPlans.AsNoTracking()
+            .Where(p => p.ClinicId == scope.ClinicId
+                && (p.Status == TreatmentPlanStatus.Active || p.Status == TreatmentPlanStatus.Completed));
+        // A doctor who is not the clinic's admin reads the money of his own plans only, the scope the rest of the app
+        // gives him (Ahmed, Dec 19, 2026).
+        if (scope.IsDoctor && !scope.IsClinicAdmin)
+        {
+            var doctorId = current.DoctorId ?? throw new ApiException(ErrorCodes.Forbidden);
+            plansQuery = plansQuery.Where(p => p.DoctorId == doctorId);
+        }
+
+        var plans = await plansQuery
+            .Include(p => p.Stages).ThenInclude(s => s.Items)
+            .Include(p => p.Installments).ThenInclude(i => i.Payments)
+            .ToListAsync(ct);
+        foreach (var plan in plans)
+        {
+            totals[plan.PatientUserId] = totals.GetValueOrDefault(plan.PatientUserId) + PlanTotal(plan);
+        }
+
+        // A priced procedure on the chart is a charge of its own, unless a plan already carries that same procedure on that
+        // same tooth: the two are one treatment and are counted once (Ahmed, Dec 19, 2026).
+        var planned = new HashSet<(Guid Patient, Guid Procedure, int? Tooth)>();
+        foreach (var plan in plans)
+        {
+            foreach (var item in plan.Stages.SelectMany(s => s.Items))
+            {
+                if (item.ProcedureId is { } procedure)
+                {
+                    planned.Add((plan.PatientUserId, procedure, item.Tooth));
+                }
+            }
+        }
+
+        // Only a procedure that has actually been done is a charge: a planned one or one still in progress is not owed yet
+        // (Ahmed, Dec 19, 2026).
+        var chartQuery = db.ToothEntries.AsNoTracking()
+            .Where(t => t.ClinicId == scope.ClinicId && t.PriceEgp != null && t.PriceEgp > 0 && t.Status == ToothEntryStatus.Done);
+        if (scope.IsDoctor && !scope.IsClinicAdmin)
+        {
+            var doctorId = current.DoctorId ?? throw new ApiException(ErrorCodes.Forbidden);
+            chartQuery = chartQuery.Where(t => t.DoctorId == doctorId);
+        }
+
+        var chartEntries = await chartQuery
+            .Select(t => new { t.PatientUserId, t.ProcedureId, t.Tooth, Price = t.PriceEgp!.Value })
+            .ToListAsync(ct);
+        foreach (var entry in chartEntries)
+        {
+            if (entry.ProcedureId is { } procedure && planned.Contains((entry.PatientUserId, procedure, entry.Tooth)))
+            {
+                continue;
+            }
+
+            totals[entry.PatientUserId] = totals.GetValueOrDefault(entry.PatientUserId) + entry.Price;
+        }
+
         // Money in hand: a payment that is paid, or one whose refund is still going through. A refunded payment is money
         // that came and went, so it is not part of what the patient has paid.
+        // A payment names its patient when the desk took it (so a plan-only payment or credit still belongs to somebody);
+        // the older rows fall back to the appointment they were recorded against.
+        // The same scope the payments list uses: the clinic's visits, and the payments the desk took against one of its
+        // patients. A doctor who is not the clinic's admin therefore never sees another doctor's money here either.
+        var appointments = scope.Appointments();
         var paidRows = await db.Payments.AsNoTracking()
-            .Where(p => (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding)
-                && scope.Appointments().Any(a => a.Id == p.AppointmentId))
-            .Select(p => new { p.AmountEgp, p.Appointment!.PatientUserId })
+            .Where(p => p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding)
+            .Where(p => p.AppointmentId != null
+                ? appointments.Any(a => a.Id == p.AppointmentId.Value)
+                : p.PatientUserId != null && appointments.Any(a => a.PatientUserId == p.PatientUserId.Value))
+            .Select(p => new { p.AmountEgp, PatientUserId = p.PatientUserId ?? p.Appointment!.PatientUserId })
             .ToListAsync(ct);
         var paid = new Dictionary<Guid, decimal>();
         foreach (var row in paidRows)
         {
             paid[row.PatientUserId] = paid.GetValueOrDefault(row.PatientUserId) + row.AmountEgp;
+        }
+
+        // Plan money the clinic took, on the same rule: a cancelled payment keeps its row but is not money in.
+        foreach (var plan in plans)
+        {
+            var planPaid = plan.Installments
+                .SelectMany(i => i.Payments)
+                .Where(p => p.Status == PlanPaymentStatus.Recorded)
+                .Sum(p => p.AmountEgp);
+            paid[plan.PatientUserId] = paid.GetValueOrDefault(plan.PatientUserId) + planPaid;
         }
 
         var patientIds = totals.Keys.Union(paid.Keys).ToList();
@@ -89,4 +166,11 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
             .ToList();
         return (all.Skip(page.Skip).Take(page.PageSize).ToList(), all.Count);
     }
+
+    // What a plan charges: every priced item of every stage, at its quantity, to the piaster.
+    private static decimal PlanTotal(TreatmentPlan plan) =>
+        Math.Round(
+            plan.Stages.Sum(s => s.Items.Sum(i => Math.Round(i.PriceEgp * i.Quantity, 2, MidpointRounding.AwayFromZero))),
+            2,
+            MidpointRounding.AwayFromZero);
 }

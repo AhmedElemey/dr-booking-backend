@@ -24,6 +24,140 @@ public class PatientBalanceTests(PostgresFixture db) : Phase2TestBase(db)
         return (booked.Id, patient);
     }
 
+    // Item 10's money is part of the same balance: a plan's priced items are charged like a visit, and the plan payments
+    // that still stand are money in hand.
+    [Fact]
+    public async Task A_treatment_plan_and_its_payments_join_the_patients_balance()
+    {
+        Enable(Moonlight.Api.Features.Flags.FeatureKeys.DentalPlans, Moonlight.Api.Features.Flags.FeatureKeys.DentalInstallments);
+        var (_, patient) = await PaidVisitAsync();
+        var userId = patient.User!.Id;
+        var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "تاج", nameEn = "Crown", priceEgp = 2000m });
+        Assert.Equal(201, procedure.StatusCode);
+        var plan = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/treatment-plans", new
+        {
+            title = "خطة علاج",
+            stages = new object[]
+            {
+                new { title = "المرحلة الأولى", items = new object[] { new { procedureId = procedure.Id, tooth = 36, quantity = 1 } } },
+            },
+        });
+        Assert.Equal(201, plan.StatusCode);
+        var planId = plan.Id;
+        // A plan is a charge once the clinic makes it active: a draft is not in the balance (Ahmed, Dec 19, 2026).
+        var activated = await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{planId}", new { status = "Active" });
+        Assert.Equal(200, activated.StatusCode);
+        var split = await DoctorSession.PostAsync($"/api/v1/dashboard/treatment-plans/{planId}/installments/split", new { count = 2, everyDays = 30, firstDueOn = "2027-01-10" });
+        Assert.Equal(200, split.StatusCode);
+        var firstId = split["installments"][0].GetProperty("id").GetGuid();
+
+        var recorded = await Staff.PostAsync($"/api/v1/dashboard/treatment-plans/{planId}/installments/{firstId}/payments", new { amountEgp = 500 });
+        Assert.Equal(200, recorded.StatusCode);
+
+        // The class shares one database, so the row is this patient's.
+        var row = Assert.Single(await BalancesAsync(), r => r.UserId == userId);
+        Assert.Equal(2300m, row.Total); // the completed visit at 300 plus the plan's priced item at 2000
+        Assert.Equal(500m, row.Paid);
+        Assert.Equal(1800m, row.Remaining);
+
+        // A cancelled plan payment keeps its row but stops being money in hand.
+        var paymentId = recorded["installments"][0].GetProperty("payments")[0].GetProperty("id").GetGuid();
+        var cancelled = await ClinicAdmin.PostAsync($"/api/v1/dashboard/treatment-plans/{planId}/installments/{firstId}/payments/{paymentId}/cancel", new { reason = "خطأ في التسجيل" });
+        Assert.Equal(200, cancelled.StatusCode);
+
+        row = Assert.Single(await BalancesAsync(), r => r.UserId == userId);
+        Assert.Equal(0m, row.Paid);
+        Assert.Equal(2300m, row.Remaining);
+    }
+
+    // A draft plan is not a charge yet: it becomes one when the clinic makes it active.
+    [Fact]
+    public async Task A_draft_plan_is_not_charged_until_the_clinic_makes_it_active()
+    {
+        Enable(Moonlight.Api.Features.Flags.FeatureKeys.DentalPlans);
+        var (_, patient) = await PaidVisitAsync();
+        var userId = patient.User!.Id;
+        var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "تاج", nameEn = "Crown", priceEgp = 2000m });
+        Assert.Equal(201, procedure.StatusCode);
+        var plan = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/treatment-plans", new
+        {
+            title = "خطة علاج",
+            stages = new object[]
+            {
+                new { title = "المرحلة الأولى", items = new object[] { new { procedureId = procedure.Id, tooth = 36, quantity = 1 } } },
+            },
+        });
+        Assert.Equal(201, plan.StatusCode);
+
+        var draft = Assert.Single(await BalancesAsync(), r => r.UserId == userId);
+        Assert.Equal(300m, draft.Total);
+
+        var active = await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { status = "Active" });
+        Assert.Equal(200, active.StatusCode);
+
+        var charged = Assert.Single(await BalancesAsync(), r => r.UserId == userId);
+        Assert.Equal(2300m, charged.Total);
+    }
+
+    // A priced procedure on the chart is a charge, and the same procedure on the same tooth in a plan does not count it twice.
+    [Fact]
+    public async Task A_priced_chart_procedure_is_charged_once_even_when_a_plan_carries_it()
+    {
+        Enable(Moonlight.Api.Features.Flags.FeatureKeys.DentalPlans, Moonlight.Api.Features.Flags.FeatureKeys.PatientRecords);
+        var (_, patient) = await PaidVisitAsync();
+        var userId = patient.User!.Id;
+        var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "حشو", nameEn = "Filling", priceEgp = 500m });
+        Assert.Equal(201, procedure.StatusCode);
+
+        var onTheChart = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 36, procedureId = procedure.Id, condition = "Caries", status = "Done" });
+        Assert.Equal(201, onTheChart.StatusCode);
+
+        var planned = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/treatment-plans", new
+        {
+            title = "خطة علاج",
+            stages = new object[]
+            {
+                new { title = "المرحلة الأولى", items = new object[] { new { procedureId = procedure.Id, tooth = 36, quantity = 1 } } },
+            },
+        });
+        Assert.Equal(201, planned.StatusCode);
+        await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{planned.Id}", new { status = "Active" });
+
+        // 300 for the visit and 500 for the filling, not 500 twice.
+        var row = Assert.Single(await BalancesAsync(), r => r.UserId == userId);
+        Assert.Equal(800m, row.Total);
+
+        // A second tooth with the same filling is its own charge.
+        var otherTooth = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 37, procedureId = procedure.Id, condition = "Caries", status = "Done" });
+        Assert.Equal(201, otherTooth.StatusCode);
+        Assert.Equal(1300m, Assert.Single(await BalancesAsync(), r => r.UserId == userId).Total);
+    }
+
+    // A procedure on the chart is a charge once it is done: planned or in progress is not owed yet (Ahmed, Dec 19, 2026).
+    [Fact]
+    public async Task A_chart_procedure_is_charged_only_when_it_is_done()
+    {
+        Enable(Moonlight.Api.Features.Flags.FeatureKeys.PatientRecords);
+        var (_, patient) = await PaidVisitAsync();
+        var userId = patient.User!.Id;
+        var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "حشو", nameEn = "Filling", priceEgp = 500m });
+        Assert.Equal(201, procedure.StatusCode);
+
+        var planned = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 36, procedureId = procedure.Id, condition = "Caries", status = "Planned" });
+        Assert.Equal(201, planned.StatusCode);
+        // The visit alone: the planned filling is not owed yet.
+        Assert.Equal(300m, Assert.Single(await BalancesAsync(), r => r.UserId == userId).Total);
+
+        // The chart update carries the whole entry, not just the new state.
+        var started = await DoctorSession.PutAsync($"/api/v1/dashboard/chart/{planned.Id}", new { tooth = 36, procedureId = procedure.Id, condition = "Caries", status = "InProgress" });
+        Assert.Equal(200, started.StatusCode);
+        Assert.Equal(300m, Assert.Single(await BalancesAsync(), r => r.UserId == userId).Total);
+
+        var done = await DoctorSession.PutAsync($"/api/v1/dashboard/chart/{planned.Id}", new { tooth = 36, procedureId = procedure.Id, condition = "Caries", status = "Done" });
+        Assert.Equal(200, done.StatusCode);
+        Assert.Equal(800m, Assert.Single(await BalancesAsync(), r => r.UserId == userId).Total);
+    }
+
     private async Task<List<Balance>> BalancesAsync(string query = "")
     {
         var response = await ClinicAdmin.GetAsync($"/api/v1/dashboard/patients/balances{query}");

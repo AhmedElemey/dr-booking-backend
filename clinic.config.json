@@ -41,6 +41,7 @@
     "customPermissions": false,
     "dentalPlans": false,
     "dentalInstallments": false,
+    "labOrders": false,
     "dentalChart": true
   }
 }

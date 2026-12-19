@@ -174,6 +174,10 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(200, (await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } })).StatusCode);
         Assert.Equal(200, (await Staff.GetAsync(chart)).StatusCode);
+        var response = await Staff.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync()));
     }
 
     [Fact]
@@ -183,5 +187,6 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(400, response.StatusCode);
         Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync(o => o.Key == "onlinePayments")));
+        Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync()));
     }
 }
