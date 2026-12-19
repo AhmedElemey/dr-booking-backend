@@ -27,6 +27,12 @@ public class Appointment
 
     public string? PatientNote { get; set; }
 
+    // Why the patient did not turn up: the desk's picklist answer and its own words. Both are set when a visit is
+    // closed as a no-show, and they stay with the appointment so the patient file and the reports can show them.
+    public NoShowReason? NoShowReason { get; set; }
+
+    public string? NoShowNote { get; set; }
+
     public Guid CreatedByUserId { get; set; }
 
     public DateTime? ReminderSentAt { get; set; }

@@ -93,7 +93,9 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             ToInsurance(a),
             ToReview(a.Review),
             a.CheckedInAt,
-            a.StartedAt);
+            a.StartedAt,
+            a.NoShowReason,
+            a.NoShowNote);
     }
 
     public PatientRefDto ToPatientRef(User user) => DeletedPatientHistory.IsAnonymous(user)
