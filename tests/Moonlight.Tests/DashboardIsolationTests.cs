@@ -46,6 +46,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/payments",
         "GET /api/v1/dashboard/procedures",
         "GET /api/v1/dashboard/patients",
+        "GET /api/v1/dashboard/patients/balances",
         "GET /api/v1/dashboard/messages",
         "GET /api/v1/dashboard/reviews",
         "GET /api/v1/dashboard/coupons",
@@ -552,6 +553,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
 
             // patients, records, chart
             ["GET /api/v1/dashboard/patients"] = s => s.GetAsync("/api/v1/dashboard/patients"),
+            ["GET /api/v1/dashboard/patients/balances"] = s => s.GetAsync("/api/v1/dashboard/patients/balances"),
             ["GET /api/v1/dashboard/patients/{userId}"] = s => s.GetAsync(PatientB),
             ["GET /api/v1/dashboard/patients/{userId}/access-log"] = s => s.GetAsync($"{PatientB}/access-log"),
             ["PUT /api/v1/dashboard/patients/{userId}/medical-info"] = s => s.PutAsync($"{PatientB}/medical-info", new { bloodType = "A+" }),

@@ -229,6 +229,7 @@ public static class ServiceRegistration
         services.AddScoped<WaitingListService>();
         services.AddScoped<FamilyService>();
         services.AddScoped<PaymentService>();
+        services.AddScoped<PatientBalanceService>();
         services.AddScoped<InsuranceService>();
         services.AddScoped<RecordsService>();
         services.AddScoped<ChartService>();
