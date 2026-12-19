@@ -468,6 +468,13 @@ public sealed class AdminService(
             throw new ApiException(ErrorCodes.PhoneInUse);
         }
 
+        // A new dentist can make this clinic a dental clinic, and the dental chart follows that at once rather than on the
+        // next minute's refresh (Ahmed, Dec 19, 2026).
+        if (doctor is not null)
+        {
+            await overrides.RefreshAsync(ct);
+        }
+
         return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, request.IsAdmin == true, doctor?.SpecialtyId);
     }
 
@@ -529,6 +536,12 @@ public sealed class AdminService(
         catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
             throw new ApiException(ErrorCodes.MembershipExists);
+        }
+
+        // The same for a dentist added to an account that already exists.
+        if (doctor is not null)
+        {
+            await overrides.RefreshAsync(ct);
         }
 
         return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, request.IsAdmin == true, doctor?.SpecialtyId);
