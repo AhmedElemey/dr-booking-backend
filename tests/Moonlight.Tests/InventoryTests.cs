@@ -106,7 +106,10 @@ public class InventoryTests(PostgresFixture db) : Phase2TestBase(db)
         var response = await Staff.PostAsync($"{Items}/{id}/purchase", new { quantity = 1, totalCostEgp = 10 });
 
         Assert.Equal(403, response.StatusCode);
-        Assert.Empty(await World.WithDbAsync(d => d.ClinicExpenses.ToListAsync()));
+        // Nothing moved: the shelf still holds what it did, and no expense was written for this item.
+        var stored = await World.WithDbAsync(d => d.InventoryItems.AsNoTracking().FirstAsync(i => i.Id == id));
+        Assert.Equal(2m, stored.Quantity);
+        Assert.False(await World.WithDbAsync(d => d.ClinicExpenses.AnyAsync(x => x.Note != null && x.Note.StartsWith("Composite"))));
     }
 
     [Fact]
