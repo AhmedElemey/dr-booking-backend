@@ -148,11 +148,12 @@ public class PatientBalanceTests(PostgresFixture db) : Phase2TestBase(db)
         // The visit alone: the planned filling is not owed yet.
         Assert.Equal(300m, Assert.Single(await BalancesAsync(), r => r.UserId == userId).Total);
 
-        var started = await DoctorSession.PutAsync($"/api/v1/dashboard/chart/{planned.Id}", new { status = "InProgress" });
+        // The chart update carries the whole entry, not just the new state.
+        var started = await DoctorSession.PutAsync($"/api/v1/dashboard/chart/{planned.Id}", new { tooth = 36, procedureId = procedure.Id, condition = "Caries", status = "InProgress" });
         Assert.Equal(200, started.StatusCode);
         Assert.Equal(300m, Assert.Single(await BalancesAsync(), r => r.UserId == userId).Total);
 
-        var done = await DoctorSession.PutAsync($"/api/v1/dashboard/chart/{planned.Id}", new { status = "Done" });
+        var done = await DoctorSession.PutAsync($"/api/v1/dashboard/chart/{planned.Id}", new { tooth = 36, procedureId = procedure.Id, condition = "Caries", status = "Done" });
         Assert.Equal(200, done.StatusCode);
         Assert.Equal(800m, Assert.Single(await BalancesAsync(), r => r.UserId == userId).Total);
     }
