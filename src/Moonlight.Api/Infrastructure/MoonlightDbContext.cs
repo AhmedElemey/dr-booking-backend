@@ -598,6 +598,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
             e.Property(t => t.Surfaces).HasMaxLength(6);
             e.Property(t => t.Note).HasMaxLength(1000);
+            e.Property(t => t.PriceEgp).HasPrecision(10, 2);
             e.HasIndex(t => new { t.PatientUserId, t.ClinicId, t.Tooth });
             e.HasOne<User>().WithMany().HasForeignKey(t => t.PatientUserId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<User>().WithMany().HasForeignKey(t => t.AuthorUserId).OnDelete(DeleteBehavior.Restrict);
