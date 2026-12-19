@@ -22,7 +22,8 @@ public class MoneyPermissionTests(PostgresFixture db) : Phase2TestBase(db)
     // A category the clinic can write into: the salaries one is payroll's and refuses a hand-written expense.
     private async Task<Guid> CategoryAsync()
     {
-        var created = await ClinicAdmin.PostAsync($"{Expenses}/categories", new { name = "خامات" });
+        // A name of its own: the defaults the clinic starts with already include "خامات".
+        var created = await ClinicAdmin.PostAsync($"{Expenses}/categories", new { name = $"خامات {Guid.NewGuid():N}"[..12] });
         Assert.Equal(201, created.StatusCode);
         return created.Id;
     }
