@@ -10,8 +10,12 @@ public class PaymentMethodTests(PostgresFixture db) : Phase2TestBase(db)
 {
     private async Task<(Guid Appointment, Payment Payment)> PaidAsync(object? body = null)
     {
+        // Booked with the service, the way the desk does: a visit with no service has no price to collect.
         var patient = await World.NewPatientAsync();
-        var id = await World.BookAsync(patient, await SlotAsync(TimeSpan.FromHours(2)));
+        var slot = await SlotAsync(TimeSpan.FromHours(2));
+        var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, serviceId = Service.Id });
+        Assert.Equal(201, booked.StatusCode);
+        var id = booked.Id;
         await ArrivedAsync(id);
         var response = body is null ? await Staff.PostAsync($"{Dash(id)}/mark-paid") : await Staff.PostAsync($"{Dash(id)}/mark-paid", body);
         Assert.Equal(200, response.StatusCode);
@@ -53,8 +57,12 @@ public class PaymentMethodTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task Online_is_not_a_method_the_desk_can_write_down()
     {
+        // Booked with the service, the way the desk does: a visit with no service has no price to collect.
         var patient = await World.NewPatientAsync();
-        var id = await World.BookAsync(patient, await SlotAsync(TimeSpan.FromHours(2)));
+        var slot = await SlotAsync(TimeSpan.FromHours(2));
+        var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, serviceId = Service.Id });
+        Assert.Equal(201, booked.StatusCode);
+        var id = booked.Id;
         await ArrivedAsync(id);
 
         var response = await Staff.PostAsync($"{Dash(id)}/mark-paid", new { method = "Online" });
