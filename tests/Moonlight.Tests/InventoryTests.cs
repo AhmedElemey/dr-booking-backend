@@ -109,7 +109,10 @@ public class InventoryTests(PostgresFixture db) : Phase2TestBase(db)
         // Nothing moved: the shelf still holds what it did, and no expense was written for this item.
         var stored = await World.WithDbAsync(d => d.InventoryItems.AsNoTracking().FirstAsync(i => i.Id == id));
         Assert.Equal(2m, stored.Quantity);
-        Assert.False(await World.WithDbAsync(d => d.ClinicExpenses.AnyAsync(x => x.Note != null && x.Note.StartsWith("Composite"))));
+        // This test class shares one database, so the check is for this item's movements, not the whole expense table.
+        Assert.False(await World.WithDbAsync(d => d.ClinicExpenses.AnyAsync(x =>
+            x.InventoryMovementId != null
+            && d.InventoryMovements.Any(m => m.Id == x.InventoryMovementId && m.ItemId == id))));
     }
 
     [Fact]
