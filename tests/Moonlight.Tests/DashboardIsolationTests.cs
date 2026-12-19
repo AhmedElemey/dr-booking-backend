@@ -45,6 +45,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/appointments/queue",
         "GET /api/v1/dashboard/payments",
         "GET /api/v1/dashboard/procedures",
+        "GET /api/v1/dashboard/inventory/items",
         "GET /api/v1/dashboard/patients",
         "GET /api/v1/dashboard/patients/balances",
         "GET /api/v1/dashboard/messages",
@@ -112,6 +113,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/expenses",
         "POST /api/v1/dashboard/expenses/{id}/void",
         "POST /api/v1/dashboard/payments/{id}/method",
+        "POST /api/v1/dashboard/inventory/items/{id}/purchase",
         "GET /api/v1/dashboard/staff/{id}",
         "PUT /api/v1/dashboard/staff/{id}",
         "POST /api/v1/dashboard/staff/{id}/end",
@@ -157,6 +159,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // Routes that take no other clinic's id at all: they must succeed on the caller's own clinic and never touch clinic B.
     private static readonly HashSet<string> OwnClinicRoutes =
     [
+        "POST /api/v1/dashboard/inventory/items",
         "GET /api/v1/dashboard/clinic",
         "PUT /api/v1/dashboard/clinic",
         "POST /api/v1/dashboard/holidays",
@@ -554,6 +557,12 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["DELETE /api/v1/dashboard/insurance-providers/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/insurance-providers/{_providerId}"),
 
             // patients, records, chart
+            ["GET /api/v1/dashboard/inventory/items"] = s => s.GetAsync("/api/v1/dashboard/inventory/items"),
+            ["POST /api/v1/dashboard/inventory/items"] = s => s.PostAsync("/api/v1/dashboard/inventory/items", new { name = "Composite", unit = "box", quantity = 1, minQuantity = 0 }),
+            ["PUT /api/v1/dashboard/inventory/items/{id}"] = s => s.PutAsync($"/api/v1/dashboard/inventory/items/{Guid.NewGuid()}", new { name = "Composite", unit = "box", minQuantity = 0 }),
+            ["POST /api/v1/dashboard/inventory/items/{id}/movements"] = s => s.PostAsync($"/api/v1/dashboard/inventory/items/{Guid.NewGuid()}/movements", new { kind = "In", quantity = 1 }),
+            ["GET /api/v1/dashboard/inventory/items/{id}/movements"] = s => s.GetAsync($"/api/v1/dashboard/inventory/items/{Guid.NewGuid()}/movements"),
+            ["POST /api/v1/dashboard/inventory/items/{id}/purchase"] = s => s.PostAsync($"/api/v1/dashboard/inventory/items/{Guid.NewGuid()}/purchase", new { quantity = 1, totalCostEgp = 10 }),
             ["GET /api/v1/dashboard/patients"] = s => s.GetAsync("/api/v1/dashboard/patients"),
             ["GET /api/v1/dashboard/patients/balances"] = s => s.GetAsync("/api/v1/dashboard/patients/balances"),
             ["GET /api/v1/dashboard/patients/{userId}"] = s => s.GetAsync(PatientB),

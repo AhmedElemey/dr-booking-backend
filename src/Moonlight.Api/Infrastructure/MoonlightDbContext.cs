@@ -510,6 +510,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasIndex(x => new { x.CategoryId, x.SpentOn });
             // The automatic salaries row is found from its payslip, so a reopened month can void it.
             e.HasIndex(x => x.PayslipId);
+            // A purchase writes its expense once: the unique index is what stops a retried request doubling the money.
+            e.HasIndex(x => x.InventoryMovementId).IsUnique().HasFilter("inventory_movement_id IS NOT NULL");
             // Money rows are never removed by a delete: a category or a payslip going away must not take an expense with it.
             e.HasOne<ClinicExpenseCategory>().WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Payslip>().WithMany().HasForeignKey(x => x.PayslipId).OnDelete(DeleteBehavior.Restrict);

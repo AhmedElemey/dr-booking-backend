@@ -623,6 +623,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
 
+                    b.Property<Guid?>("InventoryMovementId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("inventory_movement_id");
+
                     b.Property<string>("Note")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -684,6 +688,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_clinic_expenses");
+
+                    b.HasIndex("InventoryMovementId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_clinic_expenses_inventory_movement_id")
+                        .HasFilter("inventory_movement_id IS NOT NULL");
 
                     b.HasIndex("PayslipId")
                         .HasDatabaseName("ix_clinic_expenses_payslip_id");

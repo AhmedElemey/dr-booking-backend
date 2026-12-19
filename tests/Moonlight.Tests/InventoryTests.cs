@@ -81,6 +81,35 @@ public class InventoryTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_purchase_brings_the_stock_in_and_writes_the_expense_once()
+    {
+        Enable(FeatureKeys.Inventory, FeatureKeys.ClinicFinance);
+        var id = (await AddAsync("Composite", 2, 1)).Id;
+
+        var bought = await ClinicAdmin.PostAsync($"{Items}/{id}/purchase", new { quantity = 10, totalCostEgp = 450.5m, supplier = "El Nour supplies" });
+
+        Assert.Equal(200, bought.StatusCode);
+        Assert.Equal(12m, bought["quantity"].GetDecimal());
+        var expense = await World.WithDbAsync(d => d.ClinicExpenses.FirstAsync());
+        Assert.Equal(450.5m, expense.AmountEgp);
+        var category = await World.WithDbAsync(d => d.ClinicExpenseCategories.FirstAsync(c => c.Id == expense.CategoryId));
+        Assert.Equal("خامات", category.Name);
+        Assert.NotNull(expense.InventoryMovementId);
+    }
+
+    [Fact]
+    public async Task Reception_cannot_spend_the_clinics_money_on_stock()
+    {
+        Enable(FeatureKeys.Inventory);
+        var id = (await AddAsync("Composite", 2, 1)).Id;
+
+        var response = await Staff.PostAsync($"{Items}/{id}/purchase", new { quantity = 1, totalCostEgp = 10 });
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.Empty(await World.WithDbAsync(d => d.ClinicExpenses.ToListAsync()));
+    }
+
+    [Fact]
     public async Task Another_clinics_item_is_invisible()
     {
         Enable(FeatureKeys.Inventory);

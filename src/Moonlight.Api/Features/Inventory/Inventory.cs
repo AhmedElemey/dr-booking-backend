@@ -40,12 +40,18 @@ public sealed record NewInventoryItemDto(string Name, string? Unit, decimal Quan
 
 public sealed record NewInventoryMovementDto(InventoryMovementKind Kind, decimal Quantity, Guid? AppointmentId, string? Note);
 
+/// <summary>Stock bought: what came in, what it cost, and who it was bought from.</summary>
+public sealed record PurchaseInventoryDto(decimal Quantity, decimal TotalCostEgp, string? Supplier, DateOnly? SpentOn, string? Note);
+
 /// <summary>
 /// What the clinic keeps on the shelf. Stock changes only through a movement, so the trail and the number always agree.
 /// Receiving stock does not write an expense here: the purchase unit records that once, in the clinic's books.
 /// </summary>
 public sealed class InventoryService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, TimeProvider clock)
 {
+    /// <summary>The category a purchase writes into: one of the five every clinic starts with.</summary>
+    private const string MaterialsCategory = "خامات";
+
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
     public async Task<List<InventoryItemDto>> ListItemsAsync(string? search, bool lowOnly, CancellationToken ct)
@@ -140,6 +146,65 @@ public sealed class InventoryService(MoonlightDbContext db, DashboardScope scope
         return ToDto(item);
     }
 
+    /// <summary>
+    /// A purchase: the stock comes in and the clinic's books get the money, once. The expense lands in the clinic's
+    /// materials category, the way payroll writes the salaries row, and it is tied to the movement so the same purchase
+    /// can never be recorded twice. The clinic admin's call, like every other money write.
+    /// </summary>
+    public async Task<InventoryItemDto> PurchaseAsync(Guid id, PurchaseInventoryDto request, CancellationToken ct)
+    {
+        await scope.RequireClinicAdminAsync(ct);
+        if (request.Quantity <= 0)
+        {
+            throw ApiException.Validation("quantity", "A purchase brings in more than zero.");
+        }
+
+        if (request.TotalCostEgp <= 0)
+        {
+            throw ApiException.Validation("totalCostEgp", "A purchase costs more than zero.");
+        }
+
+        var item = await FindAsync(id, ct);
+        var category = await db.ClinicExpenseCategories
+            .Where(c => c.ClinicId == item.ClinicId && c.Name == MaterialsCategory)
+            .FirstOrDefaultAsync(ct);
+        if (category is null)
+        {
+            category = new ClinicExpenseCategory
+            {
+                ClinicId = item.ClinicId,
+                Name = MaterialsCategory,
+                IsSystem = false,
+                CreatedByUserId = current.Id,
+                CreatedAt = Now,
+            };
+            db.ClinicExpenseCategories.Add(category);
+        }
+
+        var balance = item.Quantity + request.Quantity;
+        var movement = Movement(item, InventoryMovementKind.In, request.Quantity, balance, null,
+            string.IsNullOrWhiteSpace(request.Supplier) ? request.Note : $"Purchase from {request.Supplier.Trim()}");
+        db.InventoryMovements.Add(movement);
+        item.Quantity = balance;
+        item.UpdatedAt = Now;
+
+        var zone = ClinicTime.FindZone((await scope.RequireClinicAsync(ct)).Timezone);
+        db.ClinicExpenses.Add(new ClinicExpense
+        {
+            ClinicId = item.ClinicId,
+            CategoryId = category.Id,
+            AmountEgp = request.TotalCostEgp,
+            SpentOn = request.SpentOn ?? ClinicTime.LocalDate(Now, zone),
+            Note = $"{item.Name} × {request.Quantity:0.###}{(string.IsNullOrWhiteSpace(item.Unit) ? "" : " " + item.Unit)}",
+            InventoryMovementId = movement.Id,
+            Status = ExpenseStatus.Recorded,
+            CreatedAt = Now,
+        });
+
+        await db.SaveChangesAsync(ct);
+        return ToDto(item);
+    }
+
     public async Task<List<InventoryMovementDto>> MovementsAsync(Guid id, CancellationToken ct)
     {
         await FindAsync(id, ct);
@@ -229,6 +294,18 @@ public class DashboardInventoryController(InventoryService inventory) : Controll
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
     public Task<InventoryItemDto> Move(Guid id, NewInventoryMovementDto request, CancellationToken ct) =>
         inventory.MoveAsync(id, request, ct);
+
+    /// <summary>
+    /// Buy stock: the quantity comes in and one expense lands in the clinic's materials category, tied to the movement so
+    /// it cannot be recorded twice. Clinic admin only, like every other money write.
+    /// </summary>
+    [HttpPost("items/{id:guid}/purchase")]
+    [ProducesResponseType(typeof(InventoryItemDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public Task<InventoryItemDto> Purchase(Guid id, PurchaseInventoryDto request, CancellationToken ct) =>
+        inventory.PurchaseAsync(id, request, ct);
 
     /// <summary>The item's trail, newest first.</summary>
     [HttpGet("items/{id:guid}/movements")]
