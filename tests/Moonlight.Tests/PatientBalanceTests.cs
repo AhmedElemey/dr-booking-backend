@@ -10,6 +10,20 @@ public class PatientBalanceTests(PostgresFixture db) : Phase2TestBase(db)
 {
     private sealed record Balance(Guid UserId, string Phone, decimal Total, decimal Paid, decimal Remaining);
 
+    // A completed visit that carries the service's price, the way the desk books one: a bare booking has no service, and a
+    // visit with no price charges nothing to owe.
+    private async Task<(Guid Id, Session Patient)> PaidVisitAsync()
+    {
+        var patient = await World.NewPatientAsync();
+        var slot = await SlotAsync(TimeSpan.FromHours(2));
+        var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, serviceId = Service.Id });
+        Assert.Equal(201, booked.StatusCode);
+        Factory.Clock.Advance(TimeSpan.FromHours(3));
+        var done = await Staff.PostAsync($"{Dash(booked.Id)}/complete");
+        Assert.Equal(200, done.StatusCode);
+        return (booked.Id, patient);
+    }
+
     private async Task<List<Balance>> BalancesAsync(string query = "")
     {
         var response = await ClinicAdmin.GetAsync($"/api/v1/dashboard/patients/balances{query}");
@@ -25,7 +39,7 @@ public class PatientBalanceTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task A_visit_nobody_paid_for_is_owed_in_full()
     {
-        var (_, patient, _) = await CompletedVisitAsync();
+        var (_, patient) = await PaidVisitAsync();
 
         var row = Assert.Single(await BalancesAsync("?onlyOwing=true"));
         Assert.Equal(patient.User!.Id, row.UserId);
@@ -37,7 +51,7 @@ public class PatientBalanceTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task Recording_the_cash_takes_the_patient_off_the_owing_list()
     {
-        var (id, patient, _) = await CompletedVisitAsync();
+        var (id, patient) = await PaidVisitAsync();
 
         var paid = await Staff.PostAsync($"{Dash(id)}/mark-paid");
         Assert.Equal(200, paid.StatusCode);
@@ -70,8 +84,8 @@ public class PatientBalanceTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task The_owing_list_can_be_searched_by_the_patients_phone()
     {
-        var (_, first, _) = await CompletedVisitAsync();
-        var (_, second, _) = await CompletedVisitAsync();
+        var (_, first) = await PaidVisitAsync();
+        var (_, second) = await PaidVisitAsync();
 
         var rows = await BalancesAsync($"?onlyOwing=true&search={first.User!.Phone}");
         var row = Assert.Single(rows);
@@ -82,7 +96,7 @@ public class PatientBalanceTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task Another_clinics_patients_are_not_in_the_list()
     {
-        await CompletedVisitAsync();
+        await PaidVisitAsync();
         var other = await World.NewClinicAsync();
         var otherStaff = await World.LoginAsync(await World.NewStaffAsync(other, isAdmin: true));
 
