@@ -13,8 +13,11 @@ using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.ClinicSettings;
 
-/// <summary>One switch as the clinic sees it: what it is, and whether the clinic has it on.</summary>
-public sealed record ClinicFeatureDto(string Key, bool Enabled);
+/// <summary>
+/// One switch as the clinic sees it: what it is, whether the clinic has it on, and whether the platform set it (a pinned
+/// switch is read-only for the clinic).
+/// </summary>
+public sealed record ClinicFeatureDto(string Key, bool Enabled, bool Pinned);
 
 public sealed record UpdateClinicSwitchesDto(Dictionary<string, bool?> Features);
 
@@ -38,8 +41,17 @@ public sealed class ClinicFeatureService(
     {
         var clinicId = scope.ClinicId;
         await scope.RequireClinicAdminAsync(ct);
-        return ClinicOwned.Select(key => new ClinicFeatureDto(key, features.IsEnabled(key, clinicId))).ToList();
+        var pinned = await PinnedAsync(clinicId, ct);
+        return ClinicOwned.Select(key => new ClinicFeatureDto(key, features.IsEnabled(key, clinicId), pinned.Contains(key))).ToList();
     }
+
+    /// <summary>The clinic's switches the platform set: the clinic reads them but cannot change them.</summary>
+    private async Task<HashSet<string>> PinnedAsync(Guid clinicId, CancellationToken ct) =>
+        (await db.ClinicFeatureOverrides.AsNoTracking()
+            .Where(o => o.ClinicId == clinicId && o.Pinned)
+            .Select(o => o.Key)
+            .ToListAsync(ct))
+        .ToHashSet(StringComparer.Ordinal);
 
     public async Task<List<ClinicFeatureDto>> UpdateAsync(UpdateClinicSwitchesDto request, CancellationToken ct)
     {
@@ -54,6 +66,17 @@ public sealed class ClinicFeatureService(
             .ThrowIfAny();
 
         var rows = await db.ClinicFeatureOverrides.Where(o => o.ClinicId == clinicId).ToListAsync(ct);
+
+        // The platform's own decision on a clinic switch stands: the clinic reads it and asks the platform to change it.
+        var locked = rows
+            .Where(o => o.Pinned && changes.TryGetValue(o.Key, out var wanted) && wanted != o.Enabled)
+            .Select(o => o.Key)
+            .ToList();
+        if (locked.Count > 0)
+        {
+            throw new ApiException(ErrorCodes.FeatureLocked, extensions: new Dictionary<string, object?> { ["features"] = locked });
+        }
+
         var now = clock.GetUtcNow().UtcDateTime;
         foreach (var (key, value) in changes)
         {
@@ -68,11 +91,12 @@ public sealed class ClinicFeatureService(
             }
             else if (row is null)
             {
-                db.ClinicFeatureOverrides.Add(new ClinicFeatureOverride { ClinicId = clinicId, Key = key, Enabled = value.Value, UpdatedAt = now });
+                db.ClinicFeatureOverrides.Add(new ClinicFeatureOverride { ClinicId = clinicId, Key = key, Enabled = value.Value, Pinned = false, UpdatedAt = now });
             }
             else
             {
                 row.Enabled = value.Value;
+                row.Pinned = false;
                 row.UpdatedAt = now;
             }
 
@@ -96,7 +120,8 @@ public sealed class ClinicFeatureService(
             .Where(o => o.ClinicId == clinicId)
             .ToDictionaryAsync(o => o.Key, o => o.Enabled, ct);
         overrides.SetLocal(clinicId, remaining);
-        return ClinicOwned.Select(key => new ClinicFeatureDto(key, features.IsEnabled(key, clinicId))).ToList();
+        var pinned = await PinnedAsync(clinicId, ct);
+        return ClinicOwned.Select(key => new ClinicFeatureDto(key, features.IsEnabled(key, clinicId), pinned.Contains(key))).ToList();
     }
 }
 
