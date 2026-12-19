@@ -106,8 +106,6 @@ public static class FeatureKeys
         DentalChart,
         Inventory,
         CustomPermissions,
-        DentalPlans,
-        DentalInstallments,
     ];
 }
 
