@@ -23,20 +23,25 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
         return root.GetProperty("key").GetString() == key ? root.GetProperty("enabled").GetBoolean() : null;
     }
 
+    /// <summary>The dental chart's row in the clinic's switch list, whatever else the clinic carries.</summary>
+    private static bool ChartEnabled(Resp response) =>
+        Assert.Single(response.Body.EnumerateArray(), f => f.GetProperty("key").GetString() == "dentalChart")
+            .GetProperty("enabled").GetBoolean();
+
     [Fact]
     public async Task The_clinic_owner_opens_the_dental_chart_for_his_clinic()
     {
         // The chart is on by default, so the change worth looking at is the close and then the open again.
         var closed = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = false } });
         Assert.Equal(200, closed.StatusCode);
-        Assert.False(Assert.Single(closed.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.False(ChartEnabled(closed));
 
         var opened = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
 
         Assert.Equal(200, opened.StatusCode);
-        Assert.True(Assert.Single(opened.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.True(ChartEnabled(opened));
         var read = await ClinicAdmin.GetAsync(Route);
-        Assert.True(Assert.Single(read.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.True(ChartEnabled(read));
 
         // Every change leaves an audit row with both values; the class shares one database, so the row is looked up by its key.
         var audit = await World.WithDbAsync(d => d.ClinicAuditLog.AsNoTracking().Where(a => a.Entity == "feature").ToListAsync());
@@ -51,7 +56,7 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
     public async Task A_clinic_that_already_has_the_chart_keeps_it_and_a_new_clinic_follows_its_first_doctor()
     {
         // The clinic this test runs in has a dentist and no switch of its own: it keeps the chart it has today.
-        Assert.True(Assert.Single((await ClinicAdmin.GetAsync(Route)).Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.True(ChartEnabled(await ClinicAdmin.GetAsync(Route)));
 
         var platform = await World.LoginAsync(await World.NewAdminAsync());
         var created = await platform.PostAsync("/api/v1/admin/clinics", new
@@ -69,7 +74,7 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
         var newAdmin = await World.LoginAsync(await World.NewStaffAsync(newClinic!, isAdmin: true));
 
         // A clinic with no dentist does not have the chart.
-        Assert.False(Assert.Single((await newAdmin.GetAsync(Route)).Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.False(ChartEnabled(await newAdmin.GetAsync(Route)));
 
         // Its first dentist opens it.
         var dentist = await platform.PostAsync($"/api/v1/admin/clinics/{newClinicId}/users", new
@@ -84,7 +89,7 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
         });
         Assert.Equal(201, dentist.StatusCode);
 
-        Assert.True(Assert.Single((await newAdmin.GetAsync(Route)).Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.True(ChartEnabled(await newAdmin.GetAsync(Route)));
     }
 
     [Fact]
