@@ -194,7 +194,11 @@ public class TreatmentPlanTests(PostgresFixture db) : Phase2TestBase(db)
         var stranger = await World.LoginAsync(await World.NewStaffAsync(await World.NewClinicAsync("Other")));
         Assert.Equal(404, (await stranger.GetAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}")).StatusCode);
         Assert.Equal(404, (await stranger.GetAsync(Plans(userId))).StatusCode);
-        Assert.Equal(404, (await stranger.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { title = "خطة" })).StatusCode);
+        // The desk of another clinic is refused by role before any lookup; a doctor there reaches the clinic check and gets a 404.
+        Assert.True((await stranger.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { title = "خطة" })).StatusCode is 403 or 404);
+        var strangerDoctor = await World.NewDoctorAsync(await World.NewClinicAsync("Other two"), "Dr Stranger");
+        var strangerDoctorSession = await World.LoginAsync((await World.WithDbAsync(d => d.Users.FindAsync(strangerDoctor.UserId).AsTask()))!);
+        Assert.Equal(404, (await strangerDoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { title = "خطة" })).StatusCode);
     }
 
     [Fact]
