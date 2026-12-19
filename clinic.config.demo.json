@@ -52,7 +52,10 @@
     "teamManagement": false,
     "clinicFinance": false,
     "customPermissions": false,
+    "labOrders": false,
+    "inventory": false,
     "dentalPlans": false,
-    "dentalInstallments": false
+    "dentalInstallments": false,
+    "dentalChart": true
   }
 }
