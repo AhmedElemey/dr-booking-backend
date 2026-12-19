@@ -15,7 +15,8 @@ public sealed record PermissionDefinition(
     string DescriptionAr,
     string DescriptionEn,
     bool DoctorDefault,
-    bool StaffDefault);
+    bool StaffDefault,
+    bool AdminHas = true);
 
 /// <summary>The permission keys. A key is a stable string: the database, the API and the dashboard all use this spelling.</summary>
 public static class PermissionKeys
@@ -54,7 +55,10 @@ public static class PermissionCatalog
         new(PermissionKeys.MedicalInfoEdit, "records", "تعديل البيانات الطبية", "Edit medical info",
             "حفظ فصيلة الدم والحساسية والحالات المزمنة في ملف المريض.", "Save blood type, allergies and chronic conditions on the patient's file.", true, true),
         new(PermissionKeys.RecordsWrite, "records", "كتابة سجل طبي", "Write record entries",
-            "إضافة سجل في الملف الطبي وتعديله وحذفه وإرفاق ملف به.", "Add, edit and delete a medical record entry and attach a file to it.", true, false),
+            "إضافة سجل في الملف الطبي وتعديله وحذفه وإرفاق ملف به.", "Add, edit and delete a medical record entry and attach a file to it.", true, false,
+            // Writing in the medical file is the doctor's work and the clinic admin was never allowed it (Ahmed, Dec 13,
+            // 2026), so this is the one key the admin floor does not carry. The owner can still grant it to a member.
+            AdminHas: false),
         new(PermissionKeys.AccessLogView, "records", "سجل الوصول للملفات", "Read the access log",
             "عرض مين فتح الملف الطبي وامتى.", "See who opened the medical file, and when.", false, false),
         new(PermissionKeys.ChartView, "chart", "عرض مخطط الأسنان", "View the dental chart",
@@ -105,6 +109,9 @@ public static class PermissionCatalog
             _ => false,
         };
     }
+
+    /// <summary>The keys an admin holds whatever the matrix says: the floor he cannot lose.</summary>
+    public static IReadOnlyList<string> AdminFloor() => Entries.Where(p => p.AdminHas).Select(p => p.Key).ToList();
 
     /// <summary>The keys a role holds by default, for the screen that shows what a role inherits.</summary>
     public static IReadOnlyList<string> DefaultsFor(UserRole role) =>

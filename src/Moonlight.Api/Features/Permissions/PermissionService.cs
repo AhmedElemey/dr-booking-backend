@@ -76,10 +76,11 @@ public sealed class PermissionService(MoonlightDbContext db, CurrentUser current
 
         // The floor: the clinic's owner keeps every right. Custom permissions narrow what the others may do; they never
         // take the admin's own rights away, and that holds for the doctor who owns his clinic as much as for an admin
-        // staff account (Ahmed, Dec 19, 2026).
+        // staff account (Ahmed, Dec 19, 2026). The floor is today's admin rights, not every key in the catalog: writing
+        // in the medical file stays the doctor's work (Ahmed, Dec 13, 2026).
         if (membership.IsClinicAdmin)
         {
-            return new HashSet<string>(PermissionCatalog.All.Select(p => p.Key), StringComparer.Ordinal);
+            return new HashSet<string>(PermissionCatalog.AdminFloor(), StringComparer.Ordinal);
         }
 
         if (!features.IsEnabled(FeatureKeys.CustomPermissions, clinicId))

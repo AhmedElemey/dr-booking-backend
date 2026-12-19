@@ -48,7 +48,8 @@ public class CustomPermissionTests(PostgresFixture db) : Phase2TestBase(db)
         World.WithDbAsync(d => d.MembershipPermissions
             .CountAsync(p => d.Memberships.Any(m => m.Id == p.MembershipId && m.UserId == userId)));
 
-    private Task<int> RoleRowsAsync() => World.WithDbAsync(d => d.ClinicRolePermissions.CountAsync());
+    // The rows of this test's own clinic: the shared database carries the rows other tests set.
+    private Task<int> RoleRowsAsync() => World.WithDbAsync(d => d.ClinicRolePermissions.CountAsync(r => r.ClinicId == Clinic.Id));
 
     // Set the way the console sets it: on the membership row, not in the token.
     private Task SetAdminAsync(Guid userId, bool isAdmin) => SetAsync(async d =>
@@ -72,9 +73,11 @@ public class CustomPermissionTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Contains(PermissionKeys.RecordsWrite, doctor);
         Assert.DoesNotContain(PermissionKeys.AccessLogView, doctor);
 
-        // The admin holds everything before he sets anything.
+        // The admin holds every permission before he sets anything, except the one he was never allowed: writing in the
+        // medical file stays the doctor's work (Ahmed, Dec 13, 2026).
         var admin = Keys(await ClinicAdmin.GetAsync("/api/v1/dashboard/permissions/me"));
-        Assert.Equal(PermissionCatalog.All.Count, admin.Length);
+        Assert.Equal(PermissionCatalog.AdminFloor().Count, admin.Length);
+        Assert.DoesNotContain(PermissionKeys.RecordsWrite, admin);
     }
 
     // The switch locks the API before any permission is asked (Ahmed, Dec 14, 2026, D-11): an endpoint of a feature that

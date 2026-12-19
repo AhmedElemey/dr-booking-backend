@@ -45,6 +45,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/appointments/queue",
         "GET /api/v1/dashboard/payments",
         "GET /api/v1/dashboard/procedures",
+        "GET /api/v1/dashboard/permissions/me",
         "GET /api/v1/dashboard/patients",
         "GET /api/v1/dashboard/patients/balances",
         "GET /api/v1/dashboard/messages",
@@ -68,6 +69,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "PUT /api/v1/dashboard/clinic/cover",
         "DELETE /api/v1/dashboard/clinic/cover",
         "GET /api/v1/dashboard/reports/revenue",
+        "GET /api/v1/dashboard/permissions",
+        "PUT /api/v1/dashboard/permissions/roles/{role}",
         "GET /api/v1/dashboard/staff",
         "POST /api/v1/dashboard/staff",
         "GET /api/v1/dashboard/staff/linkable",
@@ -110,6 +113,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     [
         "PUT /api/v1/dashboard/procedures/{id}",
         "POST /api/v1/dashboard/expenses",
+        "PUT /api/v1/dashboard/permissions/members/{userId}",
         "POST /api/v1/dashboard/expenses/{id}/void",
         "POST /api/v1/dashboard/payments/{id}/method",
         "GET /api/v1/dashboard/staff/{id}",
@@ -640,6 +644,12 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["POST /api/v1/dashboard/expenses"] = s => s.PostAsync("/api/v1/dashboard/expenses", new { categoryId = _expenseCategoryB, amountEgp = 100m, spentOn = DateOnly.FromDateTime(_factory.Clock.UtcNow).ToString("yyyy-MM-dd") }),
             ["POST /api/v1/dashboard/expenses/categories"] = s => s.PostAsync("/api/v1/dashboard/expenses/categories", new { name = $"clinic A {run}" }),
             ["POST /api/v1/dashboard/expenses/{id}/void"] = s => s.PostAsync($"/api/v1/dashboard/expenses/{_expenseB}/void", new { reason = "clinic A was here" }),
+
+            // permissions: the matrix is the clinic's, and the caller's own list carries no clinic B id at all
+            ["GET /api/v1/dashboard/permissions"] = s => s.GetAsync("/api/v1/dashboard/permissions"),
+            ["GET /api/v1/dashboard/permissions/me"] = s => s.GetAsync("/api/v1/dashboard/permissions/me"),
+            ["PUT /api/v1/dashboard/permissions/roles/{role}"] = s => s.PutAsync("/api/v1/dashboard/permissions/roles/ClinicStaff", new { permissions = new Dictionary<string, bool> { ["patients.view"] = true } }),
+            ["PUT /api/v1/dashboard/permissions/members/{userId}"] = s => s.PutAsync($"/api/v1/dashboard/permissions/members/{_patientB.User!.Id}", new { permissions = new Dictionary<string, bool?> { ["patients.view"] = true } }),
 
             // attendance
             ["GET /api/v1/dashboard/attendance"] = s => s.GetAsync($"/api/v1/dashboard/attendance?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
