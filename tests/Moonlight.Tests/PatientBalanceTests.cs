@@ -67,6 +67,69 @@ public class PatientBalanceTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(2300m, row.Remaining);
     }
 
+    // A draft plan is not a charge yet: it becomes one when the clinic makes it active.
+    [Fact]
+    public async Task A_draft_plan_is_not_charged_until_the_clinic_makes_it_active()
+    {
+        Enable(Moonlight.Api.Features.Flags.FeatureKeys.DentalPlans);
+        var (_, patient) = await PaidVisitAsync();
+        var userId = patient.User!.Id;
+        var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "تاج", nameEn = "Crown", priceEgp = 2000m });
+        Assert.Equal(201, procedure.StatusCode);
+        var plan = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/treatment-plans", new
+        {
+            title = "خطة علاج",
+            stages = new object[]
+            {
+                new { title = "المرحلة الأولى", items = new object[] { new { procedureId = procedure.Id, tooth = 36, quantity = 1 } } },
+            },
+        });
+        Assert.Equal(201, plan.StatusCode);
+
+        var draft = Assert.Single(await BalancesAsync(), r => r.UserId == userId);
+        Assert.Equal(300m, draft.Total);
+
+        var active = await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { status = "Active" });
+        Assert.Equal(200, active.StatusCode);
+
+        var charged = Assert.Single(await BalancesAsync(), r => r.UserId == userId);
+        Assert.Equal(2300m, charged.Total);
+    }
+
+    // A priced procedure on the chart is a charge, and the same procedure on the same tooth in a plan does not count it twice.
+    [Fact]
+    public async Task A_priced_chart_procedure_is_charged_once_even_when_a_plan_carries_it()
+    {
+        Enable(Moonlight.Api.Features.Flags.FeatureKeys.DentalPlans, Moonlight.Api.Features.Flags.FeatureKeys.PatientRecords);
+        var (_, patient) = await PaidVisitAsync();
+        var userId = patient.User!.Id;
+        var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "حشو", nameEn = "Filling", priceEgp = 500m });
+        Assert.Equal(201, procedure.StatusCode);
+
+        var onTheChart = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 36, procedureId = procedure.Id, condition = "Caries" });
+        Assert.Equal(201, onTheChart.StatusCode);
+
+        var planned = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/treatment-plans", new
+        {
+            title = "خطة علاج",
+            stages = new object[]
+            {
+                new { title = "المرحلة الأولى", items = new object[] { new { procedureId = procedure.Id, tooth = 36, quantity = 1 } } },
+            },
+        });
+        Assert.Equal(201, planned.StatusCode);
+        await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{planned.Id}", new { status = "Active" });
+
+        // 300 for the visit and 500 for the filling, not 500 twice.
+        var row = Assert.Single(await BalancesAsync(), r => r.UserId == userId);
+        Assert.Equal(800m, row.Total);
+
+        // A second tooth with the same filling is its own charge.
+        var otherTooth = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 37, procedureId = procedure.Id, condition = "Caries" });
+        Assert.Equal(201, otherTooth.StatusCode);
+        Assert.Equal(1300m, Assert.Single(await BalancesAsync(), r => r.UserId == userId).Total);
+    }
+
     private async Task<List<Balance>> BalancesAsync(string query = "")
     {
         var response = await ClinicAdmin.GetAsync($"/api/v1/dashboard/patients/balances{query}");
