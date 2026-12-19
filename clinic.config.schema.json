@@ -5,7 +5,7 @@
   "description": "Identity and default feature switches of one clinic. Identical in the backend, website, mobile and console repositories.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["slug", "name", "tagline", "colors", "logo", "supportPhone", "website", "mobile", "features", "labOrders"],
+  "required": ["slug", "name", "tagline", "colors", "logo", "supportPhone", "website", "mobile", "features"],
   "$defs": {
     "localized": {
       "type": "object",
@@ -85,8 +85,7 @@
         "inventory": { "type": "boolean" },
         "customPermissions": { "type": "boolean" },
         "dentalPlans": { "type": "boolean" },
-        "dentalInstallments": { "type": "boolean" }
-,
+        "dentalInstallments": { "type": "boolean" },
         "labOrders": { "type": "boolean" }
       }
     }
