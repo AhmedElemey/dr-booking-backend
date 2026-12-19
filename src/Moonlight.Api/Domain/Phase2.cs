@@ -286,6 +286,11 @@ public enum RecordKind
     Prescription,
     Attachment,
 
+    // An x-ray or other imaging the clinic filed for the patient: a picture or a PDF, the same files the upload
+    // already accepts. It is an attachment with a name of its own, so the patient file can show imaging apart from
+    // ordinary paperwork.
+    Xray,
+
     // A signed consent form. Once its signed image is attached the entry is locked: it can not be edited, deleted or replaced.
     Consent,
 }
