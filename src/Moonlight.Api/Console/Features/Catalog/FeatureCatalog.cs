@@ -51,9 +51,9 @@ public static class FeatureCatalog
             "يعمل مباشرة عبر Jitsi دون مفاتيح.",
             "Works out of the box with Jitsi; no keys needed."),
         new("familyAccounts", "حسابات العائلة", "Family accounts", "حجز مواعيد لأفراد العائلة من حساب واحد.", "Book for family members from one account.", "Booking", true, false),
-        new("inventory", "المخزون", "Inventory", "الخامات والكميات وحد التنبيه والصرف.", "Materials, quantities, a low-stock threshold and what was used.", "Records", true, false),
         new("labOrders", "طلبات المعمل", "Lab orders", "طلبات العمل للمعامل: نوع الشغل والسن والمعمل وتاريخ التسليم والحالة والتكلفة.", "Send work to a dental lab: what it is, which tooth, which lab, when it is due, its state and cost.", "Records", true, false),
         new("dentalChart", "مخطط الأسنان", "Dental chart", "مخطط أسنان المريض داخل ملفه. صاحب العيادة يقدر يفتحه ويقفله لعيادته، والكونسول يقدر يقفله على مستوى المنصة.", "The patient's dental chart inside the file. The clinic owner opens or closes it for his clinic; the console can still close it platform-wide.", "Records", true, false),
+        new("inventory", "المخزون", "Inventory", "الخامات والكميات وحد التنبيه والصرف.", "Materials, quantities, a low-stock threshold and what was used.", "Records", true, false),
         new("insurance", "التأمين الطبي", "Insurance", "قبول شركات التأمين الطبي.", "Accept insurance providers.", "Payments", true, false),
     ];
 

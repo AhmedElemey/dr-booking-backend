@@ -9,6 +9,7 @@ using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Finance;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.LabOrders;
@@ -56,6 +57,7 @@ public sealed class LabOrderService(
     MoonlightDbContext db,
     DashboardScope scope,
     CurrentUser current,
+    PermissionService permissions,
     Language lang,
     ExpenseService expenses,
     TimeProvider clock)
@@ -162,7 +164,9 @@ public sealed class LabOrderService(
     /// </summary>
     public async Task<Guid> RecordExpenseAsync(Guid id, LabOrderExpenseDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        // The money of the lab is the expenses key, the one the clinic admin holds by default: the owner can hand it to a
+        // member, which he could not before.
+        await permissions.RequireAsync(PermissionKeys.ExpensesEdit, ct);
         var order = await FindAsync(id, ct);
         if (order.CostEgp is not { } cost || cost <= 0)
         {
@@ -287,6 +291,7 @@ public class DashboardLabOrdersController(LabOrderService orders) : ControllerBa
 {
     /// <summary>Lab orders of the caller's scope, soonest due first (an order with no due date last).</summary>
     [HttpGet]
+    [RequirePermission(PermissionKeys.LabView)]
     [ProducesResponseType(typeof(List<LabOrderDto>), StatusCodes.Status200OK)]
     public Task<List<LabOrderDto>> List(LabOrderStatus? status, Guid? patientUserId, CancellationToken ct) =>
         orders.ListAsync(status, patientUserId, ct);
@@ -294,6 +299,7 @@ public class DashboardLabOrdersController(LabOrderService orders) : ControllerBa
     /// <summary>Write a lab order down for a patient the clinic has seen.</summary>
     [HttpPost]
     [ProducesResponseType(typeof(LabOrderDto), StatusCodes.Status201Created)]
+    [RequirePermission(PermissionKeys.LabEdit)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Create(SaveLabOrderDto request, CancellationToken ct)
@@ -304,6 +310,7 @@ public class DashboardLabOrdersController(LabOrderService orders) : ControllerBa
 
     /// <summary>Change what the order says: the work, the lab, the tooth, the due date, the cost.</summary>
     [HttpPut("{id:guid}")]
+    [RequirePermission(PermissionKeys.LabEdit)]
     [ProducesResponseType(typeof(LabOrderDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -314,6 +321,7 @@ public class DashboardLabOrdersController(LabOrderService orders) : ControllerBa
     /// call for the same order is refused, so the money is counted once.
     /// </summary>
     [HttpPost("{id:guid}/expense")]
+    [RequirePermission(PermissionKeys.ExpensesEdit)]
     [ProducesResponseType(typeof(Guid), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
@@ -327,6 +335,7 @@ public class DashboardLabOrdersController(LabOrderService orders) : ControllerBa
 
     /// <summary>Move the order along: sent, received, fitted or cancelled. A cancelled order stays cancelled.</summary>
     [HttpPost("{id:guid}/status")]
+    [RequirePermission(PermissionKeys.LabEdit)]
     [ProducesResponseType(typeof(LabOrderDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
