@@ -95,7 +95,16 @@ public sealed class CatalogService(
     }
 
     public async Task<PagedResult<DoctorSummaryDto>> SearchDoctorsAsync(
-        Guid? specialtyId, string? city, string? region, string? clinic, string? q, Guid? insuranceProviderId, PageRequest page, CancellationToken ct)
+        Guid? specialtyId,
+        string? city,
+        string? region,
+        string? clinic,
+        string? q,
+        Guid? insuranceProviderId,
+        Guid? nearGovernorateId,
+        Guid? nearCityId,
+        PageRequest page,
+        CancellationToken ct)
     {
         var query = Visible(db).AsNoTracking();
         if (insuranceProviderId is { } provider)
@@ -141,9 +150,17 @@ public sealed class CatalogService(
                 || EF.Functions.ILike(d.Specialty!.NameEn, pattern) || EF.Functions.ILike(d.Specialty!.NameAr, pattern));
         }
 
-        var ordered = lang.IsEnglish
-            ? query.OrderBy(d => d.NameEn).ThenBy(d => d.Id)
-            : query.OrderBy(d => d.NameAr).ThenBy(d => d.Id);
+        // A patient's own area first: their city, then their governorate, then everything else by name. This only
+        // decides the order: the filters decide which clinics are in the list, so a clinic elsewhere is still there when
+        // the patient wants to look outside their area. Guid.Empty never matches, which is what a missing place means.
+        var nearCity = nearCityId ?? Guid.Empty;
+        var nearGovernorate = nearGovernorateId ?? Guid.Empty;
+        var ordered = query
+            .OrderBy(d => d.Clinic!.CityId == nearCity ? 0 : 1)
+            .ThenBy(d => d.Clinic!.GovernorateId == nearGovernorate ? 0 : 1);
+        ordered = lang.IsEnglish
+            ? ordered.ThenBy(d => d.NameEn).ThenBy(d => d.Id)
+            : ordered.ThenBy(d => d.NameAr).ThenBy(d => d.Id);
 
         return await ordered.Include(d => d.Specialty).Include(d => d.Clinic).ToPagedAsync(
             page,
