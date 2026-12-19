@@ -1,3 +1,5 @@
+﻿using System;
+
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -20,7 +22,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     permission = table.Column<string>(type: "character varying(60)", maxLength: 60, nullable: false),
                     allowed = table.Column<bool>(type: "boolean", nullable: false),
                     updated_by_user_id = table.Column<Guid>(type: "uuid", nullable: false),
-                    updated_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    updated_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -43,7 +45,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     permission = table.Column<string>(type: "character varying(60)", maxLength: 60, nullable: false),
                     allowed = table.Column<bool>(type: "boolean", nullable: false),
                     updated_by_user_id = table.Column<Guid>(type: "uuid", nullable: false),
-                    updated_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    updated_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -84,10 +86,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(
-                name: "membership_permissions");
+                name: "clinic_role_permissions");
 
             migrationBuilder.DropTable(
-                name: "clinic_role_permissions");
+                name: "membership_permissions");
         }
     }
 }

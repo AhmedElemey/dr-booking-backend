@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Moonlight.Api.Infrastructure.Migrations
 {
     [DbContext(typeof(MoonlightDbContext))]
-    [Migration("20261219151000_AddCustomPermissions")]
+    [Migration("20261219130903_AddCustomPermissions")]
     partial class AddCustomPermissions
     {
         /// <inheritdoc />
@@ -3518,7 +3518,8 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ClinicId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_role_permissions_clinics_clinic_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicStaff", b =>
@@ -3740,13 +3741,17 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ClinicId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .IsRequired()
+                        .HasConstraintName("fk_membership_permissions_clinics_clinic_id");
 
                     b.HasOne("Moonlight.Api.Domain.Membership", "Membership")
                         .WithMany()
                         .HasForeignKey("MembershipId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .IsRequired()
+                        .HasConstraintName("fk_membership_permissions_memberships_membership_id");
+
+                    b.Navigation("Membership");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.PatientMedicalInfo", b =>
