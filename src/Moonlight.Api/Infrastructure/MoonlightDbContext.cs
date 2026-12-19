@@ -575,6 +575,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(p => p.Provider).HasMaxLength(40);
             e.Property(p => p.ProviderRef).HasMaxLength(200);
             e.Property(p => p.ProviderTransactionId).HasMaxLength(200);
+            e.Property(p => p.TransactionRef).HasMaxLength(60);
             e.Property(p => p.ReturnUrl).HasMaxLength(500);
             e.HasIndex(p => p.AppointmentId, "ix_payments_appointment_id").HasDatabaseName("ix_payments_appointment_id");
             // One live checkout per appointment.

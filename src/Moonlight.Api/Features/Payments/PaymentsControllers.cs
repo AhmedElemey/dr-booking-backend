@@ -119,12 +119,33 @@ public class DashboardPaymentsController(PaymentService payments, PatientBalance
         return items;
     }
 
-    /// <summary>Record a cash payment for the appointment's amount due.</summary>
+    /// <summary>
+    /// Record a payment at the desk for the appointment's amount due: cash when no body is sent, or InstaPay / wallet with
+    /// an optional transfer number. The caller is written down as the one who recorded it.
+    /// </summary>
     [HttpPost("appointments/{id:guid}/mark-paid")]
     [ProducesResponseType(typeof(DashboardAppointmentDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
-    public Task<DashboardAppointmentDto> MarkPaid(Guid id, CancellationToken ct) => payments.MarkPaidAsync(id, ct);
+    public Task<DashboardAppointmentDto> MarkPaid(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] MarkPaidRequestDto? request,
+        CancellationToken ct) => payments.MarkPaidAsync(id, request, ct);
+
+    /// <summary>
+    /// Correct which way a recorded payment came in, with an optional reason. Clinic admin only (403 otherwise): it changes
+    /// the clinic's books, so it leaves an audit row. 400 when the method is not one the desk records, 409 when the payment
+    /// is not a recorded one.
+    /// </summary>
+    [HttpPost("payments/{id:guid}/method")]
+    [ProducesResponseType(typeof(DashboardPaymentDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
+    public Task<DashboardPaymentDto> ChangeMethod(Guid id, ChangePaymentMethodDto request, CancellationToken ct) =>
+        payments.ChangeMethodAsync(id, request, ct);
 
     /// <summary>
     /// Refund a Paid payment. Cash is reversed in the ledger and works with online payments off; an online payment goes

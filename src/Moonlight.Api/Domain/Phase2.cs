@@ -178,6 +178,12 @@ public enum PaymentMethod
 {
     Online,
     Cash,
+
+    /// <summary>Paid from the patient's bank app at the desk. The clinic only writes down what it received.</summary>
+    InstaPay,
+
+    /// <summary>Paid from a phone wallet at the desk. Recorded the same way, never confirmed by a provider.</summary>
+    Wallet,
 }
 
 /// <summary>What a payment covers: the full visit price, or a booking deposit (the rest is settled at the clinic).</summary>
@@ -223,6 +229,13 @@ public class Payment
 
     // Provider-side transaction id (needed to refund); set by the webhook.
     public string? ProviderTransactionId { get; set; }
+
+    // The transfer's own number, typed by whoever took the money, for InstaPay and wallet payments. Optional: the desk
+    // often has nothing to type. Nothing here is checked against a provider.
+    public string? TransactionRef { get; set; }
+
+    // Who recorded the money at the desk. Null on online payments, which the provider records.
+    public Guid? RecordedByUserId { get; set; }
 
     public string? ReturnUrl { get; set; }
 

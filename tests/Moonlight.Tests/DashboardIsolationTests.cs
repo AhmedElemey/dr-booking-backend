@@ -111,6 +111,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "PUT /api/v1/dashboard/procedures/{id}",
         "POST /api/v1/dashboard/expenses",
         "POST /api/v1/dashboard/expenses/{id}/void",
+        "POST /api/v1/dashboard/payments/{id}/method",
         "GET /api/v1/dashboard/staff/{id}",
         "PUT /api/v1/dashboard/staff/{id}",
         "POST /api/v1/dashboard/staff/{id}/end",
@@ -544,6 +545,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/messages"] = s => s.GetAsync("/api/v1/dashboard/messages"),
             ["GET /api/v1/dashboard/payments"] = s => s.GetAsync("/api/v1/dashboard/payments"),
             ["POST /api/v1/dashboard/payments/{id}/refund"] = s => s.PostAsync($"/api/v1/dashboard/payments/{_paymentB}/refund", new { reason = "x" }),
+            ["POST /api/v1/dashboard/payments/{id}/method"] = s => s.PostAsync($"/api/v1/dashboard/payments/{_paymentB}/method", new { method = "Wallet" }),
 
             // insurance providers (platform-wide rows, clinic-scoped actions)
             ["GET /api/v1/dashboard/insurance-providers"] = s => s.GetAsync("/api/v1/dashboard/insurance-providers"),
