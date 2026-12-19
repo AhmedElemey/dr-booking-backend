@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 
+using Microsoft.Extensions.DependencyInjection;
+
 using Moonlight.Api.Domain;
 
 namespace Moonlight.Tests;
@@ -65,6 +67,8 @@ public abstract class AppointmentTestBase(PostgresFixture db, Dictionary<string,
         Staff = await World.LoginAsync(await World.NewStaffAsync(Clinic));
         ClinicAdmin = await World.LoginAsync(await World.NewStaffAsync(Clinic, isAdmin: true));
         DoctorSession = await World.LoginAsync((await World.WithDbAsync(d => d.Users.FindAsync(Doctor.UserId).AsTask()))!);
+        // The host started before this clinic and its dentist existed, and the dental switches follow the clinic's specialty.
+        await Factory.Services.GetRequiredService<Moonlight.Api.Features.Flags.ClinicFeatureOverrides>().RefreshAsync();
     }
 
     public async Task DisposeAsync()

@@ -36,6 +36,9 @@ public static class FeatureKeys
     public const string DentalPlans = "dentalPlans";
     public const string DentalInstallments = "dentalInstallments";
 
+    // The dental chart is the clinic's own part of patientRecords: the clinic opens and closes it for itself.
+    public const string DentalChart = "dentalChart";
+
     // The clinic's own money: expenses and the money-out view. A clinic's books are its own, so this is not a platform key.
     public const string ClinicFinance = "clinicFinance";
 
@@ -93,6 +96,7 @@ public static class FeatureKeys
         ClinicFinance,
         DentalPlans,
         DentalInstallments,
+        DentalChart,
     ];
 }
 
@@ -140,9 +144,17 @@ public sealed class FeatureService
     /// </summary>
     public bool IsEnabled(string key)
     {
-        if (_overrides is not null && (_clinic.Value ?? _overrides.SoleClinicId) is { } clinicId && _overrides.Get(clinicId, key) is { } over)
+        if (_overrides is not null && (_clinic.Value ?? _overrides.SoleClinicId) is { } clinicId)
         {
-            return over;
+            if (_overrides.Get(clinicId, key) is { } over)
+            {
+                return over;
+            }
+
+            if (key == FeatureKeys.DentalChart && _overrides.IsDentalClinic(clinicId))
+            {
+                return true;
+            }
         }
 
         return IsGlobalEnabled(key);
@@ -162,8 +174,14 @@ public sealed class FeatureService
     private bool IsGlobalEnabled(string key) =>
         !FeatureKeys.ForcedOff.Contains(key) && _current.Features.TryGetValue(key, out var on) && on;
 
-    /// <summary>The platform admin's per-clinic override wins over the deployment-wide value.</summary>
-    public bool IsEnabled(string key, Guid clinicId) => _overrides?.Get(clinicId, key) ?? IsGlobalEnabled(key);
+    /// <summary>
+    /// The platform admin's per-clinic override wins over the deployment-wide value. The dental chart is the one switch that
+    /// follows the clinic itself: a clinic that works in a dental specialty has it unless its own switch says otherwise,
+    /// and a clinic that does not work in dentistry does not have it (Ahmed, Dec 19, 2026).
+    /// </summary>
+    public bool IsEnabled(string key, Guid clinicId) =>
+        _overrides?.Get(clinicId, key)
+        ?? (key == FeatureKeys.DentalChart && _overrides?.IsDentalClinic(clinicId) == true ? true : IsGlobalEnabled(key));
 
     /// <summary>Makes every <see cref="IsEnabled(string)"/> call in this async flow answer for one clinic until the scope is disposed.</summary>
     public IDisposable UseClinic(Guid? clinicId)

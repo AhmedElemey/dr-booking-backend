@@ -38,6 +38,7 @@
     "teamManagement": false,
     "clinicFinance": false,
     "dentalPlans": false,
-    "dentalInstallments": false
+    "dentalInstallments": false,
+    "dentalChart": false
   }
 }
