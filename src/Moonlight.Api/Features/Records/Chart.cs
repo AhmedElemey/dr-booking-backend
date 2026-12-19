@@ -26,7 +26,10 @@ public sealed record ToothEntryDto(
     ToothEntryStatus Status,
     string? Note,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    Guid? ProcedureId,
+    string? ProcedureName,
+    decimal? PriceEgp);
 
 public sealed record ToothEntryInputDto(
     Guid? FamilyMemberId,
@@ -35,12 +38,13 @@ public sealed record ToothEntryInputDto(
     string? Surfaces,
     ToothCondition? Condition,
     ToothEntryStatus? Status,
-    string? Note);
+    string? Note,
+    Guid? ProcedureId = null);
 
 public sealed record ChartDto(IReadOnlyList<ToothEntryDto> Entries);
 
 /// <summary>The dental chart of a patient: findings and treatments per tooth (FDI numbering), newest first.</summary>
-public sealed class ChartService(MoonlightDbContext db, CurrentUser current, DashboardScope scope, TimeProvider clock)
+public sealed class ChartService(MoonlightDbContext db, CurrentUser current, DashboardScope scope, Language lang, TimeProvider clock)
 {
     private const string SurfaceLetters = "MODBLI";
 
@@ -87,9 +91,12 @@ public sealed class ChartService(MoonlightDbContext db, CurrentUser current, Das
             doctorId ??= appointment.DoctorId;
         }
 
+        var procedure = await ResolveProcedureAsync(request.ProcedureId, ct);
         var now = Now;
         var entry = new ToothEntry
         {
+            ProcedureId = procedure?.Id,
+            PriceEgp = procedure?.PriceEgp,
             PatientUserId = userId,
             FamilyMemberId = request.FamilyMemberId,
             AppointmentId = request.AppointmentId,
@@ -114,6 +121,15 @@ public sealed class ChartService(MoonlightDbContext db, CurrentUser current, Das
     {
         var surfaces = Validate(request);
         var entry = await LoadEditableAsync(id, ct);
+        // A new line brings its own price; the same line keeps the price the entry was written with, and clearing it
+        // clears both, so an old entry never silently takes today's price.
+        if (request.ProcedureId != entry.ProcedureId)
+        {
+            var procedure = await ResolveProcedureAsync(request.ProcedureId, ct);
+            entry.ProcedureId = procedure?.Id;
+            entry.PriceEgp = procedure?.PriceEgp;
+        }
+
         entry.Tooth = request.Tooth!.Value;
         entry.Surfaces = surfaces;
         entry.Condition = request.Condition!.Value;
@@ -187,13 +203,35 @@ public sealed class ChartService(MoonlightDbContext db, CurrentUser current, Das
         return surfaces;
     }
 
+    // The price list line the desk picked, from this clinic's own list. A line from another clinic is not one of ours.
+    private async Task<ClinicProcedure?> ResolveProcedureAsync(Guid? procedureId, CancellationToken ct)
+    {
+        if (procedureId is not { } id)
+        {
+            return null;
+        }
+
+        var clinicId = scope.ClinicId;
+        return await db.ClinicProcedures.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id && p.ClinicId == clinicId, ct)
+            ?? throw ApiException.Validation("procedureId", "This treatment is not on the clinic's price list.");
+    }
+
     private async Task<List<ToothEntryDto>> ToDtosAsync(IReadOnlyCollection<ToothEntry> entries, CancellationToken ct)
     {
         var authorIds = entries.Select(e => e.AuthorUserId).Distinct().ToList();
         var authors = await db.Users.AsNoTracking().Where(u => authorIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FullName, ct);
-        return entries.Select(e => new ToothEntryDto(
-            e.Id, e.PatientUserId, e.FamilyMemberId, e.AppointmentId, e.DoctorId, e.AuthorUserId, authors.GetValueOrDefault(e.AuthorUserId),
-            e.Tooth, e.Surfaces, e.Condition, e.Status, e.Note, e.CreatedAt, e.UpdatedAt)).ToList();
+        var procedureIds = entries.Where(e => e.ProcedureId is not null).Select(e => e.ProcedureId!.Value).Distinct().ToList();
+        var procedures = await db.ClinicProcedures.AsNoTracking()
+            .Where(p => procedureIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, p => p, ct);
+        return entries.Select(e =>
+        {
+            var procedure = e.ProcedureId is { } pid ? procedures.GetValueOrDefault(pid) : null;
+            return new ToothEntryDto(
+                e.Id, e.PatientUserId, e.FamilyMemberId, e.AppointmentId, e.DoctorId, e.AuthorUserId, authors.GetValueOrDefault(e.AuthorUserId),
+                e.Tooth, e.Surfaces, e.Condition, e.Status, e.Note, e.CreatedAt, e.UpdatedAt,
+                e.ProcedureId, procedure is null ? null : lang.Pick(procedure.NameAr, procedure.NameEn), e.PriceEgp);
+        }).ToList();
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

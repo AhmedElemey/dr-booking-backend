@@ -2,6 +2,7 @@ using System.Net.Mime;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Common;
@@ -139,12 +140,16 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
     public Task<DashboardAppointmentDto> Complete(Guid id, CancellationToken ct) => appointments.CompleteAsync(id, ct);
 
-    /// <summary>Mark a started appointment NoShow.</summary>
+    /// <summary>Mark a started appointment NoShow, with the desk's reason when it sends one (picklist code plus free text).</summary>
     [HttpPost("{id:guid}/no-show")]
     [ProducesResponseType(typeof(DashboardAppointmentDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
-    public Task<DashboardAppointmentDto> NoShow(Guid id, CancellationToken ct) => appointments.NoShowAsync(id, ct);
+    public Task<DashboardAppointmentDto> NoShow(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] NoShowRequestDto? request,
+        CancellationToken ct) => appointments.NoShowAsync(id, request, ct);
 
     /// <summary>Correct a mistaken Completed/NoShow within 24 hours of closing the visit. Clinic admin or the visit's own doctor only (403 for reception). Audit-logged; nothing is refunded.</summary>
     [HttpPost("{id:guid}/correct-status")]

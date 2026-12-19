@@ -23,6 +23,12 @@ public sealed record CancelAppointmentDto(string? Reason);
 // Staff correction of a mistaken terminal status; ToStatus is "Completed" or "NoShow".
 public sealed record CorrectStatusDto(string? ToStatus, string? Reason);
 
+/// <summary>
+/// What the desk sends when it closes a visit as a no-show: the picklist answer and, when it wants, its own words.
+/// Both are optional so a client that sends nothing still closes the visit as before.
+/// </summary>
+public sealed record NoShowRequestDto(string? Reason = null, string? Note = null);
+
 public sealed record RescheduleAppointmentDto(Guid? SlotId);
 
 public sealed record DoctorRefDto(Guid Id, string? Slug, string Name, string? PhotoUrl);
@@ -92,7 +98,9 @@ public sealed record DashboardAppointmentDto(
     InsuranceRefDto? Insurance,
     ReviewRefDto? Review,
     DateTime? CheckedInAt = null,
-    DateTime? StartedAt = null);
+    DateTime? StartedAt = null,
+    NoShowReason? NoShowReason = null,
+    string? NoShowNote = null);
 
 public sealed record DashboardBookAppointmentDto(
     Guid? SlotId,

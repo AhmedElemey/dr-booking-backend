@@ -14,6 +14,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<Clinic> Clinics => Set<Clinic>();
 
+    public DbSet<Governorate> Governorates => Set<Governorate>();
+
+    public DbSet<City> Cities => Set<City>();
+
     public DbSet<ClinicStaff> ClinicStaff => Set<ClinicStaff>();
 
     public DbSet<Membership> Memberships => Set<Membership>();
@@ -130,6 +134,11 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             // Unique where it is set: the console signs in by email, and a second account with the same one would be
             // ambiguous. Patients and staff without an email are unaffected.
             e.HasIndex(u => u.Email).IsUnique();
+            // A patient's own place: a governorate or a city with patients in it is switched off, never deleted.
+            e.HasIndex(u => u.GovernorateId);
+            e.HasIndex(u => u.CityId);
+            e.HasOne<Governorate>().WithMany().HasForeignKey(u => u.GovernorateId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<City>().WithMany().HasForeignKey(u => u.CityId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_users_preferred_language", "preferred_language IN ('ar', 'en')"));
         });
 
@@ -148,6 +157,29 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(c => c.City).HasMaxLength(100);
             e.Property(c => c.Phone).HasMaxLength(30);
             e.Property(c => c.Timezone).HasMaxLength(64);
+            // The place list is the clinic's canonical address; a governorate or a city that still has clinics in it is
+            // never deleted, only switched off, so these two restrict instead of cascading.
+            e.HasIndex(c => c.GovernorateId);
+            e.HasIndex(c => c.CityId);
+            e.HasOne<Governorate>().WithMany().HasForeignKey(c => c.GovernorateId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<City>().WithMany().HasForeignKey(c => c.CityId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Governorate>(e =>
+        {
+            e.HasIndex(g => g.Code).IsUnique();
+            e.Property(g => g.Code).HasMaxLength(40);
+            e.Property(g => g.NameAr).HasMaxLength(100);
+            e.Property(g => g.NameEn).HasMaxLength(100);
+        });
+
+        modelBuilder.Entity<City>(e =>
+        {
+            // One town name per governorate: the point of the list is that the same town cannot be typed two ways.
+            e.HasIndex(c => new { c.GovernorateId, c.NameEn }).IsUnique();
+            e.Property(c => c.NameAr).HasMaxLength(100);
+            e.Property(c => c.NameEn).HasMaxLength(100);
+            e.HasOne<Governorate>().WithMany().HasForeignKey(c => c.GovernorateId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ClinicFeatureOverride>(e =>
@@ -291,6 +323,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(a => a.CancelledBy).HasConversion<string>().HasMaxLength(20);
             e.Property(a => a.CancelReason).HasMaxLength(500);
             e.Property(a => a.PatientNote).HasMaxLength(1000);
+            e.Property(a => a.NoShowReason).HasConversion<string>().HasMaxLength(20);
+            e.Property(a => a.NoShowNote).HasMaxLength(500);
             e.Property(a => a.RowVersion).IsRowVersion();
             e.HasIndex(a => a.SlotId)
                 .IsUnique()
@@ -604,6 +638,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(p => p.Provider).HasMaxLength(40);
             e.Property(p => p.ProviderRef).HasMaxLength(200);
             e.Property(p => p.ProviderTransactionId).HasMaxLength(200);
+            e.Property(p => p.TransactionRef).HasMaxLength(60);
             e.Property(p => p.ReturnUrl).HasMaxLength(500);
             e.HasIndex(p => p.AppointmentId, "ix_payments_appointment_id").HasDatabaseName("ix_payments_appointment_id");
             // One live checkout per appointment.
@@ -661,6 +696,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
             e.Property(t => t.Surfaces).HasMaxLength(6);
             e.Property(t => t.Note).HasMaxLength(1000);
+            e.Property(t => t.PriceEgp).HasPrecision(10, 2);
             e.HasIndex(t => new { t.PatientUserId, t.ClinicId, t.Tooth });
             e.HasOne<User>().WithMany().HasForeignKey(t => t.PatientUserId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<User>().WithMany().HasForeignKey(t => t.AuthorUserId).OnDelete(DeleteBehavior.Restrict);

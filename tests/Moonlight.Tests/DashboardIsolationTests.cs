@@ -46,6 +46,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/payments",
         "GET /api/v1/dashboard/procedures",
         "GET /api/v1/dashboard/patients",
+        "GET /api/v1/dashboard/patients/balances",
         "GET /api/v1/dashboard/messages",
         "GET /api/v1/dashboard/reviews",
         "GET /api/v1/dashboard/coupons",
@@ -126,6 +127,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "PUT /api/v1/dashboard/procedures/{id}",
         "POST /api/v1/dashboard/expenses",
         "POST /api/v1/dashboard/expenses/{id}/void",
+        "POST /api/v1/dashboard/payments/{id}/method",
         "GET /api/v1/dashboard/staff/{id}",
         "PUT /api/v1/dashboard/staff/{id}",
         "POST /api/v1/dashboard/staff/{id}/end",
@@ -633,6 +635,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/messages"] = s => s.GetAsync("/api/v1/dashboard/messages"),
             ["GET /api/v1/dashboard/payments"] = s => s.GetAsync("/api/v1/dashboard/payments"),
             ["POST /api/v1/dashboard/payments/{id}/refund"] = s => s.PostAsync($"/api/v1/dashboard/payments/{_paymentB}/refund", new { reason = "x" }),
+            ["POST /api/v1/dashboard/payments/{id}/method"] = s => s.PostAsync($"/api/v1/dashboard/payments/{_paymentB}/method", new { method = "Wallet" }),
 
             // insurance providers (platform-wide rows, clinic-scoped actions)
             ["GET /api/v1/dashboard/insurance-providers"] = s => s.GetAsync("/api/v1/dashboard/insurance-providers"),
@@ -644,6 +647,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/clinic/features"] = s => s.GetAsync("/api/v1/dashboard/clinic/features"),
             ["PUT /api/v1/dashboard/clinic/features"] = s => s.PutAsync("/api/v1/dashboard/clinic/features", new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } }),
             ["GET /api/v1/dashboard/patients"] = s => s.GetAsync("/api/v1/dashboard/patients"),
+            ["GET /api/v1/dashboard/patients/balances"] = s => s.GetAsync("/api/v1/dashboard/patients/balances"),
             ["GET /api/v1/dashboard/patients/{userId}"] = s => s.GetAsync(PatientB),
             ["GET /api/v1/dashboard/patients/{userId}/access-log"] = s => s.GetAsync($"{PatientB}/access-log"),
             ["PUT /api/v1/dashboard/patients/{userId}/medical-info"] = s => s.PutAsync($"{PatientB}/medical-info", new { bloodType = "A+" }),

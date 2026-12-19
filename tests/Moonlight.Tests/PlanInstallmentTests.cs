@@ -145,6 +145,82 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(300m, totals.GetProperty("planInstaPayEgp").GetDecimal());
         Assert.Equal(0m, totals.GetProperty("planWalletEgp").GetDecimal());
         Assert.Equal(800m, totals.GetProperty("collectedEgp").GetDecimal());
+
+        // Not the total line only: the period's own row carries the plan money, and so does the doctor's row.
+        var period = Assert.Single(revenue["series"].EnumerateArray());
+        Assert.Equal(800m, period.GetProperty("collectedEgp").GetDecimal());
+        Assert.Equal(500m, period.GetProperty("planCashEgp").GetDecimal());
+        Assert.Equal(300m, period.GetProperty("planInstaPayEgp").GetDecimal());
+        var doctorRow = Assert.Single(revenue["byDoctor"].EnumerateArray());
+        Assert.Equal(800m, doctorRow.GetProperty("collectedEgp").GetDecimal());
+        Assert.Equal(500m, doctorRow.GetProperty("planCashEgp").GetDecimal());
+        Assert.Equal(300m, doctorRow.GetProperty("planInstaPayEgp").GetDecimal());
+
+        // And the CSV rows carry it, under both splits: the visits' methods and the plan's.
+        var csvResponse = await ClinicAdmin.Client.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}&format=csv");
+        Assert.Equal(System.Net.HttpStatusCode.OK, csvResponse.StatusCode);
+        var csv = System.Text.Encoding.UTF8.GetString(await csvResponse.Content.ReadAsByteArrayAsync());
+        Assert.Contains("instapayEgp", csv);
+        Assert.Contains("planCashEgp", csv);
+        var row = csv.Split("\r\n").First(l => l.StartsWith(today, StringComparison.Ordinal));
+        Assert.Contains("500.00", row);
+        Assert.Contains("300.00", row);
+    }
+
+    // The plan money follows the doctor the plan belongs to: the report's doctor filter picks that doctor's plans, and a
+    // plan written for another doctor stays out of his row and out of the filtered totals (Ahmed, Dec 19, 2026).
+    [Fact]
+    public async Task Plan_money_follows_the_doctor_filter_and_the_other_doctors_plans_stay_out()
+    {
+        Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments, FeatureKeys.Reports);
+        var (_, userId, planId) = await PlanAsync(priceEgp: 1000m);
+        var today = DateOnly.FromDateTime(Now).ToString("yyyy-MM-dd");
+        var mine = await DoctorSession.GetAsync($"/api/v1/dashboard/treatment-plans/{planId}");
+        var myDoctorId = mine["doctorId"].GetGuid();
+
+        var added = await DoctorSession.PostAsync(Installments(planId), new { installments = new object[] { new { amountEgp = 1000, dueOn = today } } });
+        var installmentId = added["installments"][0].GetProperty("id").GetGuid();
+        Assert.Equal(200, (await Staff.PostAsync($"{Installments(planId)}/{installmentId}/payments", new { amountEgp = 500, method = "Cash" })).StatusCode);
+
+        // A second doctor's plan for the same patient, written by the admin who names him, paid the same day.
+        var other = await World.NewDoctorAsync(Clinic, "Dr Other");
+        var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "حشو", nameEn = "Filling", priceEgp = 600m });
+        var otherPlan = await ClinicAdmin.PostAsync($"/api/v1/dashboard/patients/{userId}/treatment-plans", new
+        {
+            title = "خطة التاني",
+            doctorId = other.Id,
+            stages = new object[] { new { title = "مرحلة", items = new object[] { new { procedureId = procedure.Id, tooth = 11 } } } },
+        });
+        Assert.Equal(201, otherPlan.StatusCode);
+        var otherInstallment = await DoctorSession.PostAsync($"{Installments(otherPlan.Id)}", new { installments = new object[] { new { amountEgp = 600, dueOn = today } } });
+        Assert.Equal(200, otherInstallment.StatusCode);
+        var otherInstallmentId = otherInstallment["installments"][0].GetProperty("id").GetGuid();
+        Assert.Equal(200, (await Staff.PostAsync($"{Installments(otherPlan.Id)}/{otherInstallmentId}/payments", new { amountEgp = 600, method = "InstaPay" })).StatusCode);
+
+        // The whole clinic: both doctors' plan money, each on its own doctor's row.
+        var all = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}");
+        Assert.Equal(1100m, all["totals"].GetProperty("collectedEgp").GetDecimal());
+        var rows = all["byDoctor"].EnumerateArray().ToList();
+        Assert.Equal(2, rows.Count);
+        var myRow = rows.Single(r => r.GetProperty("doctorId").GetGuid() == myDoctorId);
+        Assert.Equal(500m, myRow.GetProperty("planCashEgp").GetDecimal());
+        var otherRow = rows.Single(r => r.GetProperty("doctorId").GetGuid() == other.Id);
+        Assert.Equal(600m, otherRow.GetProperty("planInstaPayEgp").GetDecimal());
+        Assert.Equal(600m, otherRow.GetProperty("collectedEgp").GetDecimal());
+
+        // Filtered to the first doctor: his plan money only, in the totals, the series and his row.
+        var onlyMine = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}&doctorId={myDoctorId}");
+        Assert.Equal(500m, onlyMine["totals"].GetProperty("collectedEgp").GetDecimal());
+        Assert.Equal(500m, onlyMine["totals"].GetProperty("planCashEgp").GetDecimal());
+        Assert.Equal(0m, onlyMine["totals"].GetProperty("planInstaPayEgp").GetDecimal());
+        Assert.Equal(500m, Assert.Single(onlyMine["series"].EnumerateArray()).GetProperty("planCashEgp").GetDecimal());
+        Assert.Equal(myDoctorId, Assert.Single(onlyMine["byDoctor"].EnumerateArray()).GetProperty("doctorId").GetGuid());
+
+        // Filtered to the second doctor: the other way round, and nothing of the first doctor's leaks in.
+        var onlyOther = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}&doctorId={other.Id}");
+        Assert.Equal(600m, onlyOther["totals"].GetProperty("collectedEgp").GetDecimal());
+        Assert.Equal(0m, onlyOther["totals"].GetProperty("planCashEgp").GetDecimal());
+        Assert.Equal(600m, onlyOther["totals"].GetProperty("planInstaPayEgp").GetDecimal());
     }
 
     [Fact]

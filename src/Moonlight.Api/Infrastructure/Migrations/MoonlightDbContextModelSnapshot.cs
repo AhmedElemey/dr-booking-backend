@@ -147,6 +147,16 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasDefaultValue("InPerson")
                         .HasColumnName("mode");
 
+                    b.Property<string>("NoShowNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("no_show_note");
+
+                    b.Property<string>("NoShowReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("no_show_reason");
+
                     b.Property<string>("PatientNote")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")
@@ -365,6 +375,47 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("attendance_entries", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.City", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("GovernorateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("governorate_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_ar");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_en");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cities");
+
+                    b.HasIndex("GovernorateId", "NameEn")
+                        .IsUnique()
+                        .HasDatabaseName("ix_cities_governorate_id_name_en");
+
+                    b.ToTable("cities", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.Clinic", b =>
                 {
                     b.Property<Guid>("Id")
@@ -390,6 +441,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("city");
 
+                    b.Property<Guid?>("CityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("city_id");
+
                     b.Property<string>("CoverImageUrl")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -402,6 +457,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Property<decimal?>("DepositAmountEgp")
                         .HasColumnType("numeric")
                         .HasColumnName("deposit_amount_egp");
+
+                    b.Property<Guid?>("GovernorateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("governorate_id");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
@@ -462,6 +521,12 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_clinics");
+
+                    b.HasIndex("CityId")
+                        .HasDatabaseName("ix_clinics_city_id");
+
+                    b.HasIndex("GovernorateId")
+                        .HasDatabaseName("ix_clinics_governorate_id");
 
                     b.HasIndex("Region")
                         .HasDatabaseName("ix_clinics_region");
@@ -1266,6 +1331,49 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("family_members", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.Governorate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("code");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_ar");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_en");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.HasKey("Id")
+                        .HasName("pk_governorates");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_governorates_code");
+
+                    b.ToTable("governorates", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.HomeOffer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1789,6 +1897,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("provider_transaction_id");
 
+                    b.Property<Guid?>("RecordedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by_user_id");
+
                     b.Property<DateTime?>("RefundedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("refunded_at");
@@ -1803,6 +1915,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
+
+                    b.Property<string>("TransactionRef")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("transaction_ref");
 
                     b.HasKey("Id")
                         .HasName("pk_payments");
@@ -3018,6 +3135,15 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("patient_user_id");
 
+                    b.Property<decimal?>("PriceEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("price_egp");
+
+                    b.Property<Guid?>("ProcedureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("procedure_id");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -3400,6 +3526,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("CityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("city_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -3413,6 +3543,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("full_name");
+
+                    b.Property<Guid?>("GovernorateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("governorate_id");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
@@ -3488,9 +3622,15 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_users");
 
+                    b.HasIndex("CityId")
+                        .HasDatabaseName("ix_users_city_id");
+
                     b.HasIndex("Email")
                         .IsUnique()
                         .HasDatabaseName("ix_users_email");
+
+                    b.HasIndex("GovernorateId")
+                        .HasDatabaseName("ix_users_governorate_id");
 
                     b.HasIndex("Phone")
                         .IsUnique()
@@ -3757,6 +3897,31 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_attendance_entries_staff_members_staff_member_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.City", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("GovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cities_governorates_governorate_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.Clinic", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.City", null)
+                        .WithMany()
+                        .HasForeignKey("CityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_clinics_cities_city_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("GovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_clinics_governorates_governorate_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicAuditEntry", b =>
@@ -4430,6 +4595,21 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_treatment_plan_stages_treatment_plans_plan_id");
 
                     b.Navigation("Plan");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.User", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.City", null)
+                        .WithMany()
+                        .HasForeignKey("CityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_users_cities_city_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("GovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_users_governorates_governorate_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.WaitingListEntry", b =>

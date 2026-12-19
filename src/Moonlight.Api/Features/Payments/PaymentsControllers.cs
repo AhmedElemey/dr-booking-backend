@@ -98,7 +98,7 @@ public class PaymentsController(PaymentService payments) : ControllerBase
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
-public class DashboardPaymentsController(PaymentService payments) : ControllerBase
+public class DashboardPaymentsController(PaymentService payments, PatientBalanceService balances) : ControllerBase
 {
     /// <summary>Payments of the caller's scope (newest first, at most 1000). <c>from</c>/<c>to</c> are clinic-local dates of the payment's creation.</summary>
     [HttpGet("payments")]
@@ -106,12 +106,46 @@ public class DashboardPaymentsController(PaymentService payments) : ControllerBa
     public Task<List<DashboardPaymentDto>> List(DateOnly? from, DateOnly? to, PaymentStatus? status, Guid? doctorId, CancellationToken ct) =>
         payments.DashboardListAsync(from, to, status, doctorId, ct);
 
-    /// <summary>Record a cash payment for the appointment's amount due.</summary>
+    /// <summary>
+    /// What each patient owes the clinic: the total the visits charge, what has been paid, and the difference, biggest
+    /// debt first. <c>onlyOwing=true</c> keeps the patients who still have money to pay.
+    /// </summary>
+    [HttpGet("patients/balances")]
+    [ProducesResponseType(typeof(List<PatientBalanceDto>), StatusCodes.Status200OK)]
+    public async Task<List<PatientBalanceDto>> PatientBalances(string? search, bool? onlyOwing, int? page, int? pageSize, CancellationToken ct)
+    {
+        var (items, total) = await balances.ListAsync(search, onlyOwing ?? false, PageRequest.Create(page, pageSize), ct);
+        Response.Headers["X-Total-Count"] = total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return items;
+    }
+
+    /// <summary>
+    /// Record a payment at the desk for the appointment's amount due: cash when no body is sent, or InstaPay / wallet with
+    /// an optional transfer number. The caller is written down as the one who recorded it.
+    /// </summary>
     [HttpPost("appointments/{id:guid}/mark-paid")]
     [ProducesResponseType(typeof(DashboardAppointmentDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
-    public Task<DashboardAppointmentDto> MarkPaid(Guid id, CancellationToken ct) => payments.MarkPaidAsync(id, ct);
+    public Task<DashboardAppointmentDto> MarkPaid(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] MarkPaidRequestDto? request,
+        CancellationToken ct) => payments.MarkPaidAsync(id, request, ct);
+
+    /// <summary>
+    /// Correct which way a recorded payment came in, with an optional reason. Clinic admin only (403 otherwise): it changes
+    /// the clinic's books, so it leaves an audit row. 400 when the method is not one the desk records, 409 when the payment
+    /// is not a recorded one.
+    /// </summary>
+    [HttpPost("payments/{id:guid}/method")]
+    [ProducesResponseType(typeof(DashboardPaymentDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
+    public Task<DashboardPaymentDto> ChangeMethod(Guid id, ChangePaymentMethodDto request, CancellationToken ct) =>
+        payments.ChangeMethodAsync(id, request, ct);
 
     /// <summary>
     /// Refund a Paid payment. Cash is reversed in the ledger and works with online payments off; an online payment goes

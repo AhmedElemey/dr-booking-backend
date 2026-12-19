@@ -8,6 +8,7 @@ using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Promotions;
+using Moonlight.Api.Features.Team;
 using Moonlight.Api.Infrastructure;
 using Moonlight.Api.Infrastructure.Payments;
 
@@ -31,11 +32,19 @@ public sealed record DashboardPaymentDto(
     DateTime? RefundedAt,
     DateTime StartsAt,
     PatientRefDto Patient,
-    DashboardDoctorRefDto Doctor);
+    DashboardDoctorRefDto Doctor,
+    string? TransactionRef = null,
+    Guid? RecordedByUserId = null);
 
 public sealed record WebhookResultDto(bool Handled);
 
 public sealed record RefundPaymentDto(string? Reason);
+
+/// <summary>How the desk took the money. A body-less call still means cash, so an older client keeps working.</summary>
+public sealed record MarkPaidRequestDto(PaymentMethod? Method, string? TransactionRef);
+
+/// <summary>Correcting which way a recorded payment came in. The reason is kept in the audit row.</summary>
+public sealed record ChangePaymentMethodDto(PaymentMethod Method, string? TransactionRef, string? Reason);
 
 // Online payments (spec section 6): checkout creation, signature-verified idempotent webhooks, cash and refunds.
 public sealed class PaymentService(
@@ -308,9 +317,12 @@ public sealed class PaymentService(
         return rows.Select(ToDashboard).ToList();
     }
 
-    // Cash at the desk: records a Paid cash payment for the appointment.
-    public async Task<DashboardAppointmentDto> MarkPaidAsync(Guid appointmentId, CancellationToken ct)
+    // The desk takes the money: records a Paid payment for the appointment, cash unless the desk says otherwise.
+    public async Task<DashboardAppointmentDto> MarkPaidAsync(Guid appointmentId, MarkPaidRequestDto? request, CancellationToken ct)
     {
+        var method = request?.Method ?? PaymentMethod.Cash;
+        var transactionRef = DeskMethod(method, request?.TransactionRef);
+
         var visible = await scope.Appointments().AnyAsync(a => a.Id == appointmentId, ct);
         if (!visible)
         {
@@ -352,8 +364,10 @@ public sealed class PaymentService(
                 AppointmentId = appointment.Id,
                 AmountEgp = balance,
                 Status = PaymentStatus.Paid,
-                Method = PaymentMethod.Cash,
-                Provider = "cash",
+                Method = method,
+                Provider = method == PaymentMethod.Cash ? "cash" : "desk",
+                TransactionRef = transactionRef,
+                RecordedByUserId = current.Id,
                 CreatedAt = now,
                 PaidAt = now,
             });
@@ -580,6 +594,65 @@ public sealed class PaymentService(
         return Math.Max(0, price - a.DiscountEgp);
     }
 
+    /// <summary>
+    /// Corrects which way a recorded payment came in (cash typed as InstaPay, a wallet payment with its transfer number).
+    /// The clinic admin's own call, like a refund: it changes the clinic's books, so it leaves an audit row with the values
+    /// before and after. A refunded payment cannot be corrected, and a payment the provider took cannot become a desk one.
+    /// </summary>
+    public async Task<DashboardPaymentDto> ChangeMethodAsync(Guid paymentId, ChangePaymentMethodDto request, CancellationToken ct)
+    {
+        await scope.RequireClinicAdminAsync(ct);
+        var transactionRef = DeskMethod(request.Method, request.TransactionRef);
+        new ValidationErrors().RequireText(request.Reason, "reason", 500, required: false).ThrowIfAny();
+
+        var appointmentIds = scope.Appointments().Select(a => a.Id);
+        var payment = await db.Payments
+            .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
+            .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
+            .FirstOrDefaultAsync(p => p.Id == paymentId && appointmentIds.Contains(p.AppointmentId), ct) ?? throw ApiException.NotFound();
+
+        if (payment.Method == PaymentMethod.Online)
+        {
+            throw ApiException.Validation("method", "An online payment is the provider's record; it cannot be changed here.");
+        }
+
+        if (payment.Status is not (PaymentStatus.Paid or PaymentStatus.Refunding))
+        {
+            throw new ApiException(ErrorCodes.InvalidTransition, $"Only a recorded payment can be corrected (this one is {payment.Status}).");
+        }
+
+        var before = new { method = payment.Method.ToString(), transactionRef = payment.TransactionRef };
+        payment.Method = request.Method;
+        payment.TransactionRef = transactionRef;
+        payment.Provider = request.Method == PaymentMethod.Cash ? "cash" : "desk";
+        db.ClinicAuditLog.Add(ClinicAudit.Record(
+            payment.ClinicId,
+            current.Id,
+            ClinicAudit.PaymentEntity,
+            payment.Id,
+            "methodChanged",
+            Now,
+            before,
+            new { method = payment.Method.ToString(), transactionRef = payment.TransactionRef },
+            string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim()));
+        await db.SaveChangesAsync(ct);
+        return ToDashboard(payment);
+    }
+
+    // What the desk may write down: cash, InstaPay or a wallet. Online money is the provider's to record, never the desk's,
+    // and the transfer number is the desk's own note, so it is optional and only checked for length.
+    private static string? DeskMethod(PaymentMethod method, string? transactionRef)
+    {
+        if (method is not (PaymentMethod.Cash or PaymentMethod.InstaPay or PaymentMethod.Wallet))
+        {
+            throw ApiException.Validation("method", "Money recorded at the desk is cash, InstaPay or wallet.");
+        }
+
+        var trimmed = string.IsNullOrWhiteSpace(transactionRef) ? null : transactionRef.Trim();
+        new ValidationErrors().RequireText(trimmed, "transactionRef", 60, required: false).ThrowIfAny();
+        return trimmed;
+    }
+
     private DashboardPaymentDto ToDashboard(Payment p)
     {
         var appointment = p.Appointment!;
@@ -596,6 +669,8 @@ public sealed class PaymentService(
             p.RefundedAt,
             appointment.Slot.StartsAt,
             new PatientRefDto(appointment.Patient!.Id, appointment.Patient.FullName, appointment.Patient.Phone),
-            new DashboardDoctorRefDto(doctor.Id, lang.Pick(doctor.NameAr, doctor.NameEn)));
+            new DashboardDoctorRefDto(doctor.Id, lang.Pick(doctor.NameAr, doctor.NameEn)),
+            p.TransactionRef,
+            p.RecordedByUserId);
     }
 }

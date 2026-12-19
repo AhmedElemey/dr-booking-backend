@@ -178,6 +178,12 @@ public enum PaymentMethod
 {
     Online,
     Cash,
+
+    /// <summary>Paid from the patient's bank app at the desk. The clinic only writes down what it received.</summary>
+    InstaPay,
+
+    /// <summary>Paid from a phone wallet at the desk. Recorded the same way, never confirmed by a provider.</summary>
+    Wallet,
 }
 
 /// <summary>What a payment covers: the full visit price, or a booking deposit (the rest is settled at the clinic).</summary>
@@ -223,6 +229,13 @@ public class Payment
 
     // Provider-side transaction id (needed to refund); set by the webhook.
     public string? ProviderTransactionId { get; set; }
+
+    // The transfer's own number, typed by whoever took the money, for InstaPay and wallet payments. Optional: the desk
+    // often has nothing to type. Nothing here is checked against a provider.
+    public string? TransactionRef { get; set; }
+
+    // Who recorded the money at the desk. Null on online payments, which the provider records.
+    public Guid? RecordedByUserId { get; set; }
 
     public string? ReturnUrl { get; set; }
 
@@ -286,8 +299,17 @@ public enum RecordKind
     Prescription,
     Attachment,
 
+    // An x-ray or other imaging the clinic filed for the patient: a picture or a PDF, the same files the upload
+    // already accepts. It is an attachment with a name of its own, so the patient file can show imaging apart from
+    // ordinary paperwork.
+    Xray,
+
     // A signed consent form. Once its signed image is attached the entry is locked: it can not be edited, deleted or replaced.
     Consent,
+
+    // A voice note recorded during the visit. Its audio rides the same private file storage as the other attachments;
+    // the kind exists so the record can show a player instead of a download link (Ahmed, Dec 19, 2026).
+    VoiceNote,
 }
 
 public class PatientRecordEntry
@@ -566,6 +588,15 @@ public class ToothEntry
     public Guid ClinicId { get; set; }
 
     public Guid AuthorUserId { get; set; }
+
+    /// <summary>The clinic's price-list line this work is billed as, when the desk picked one.</summary>
+    public Guid? ProcedureId { get; set; }
+
+    /// <summary>
+    /// What the treatment cost when this entry was written. A snapshot, not a lookup: a later change to the clinic's
+    /// price list must never rewrite the price of work that was already planned or done.
+    /// </summary>
+    public decimal? PriceEgp { get; set; }
 
     public int Tooth { get; set; }
 

@@ -31,6 +31,9 @@ public static class ClinicAudit
     /// <summary>A category the clinic added for itself.</summary>
     public const string ExpenseCategoryEntity = "clinicExpenseCategory";
 
+    /// <summary>Money recorded at the desk: correcting which way it came in is a books change to look back at.</summary>
+    public const string PaymentEntity = "payment";
+
     /// <summary>One line of the clinic's price list: a treatment and what the clinic charges for it.</summary>
     public const string ProcedureEntity = "clinicProcedure";
 

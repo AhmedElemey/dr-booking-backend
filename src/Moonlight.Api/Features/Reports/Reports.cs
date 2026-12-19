@@ -32,17 +32,22 @@ public sealed record BookingByServiceDto(Guid? ServiceId, string Name, int Booke
 
 public sealed record BookingBySourceDto(int Patient, int Staff);
 
+/// <summary>No-shows by the reason the desk recorded. Visits closed without one are counted as <c>Unspecified</c>.</summary>
+public sealed record BookingNoShowReasonDto(string Reason, int Count);
+
 public sealed record BookingsReportDto(
     BookingTotalsDto Totals,
     IReadOnlyList<BookingPeriodDto> Series,
     IReadOnlyList<BookingByDoctorDto> ByDoctor,
     IReadOnlyList<BookingByServiceDto> ByService,
-    BookingBySourceDto BySource);
+    BookingBySourceDto BySource,
+    IReadOnlyList<BookingNoShowReasonDto> NoShowByReason);
 
 /// <summary>
 /// The clinic's money for the period. <c>CollectedEgp</c> is every payment that still stands, the visit payments and the
-/// treatment-plan installments together; the last three break the plan money out by the way it came in, because cash,
-/// InstaPay and a wallet are counted differently by the clinic (Ahmed, Dec 19, 2026).
+/// treatment-plan installments together. The visit money is split by the way it came in (Online is the provider's money;
+/// Cash, InstaPay and Wallet are what the desk wrote down), and the plan money carries its own three columns so it is
+/// never read as cash the clinic holds (Ahmed, Dec 19, 2026).
 /// </summary>
 public sealed record RevenueTotalsDto(
     decimal ExpectedEgp,
@@ -51,13 +56,30 @@ public sealed record RevenueTotalsDto(
     decimal CashEgp,
     decimal DiscountsEgp,
     decimal RefundsEgp,
+    decimal InstaPayEgp = 0m,
+    decimal WalletEgp = 0m,
     decimal PlanCashEgp = 0m,
     decimal PlanInstaPayEgp = 0m,
     decimal PlanWalletEgp = 0m);
 
-public sealed record RevenuePeriodDto(string Period, decimal ExpectedEgp, decimal CollectedEgp);
+// The period's money the same way, and the doctor's too, so the series and the by-doctor rows add up to the totals
+// instead of leaving the plan money only in the summary line.
+public sealed record RevenuePeriodDto(
+    string Period,
+    decimal ExpectedEgp,
+    decimal CollectedEgp,
+    decimal PlanCashEgp = 0m,
+    decimal PlanInstaPayEgp = 0m,
+    decimal PlanWalletEgp = 0m);
 
-public sealed record RevenueByDoctorDto(Guid DoctorId, string Name, decimal ExpectedEgp, decimal CollectedEgp);
+public sealed record RevenueByDoctorDto(
+    Guid DoctorId,
+    string Name,
+    decimal ExpectedEgp,
+    decimal CollectedEgp,
+    decimal PlanCashEgp = 0m,
+    decimal PlanInstaPayEgp = 0m,
+    decimal PlanWalletEgp = 0m);
 
 public sealed record RevenueReportDto(RevenueTotalsDto Totals, IReadOnlyList<RevenuePeriodDto> Series, IReadOnlyList<RevenueByDoctorDto> ByDoctor);
 
@@ -65,6 +87,9 @@ public sealed record RevenueReportDto(RevenueTotalsDto Totals, IReadOnlyList<Rev
 public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, Language lang, TimeProvider clock)
 {
     public const int MaxRangeDays = 366;
+
+    /// <summary>The bucket for a no-show the desk closed without a reason.</summary>
+    public const string UnspecifiedReason = "Unspecified";
 
     public async Task<BookingsReportDto> BookingsAsync(DateOnly? from, DateOnly? to, Guid? doctorId, ReportGroupBy groupBy, CancellationToken ct)
     {
@@ -96,7 +121,16 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
             .Select(g => new BookingByServiceDto(g.Key, g.First().ServiceName, g.Count(), g.Count(r => r.Status == AppointmentStatus.Completed)))
             .OrderByDescending(d => d.Booked).ThenBy(d => d.Name, StringComparer.Ordinal).ToList();
         var bySource = new BookingBySourceDto(rows.Count(r => r.ByPatient), rows.Count(r => !r.ByPatient));
-        return new BookingsReportDto(totals, series, byDoctor, byService, bySource);
+        // Why patients did not turn up, as the desk recorded it. A visit closed before the reason existed, or closed
+        // in a hurry, is counted as Unspecified rather than dropped, so the counts add up to the no-show total.
+        var noShowByReason = rows
+            .Where(r => r.Status == AppointmentStatus.NoShow)
+            .GroupBy(r => r.NoShowReason)
+            .Select(g => new BookingNoShowReasonDto(g.Key?.ToString() ?? UnspecifiedReason, g.Count()))
+            .OrderByDescending(r => r.Count)
+            .ThenBy(r => r.Reason, StringComparer.Ordinal)
+            .ToList();
+        return new BookingsReportDto(totals, series, byDoctor, byService, bySource, noShowByReason);
     }
 
     public async Task<RevenueReportDto> RevenueAsync(DateOnly? from, DateOnly? to, Guid? doctorId, ReportGroupBy groupBy, CancellationToken ct)
@@ -120,13 +154,33 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
         var paid = await paymentsQuery.Where(p => (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunded || p.Status == PaymentStatus.Refunding) && p.PaidAt >= start && p.PaidAt < end).ToListAsync(ct);
         var refunded = await paymentsQuery.Where(p => p.Status == PaymentStatus.Refunded && p.RefundedAt >= start && p.RefundedAt < end).ToListAsync(ct);
 
-        // Plan installments are money the clinic took too, so they join what was collected and are broken out by the way
-        // they came in. A cancelled payment keeps its row but is not money in.
-        var planPaid = await db.TreatmentPlanPayments.AsNoTracking()
+        // Plan installments are money the clinic took too, and they follow the same doctor scoping the visits use: a plan
+        // belongs to the doctor named on it, so the doctor filter picks that doctor's plans, and a doctor who is not the
+        // clinic admin reads only his own. A cancelled payment keeps its row but is not money in (Ahmed, Dec 19, 2026).
+        var planQuery = db.TreatmentPlanPayments.AsNoTracking()
             .Where(p => p.ClinicId == scope.ClinicId && p.Status == PlanPaymentStatus.Recorded
-                && p.PaidOn >= fromDate && p.PaidOn <= toDate)
-            .Select(p => new { p.AmountEgp, p.Method })
+                && p.PaidOn >= fromDate && p.PaidOn <= toDate);
+        if (doctorId is { } onlyDoctor)
+        {
+            planQuery = planQuery.Where(p => p.Installment!.Plan!.DoctorId == onlyDoctor);
+        }
+
+        if (scope.OwnDoctorId is { } ownDoctor)
+        {
+            planQuery = planQuery.Where(p => p.Installment!.Plan!.DoctorId == ownDoctor);
+        }
+
+        var planPaid = await planQuery
+            .Select(p => new { p.AmountEgp, p.Method, p.PaidOn, DoctorId = p.Installment!.Plan!.DoctorId })
             .ToListAsync(ct);
+        var planDoctorIds = planPaid.Where(p => p.DoctorId is not null).Select(p => p.DoctorId!.Value).Distinct().ToList();
+        var planDoctorNames = new Dictionary<Guid, string>();
+        if (planDoctorIds.Count > 0)
+        {
+            var planDoctors = await db.Doctors.AsNoTracking().Where(d => planDoctorIds.Contains(d.Id))
+                .Select(d => new { d.Id, d.NameAr, d.NameEn }).ToListAsync(ct);
+            planDoctorNames = planDoctors.ToDictionary(d => d.Id, d => lang.Pick(d.NameAr, d.NameEn));
+        }
 
         var completed = rows.Where(r => r.Status == AppointmentStatus.Completed).ToList();
         var totals = new RevenueTotalsDto(
@@ -136,22 +190,42 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
             paid.Where(p => p.Method == PaymentMethod.Cash).Sum(p => p.AmountEgp),
             rows.Where(r => r.Status != AppointmentStatus.Cancelled).Sum(r => r.Discount),
             refunded.Sum(p => p.AmountEgp),
+            paid.Where(p => p.Method == PaymentMethod.InstaPay).Sum(p => p.AmountEgp),
+            paid.Where(p => p.Method == PaymentMethod.Wallet).Sum(p => p.AmountEgp),
             planPaid.Where(p => p.Method == PlanPaymentMethod.Cash).Sum(p => p.AmountEgp),
             planPaid.Where(p => p.Method == PlanPaymentMethod.InstaPay).Sum(p => p.AmountEgp),
             planPaid.Where(p => p.Method == PlanPaymentMethod.Wallet).Sum(p => p.AmountEgp));
 
-        var series = Periods(fromDate, toDate, groupBy).Select(p => new RevenuePeriodDto(
-            p,
-            completed.Where(r => PeriodOf(r.Date, groupBy) == p).Sum(r => r.Total),
-            paid.Where(x => PeriodOf(ClinicTime.LocalDate(x.PaidAt!.Value, zone), groupBy) == p).Sum(x => x.AmountEgp))).ToList();
+        var series = Periods(fromDate, toDate, groupBy).Select(p =>
+        {
+            var planInPeriod = planPaid.Where(x => PeriodOf(x.PaidOn, groupBy) == p).ToList();
+            return new RevenuePeriodDto(
+                p,
+                completed.Where(r => PeriodOf(r.Date, groupBy) == p).Sum(r => r.Total),
+                paid.Where(x => PeriodOf(ClinicTime.LocalDate(x.PaidAt!.Value, zone), groupBy) == p).Sum(x => x.AmountEgp)
+                    + planInPeriod.Sum(x => x.AmountEgp),
+                planInPeriod.Where(x => x.Method == PlanPaymentMethod.Cash).Sum(x => x.AmountEgp),
+                planInPeriod.Where(x => x.Method == PlanPaymentMethod.InstaPay).Sum(x => x.AmountEgp),
+                planInPeriod.Where(x => x.Method == PlanPaymentMethod.Wallet).Sum(x => x.AmountEgp));
+        }).ToList();
 
-        var byDoctor = rows.Select(r => (DoctorId: r.DoctorId, DoctorName: r.DoctorName)).Concat(paid.Select(p => (DoctorId: p.Appointment!.Slot!.DoctorId, DoctorName: Name(p.Appointment.Slot.Doctor!)))).Distinct()
+        var byDoctor = rows.Select(r => (DoctorId: r.DoctorId, DoctorName: r.DoctorName))
+            .Concat(paid.Select(p => (DoctorId: p.Appointment!.Slot!.DoctorId, DoctorName: Name(p.Appointment.Slot.Doctor!))))
+            .Concat(planPaid.Where(p => p.DoctorId is { } id && planDoctorNames.ContainsKey(id)).Select(p => (DoctorId: p.DoctorId!.Value, DoctorName: planDoctorNames[p.DoctorId!.Value])))
+            .Distinct()
             .GroupBy(x => x.DoctorId).Select(g => g.First())
-            .Select(x => new RevenueByDoctorDto(
-                x.DoctorId,
-                x.DoctorName,
-                completed.Where(r => r.DoctorId == x.DoctorId).Sum(r => r.Total),
-                paid.Where(p => p.Appointment!.Slot!.DoctorId == x.DoctorId).Sum(p => p.AmountEgp)))
+            .Select(x =>
+            {
+                var planOfDoctor = planPaid.Where(p => p.DoctorId == x.DoctorId).ToList();
+                return new RevenueByDoctorDto(
+                    x.DoctorId,
+                    x.DoctorName,
+                    completed.Where(r => r.DoctorId == x.DoctorId).Sum(r => r.Total),
+                    paid.Where(p => p.Appointment!.Slot!.DoctorId == x.DoctorId).Sum(p => p.AmountEgp) + planOfDoctor.Sum(p => p.AmountEgp),
+                    planOfDoctor.Where(p => p.Method == PlanPaymentMethod.Cash).Sum(p => p.AmountEgp),
+                    planOfDoctor.Where(p => p.Method == PlanPaymentMethod.InstaPay).Sum(p => p.AmountEgp),
+                    planOfDoctor.Where(p => p.Method == PlanPaymentMethod.Wallet).Sum(p => p.AmountEgp));
+            })
             .OrderByDescending(x => x.CollectedEgp).ThenBy(x => x.Name, StringComparer.Ordinal).ToList();
         return new RevenueReportDto(totals, series, byDoctor);
     }
@@ -163,15 +237,31 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
         var lines = new List<string> { "period,booked,completed,cancelled,noShow" };
         lines.AddRange(report.Series.Select(s => string.Join(',', Csv(s.Period), s.Booked, s.Completed, s.Cancelled, s.NoShow)));
         lines.Add(string.Join(',', "total", report.Totals.Booked, report.Totals.Completed, report.Totals.Cancelled, report.Totals.NoShow));
+        // A second block under the same file: the no-show reasons, so the reason travels with the export too.
+        if (report.NoShowByReason.Count > 0)
+        {
+            lines.Add("");
+            lines.Add("reason,noShow");
+            lines.AddRange(report.NoShowByReason.Select(r => string.Join(',', Csv(r.Reason), r.Count)));
+            lines.Add(string.Join(',', "total", report.NoShowByReason.Sum(r => r.Count)));
+        }
+
         return Encode(lines);
     }
 
     public static byte[] ToCsv(RevenueReportDto report)
     {
-        var lines = new List<string> { "period,expectedEgp,collectedEgp,planCashEgp,planInstaPayEgp,planWalletEgp" };
-        lines.AddRange(report.Series.Select(s => string.Join(',', Csv(s.Period), Money(s.ExpectedEgp), Money(s.CollectedEgp), Money(0m), Money(0m), Money(0m))));
+        // Both splits travel in one row per period: the visits' money by the way it came in, and the plan money the same
+        // way. The visit methods are left empty per period because the series does not break them out; the total row
+        // carries all of them.
+        var lines = new List<string> { "period,expectedEgp,collectedEgp,onlineEgp,cashEgp,instapayEgp,walletEgp,refundsEgp,planCashEgp,planInstaPayEgp,planWalletEgp" };
+        lines.AddRange(report.Series.Select(s => string.Join(',', Csv(s.Period), Money(s.ExpectedEgp), Money(s.CollectedEgp),
+            string.Empty, string.Empty, string.Empty, string.Empty, string.Empty,
+            Money(s.PlanCashEgp), Money(s.PlanInstaPayEgp), Money(s.PlanWalletEgp))));
         lines.Add(string.Join(',', "total", Money(report.Totals.ExpectedEgp), Money(report.Totals.CollectedEgp),
-            Money(report.Totals.PlanCashEgp), Money(report.Totals.PlanInstaPayEgp), Money(report.Totals.PlanWalletEgp)));
+            Money(report.Totals.OnlineEgp), Money(report.Totals.CashEgp), Money(report.Totals.InstaPayEgp),
+            Money(report.Totals.WalletEgp), Money(report.Totals.RefundsEgp), Money(report.Totals.PlanCashEgp),
+            Money(report.Totals.PlanInstaPayEgp), Money(report.Totals.PlanWalletEgp)));
         return Encode(lines);
     }
 
@@ -187,6 +277,7 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
     private sealed record Row(
         DateOnly Date,
         AppointmentStatus Status,
+        NoShowReason? NoShowReason,
         Guid DoctorId,
         string DoctorName,
         Guid? ServiceId,
@@ -228,6 +319,7 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
             return new Row(
                 ClinicTime.LocalDate(a.Slot!.StartsAt, zone),
                 a.Status,
+                a.NoShowReason,
                 a.Slot.DoctorId,
                 Name(a.Slot.Doctor!),
                 a.ServiceId,
