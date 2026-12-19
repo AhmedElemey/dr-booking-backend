@@ -16,7 +16,7 @@ namespace Moonlight.Api.Features.ClinicSettings;
 /// <summary>One switch as the clinic sees it: what it is, and whether the clinic has it on.</summary>
 public sealed record ClinicFeatureDto(string Key, bool Enabled);
 
-public sealed record UpdateClinicFeaturesDto(Dictionary<string, bool?> Features);
+public sealed record UpdateClinicSwitchesDto(Dictionary<string, bool?> Features);
 
 /// <summary>
 /// The switches a clinic owns for itself. Only the dental parts are a clinic's to open and close (the chart, and the plan
@@ -41,7 +41,7 @@ public sealed class ClinicFeatureService(
         return ClinicOwned.Select(key => new ClinicFeatureDto(key, features.IsEnabled(key, clinicId))).ToList();
     }
 
-    public async Task<List<ClinicFeatureDto>> UpdateAsync(UpdateClinicFeaturesDto request, CancellationToken ct)
+    public async Task<List<ClinicFeatureDto>> UpdateAsync(UpdateClinicSwitchesDto request, CancellationToken ct)
     {
         var clinicId = scope.ClinicId;
         await scope.RequireClinicAdminAsync(ct);
@@ -120,6 +120,6 @@ public class DashboardClinicFeaturesController(ClinicFeatureService clinicFeatur
     [HttpPut]
     [ProducesResponseType(typeof(List<ClinicFeatureDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
-    public Task<List<ClinicFeatureDto>> Update(UpdateClinicFeaturesDto request, CancellationToken ct) =>
+    public Task<List<ClinicFeatureDto>> Update(UpdateClinicSwitchesDto request, CancellationToken ct) =>
         clinicFeatures.UpdateAsync(request, ct);
 }
