@@ -28,6 +28,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<Appointment> Appointments => Set<Appointment>();
 
+    public DbSet<ClinicProcedure> ClinicProcedures => Set<ClinicProcedure>();
+
     public DbSet<AppointmentStatusCorrection> AppointmentStatusCorrections => Set<AppointmentStatusCorrection>();
 
     public DbSet<PaymentRefund> PaymentRefunds => Set<PaymentRefund>();
@@ -210,6 +212,14 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<Clinic>().WithMany().HasForeignKey(s => s.ClinicId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_slots_time_order", "ends_at > starts_at"));
             // The no_overlapping_slots exclusion constraint and btree_gist are created by raw SQL in a migration.
+        });
+
+        modelBuilder.Entity<ClinicProcedure>(e =>
+        {
+            e.Property(p => p.NameAr).HasMaxLength(ClinicProcedure.MaxNameLength);
+            e.Property(p => p.NameEn).HasMaxLength(ClinicProcedure.MaxNameLength);
+            e.Property(p => p.PriceEgp).HasPrecision(10, 2);
+            e.HasIndex(p => new { p.ClinicId, p.IsActive });
         });
 
         modelBuilder.Entity<Appointment>(e =>
@@ -732,6 +742,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<Service>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Slot>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Appointment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<ClinicProcedure>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Payment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Review>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WaitingListEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
