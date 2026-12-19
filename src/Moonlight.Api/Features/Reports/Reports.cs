@@ -147,7 +147,9 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
 
         var appointmentIds = scope.Appointments().Select(a => a.Id);
         var paymentsQuery = db.Payments.AsNoTracking().Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
-            .Where(p => appointmentIds.Contains(p.AppointmentId!.Value));
+            // A desk payment can belong to the patient rather than to one visit (it may cover a plan or leave credit),
+            // so it is counted by its own patient column; the older rows are found through their appointment.
+            .Where(p => p.PatientUserId != null || appointmentIds.Contains(p.AppointmentId!.Value));
         if (doctorId is { } d)
         {
             paymentsQuery = paymentsQuery.Where(p => p.Appointment!.Slot!.DoctorId == d);
@@ -212,7 +214,8 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
         }).ToList();
 
         var byDoctor = rows.Select(r => (DoctorId: r.DoctorId, DoctorName: r.DoctorName))
-            .Concat(paid.Select(p => (DoctorId: p.Appointment!.Slot!.DoctorId, DoctorName: Name(p.Appointment.Slot.Doctor!))))
+            // A desk payment can belong to the patient rather than to one visit, so only a visit payment names a doctor.
+            .Concat(paid.Where(p => p.Appointment is not null).Select(p => (DoctorId: p.Appointment!.Slot!.DoctorId, DoctorName: Name(p.Appointment.Slot.Doctor!))))
             .Concat(planPaid.Where(p => p.DoctorId is { } id && planDoctorNames.ContainsKey(id)).Select(p => (DoctorId: p.DoctorId!.Value, DoctorName: planDoctorNames[p.DoctorId!.Value])))
             .Distinct()
             .GroupBy(x => x.DoctorId).Select(g => g.First())
@@ -223,7 +226,7 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
                     x.DoctorId,
                     x.DoctorName,
                     completed.Where(r => r.DoctorId == x.DoctorId).Sum(r => r.Total),
-                    paid.Where(p => p.Appointment!.Slot!.DoctorId == x.DoctorId).Sum(p => p.AmountEgp) + planOfDoctor.Sum(p => p.AmountEgp),
+                    paid.Where(p => p.Appointment is not null && p.Appointment.Slot!.DoctorId == x.DoctorId).Sum(p => p.AmountEgp) + planOfDoctor.Sum(p => p.AmountEgp),
                     planOfDoctor.Where(p => p.Method == PlanPaymentMethod.Cash).Sum(p => p.AmountEgp),
                     planOfDoctor.Where(p => p.Method == PlanPaymentMethod.InstaPay).Sum(p => p.AmountEgp),
                     planOfDoctor.Where(p => p.Method == PlanPaymentMethod.Wallet).Sum(p => p.AmountEgp));

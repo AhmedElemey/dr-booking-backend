@@ -100,10 +100,11 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
 
         // Money in hand: a payment that is paid, or one whose refund is still going through. A refunded payment is money
         // that came and went, so it is not part of what the patient has paid.
+        // A payment names its patient when the desk took it (so a plan-only payment or credit still belongs to somebody);
+        // the older rows fall back to the appointment they were recorded against.
         var paidRows = await db.Payments.AsNoTracking()
-            .Where(p => (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding)
-                && scope.Appointments().Any(a => a.Id == p.AppointmentId))
-            .Select(p => new { p.AmountEgp, p.Appointment!.PatientUserId })
+            .Where(p => p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding)
+            .Select(p => new { p.AmountEgp, PatientUserId = p.PatientUserId ?? p.Appointment!.PatientUserId })
             .ToListAsync(ct);
         var paid = new Dictionary<Guid, decimal>();
         foreach (var row in paidRows)

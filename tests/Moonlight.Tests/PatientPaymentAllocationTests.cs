@@ -1,0 +1,143 @@
+using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
+
+namespace Moonlight.Tests;
+
+// Item 9 of the clinic plan, the allocation Ahmed decided on Dec 19, 2026: the desk takes one amount and the clinic puts it
+// against what the patient owes, oldest due first, unless reception names the visit or the installment it is collecting
+// for; whatever is left over stays as the patient's credit. The split is written down on the payment.
+public class PatientPaymentAllocationTests(PostgresFixture db) : Phase2TestBase(db)
+{
+    private async Task<(Session Patient, Guid UserId)> PatientAsync()
+    {
+        var patient = await World.NewPatientAsync();
+        await patient.PutAsync("/api/v1/me", new { fullName = "Hala Samir" });
+        return (patient, patient.User!.Id);
+    }
+
+    // A completed visit that carries the service price, on the day of its slot.
+    private async Task<Guid> VisitAsync(Session patient, TimeSpan fromNow)
+    {
+        var slot = await SlotAsync(fromNow);
+        var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, serviceId = Service.Id });
+        Assert.Equal(201, booked.StatusCode);
+        Factory.Clock.Advance(slot.StartsAt.AddMinutes(-30) - Now);
+        var done = await Staff.PostAsync($"{Dash(booked.Id)}/complete");
+        Assert.Equal(200, done.StatusCode);
+        return booked.Id;
+    }
+
+    // One installment of a plan, due on a day of its own.
+    private async Task<Guid> InstallmentAsync(Guid userId, decimal amount, DateOnly dueOn)
+    {
+        var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "تاج", nameEn = "Crown", priceEgp = amount });
+        Assert.Equal(201, procedure.StatusCode);
+        var plan = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/treatment-plans", new
+        {
+            title = "خطة علاج",
+            stages = new object[]
+            {
+                new { title = "المرحلة الأولى", items = new object[] { new { procedureId = procedure.Id, tooth = 36, quantity = 1 } } },
+            },
+        });
+        Assert.Equal(201, plan.StatusCode);
+        var split = await DoctorSession.PostAsync(
+            $"/api/v1/dashboard/treatment-plans/{plan.Id}/installments",
+            new { installments = new object[] { new { amountEgp = amount, dueOn = dueOn.ToString("yyyy-MM-dd") } } });
+        Assert.Equal(200, split.StatusCode);
+        return split["installments"][0].GetProperty("id").GetGuid();
+    }
+
+    private Task<Resp> PayAsync(Guid userId, object body) =>
+        ClinicAdmin.PostAsync($"/api/v1/dashboard/patients/{userId}/payments", body);
+
+    private static List<(Guid? AppointmentId, Guid? InstallmentId, decimal Amount)> Allocations(Resp response) =>
+        response.Body.GetProperty("allocations").EnumerateArray()
+            .Select(a => (
+                a.GetProperty("appointmentId").ValueKind == System.Text.Json.JsonValueKind.Null ? (Guid?)null : a.GetProperty("appointmentId").GetGuid(),
+                a.GetProperty("installmentId").ValueKind == System.Text.Json.JsonValueKind.Null ? (Guid?)null : a.GetProperty("installmentId").GetGuid(),
+                a.GetProperty("amountEgp").GetDecimal()))
+            .ToList();
+
+    [Fact]
+    public async Task The_money_goes_to_the_oldest_charge_first_across_visits_and_installments()
+    {
+        Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
+        var (patient, userId) = await PatientAsync();
+        var first = await VisitAsync(patient, TimeSpan.FromDays(2));
+        var second = await VisitAsync(patient, TimeSpan.FromDays(12));
+        var installment = await InstallmentAsync(userId, 700m, ClinicTime.LocalDate(Now, Cairo).AddDays(7));
+
+        var paid = await PayAsync(userId, new { amountEgp = 800m, method = "Cash" });
+
+        Assert.Equal(201, paid.StatusCode);
+        Assert.Equal(0m, paid["creditEgp"].GetDecimal());
+        var split = Allocations(paid);
+        // The visit two days out is the oldest, then the installment due in seven; the visit twelve days out waits.
+        Assert.Equal(2, split.Count);
+        Assert.Equal(first, split[0].AppointmentId);
+        Assert.Equal(300m, split[0].Amount);
+        Assert.Equal(installment, split[1].InstallmentId);
+        Assert.Equal(500m, split[1].Amount);
+    }
+
+    [Fact]
+    public async Task A_named_visit_is_paid_first_and_the_rest_carries_on_oldest_first()
+    {
+        var (patient, userId) = await PatientAsync();
+        var first = await VisitAsync(patient, TimeSpan.FromDays(2));
+        var second = await VisitAsync(patient, TimeSpan.FromDays(12));
+
+        var paid = await PayAsync(userId, new { amountEgp = 500m, method = "InstaPay", transactionRef = "TRX-77", appointmentId = second });
+
+        Assert.Equal(201, paid.StatusCode);
+        var split = Allocations(paid);
+        Assert.Equal(2, split.Count);
+        Assert.Equal(second, split[0].AppointmentId);
+        Assert.Equal(300m, split[0].Amount);
+        Assert.Equal(first, split[1].AppointmentId);
+        Assert.Equal(200m, split[1].Amount);
+    }
+
+    [Fact]
+    public async Task A_named_installment_is_paid_first_and_the_rest_carries_on_oldest_first()
+    {
+        Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
+        var (patient, userId) = await PatientAsync();
+        var visit = await VisitAsync(patient, TimeSpan.FromDays(2));
+        var installment = await InstallmentAsync(userId, 700m, ClinicTime.LocalDate(Now, Cairo).AddDays(7));
+
+        var paid = await PayAsync(userId, new { amountEgp = 900m, method = "Wallet", installmentId = installment });
+
+        Assert.Equal(201, paid.StatusCode);
+        var split = Allocations(paid);
+        Assert.Equal(2, split.Count);
+        Assert.Equal(installment, split[0].InstallmentId);
+        Assert.Equal(700m, split[0].Amount);
+        Assert.Equal(visit, split[1].AppointmentId);
+        Assert.Equal(200m, split[1].Amount);
+    }
+
+    [Fact]
+    public async Task What_is_left_over_every_charge_stays_as_the_patients_credit()
+    {
+        var (patient, userId) = await PatientAsync();
+        var visit = await VisitAsync(patient, TimeSpan.FromDays(2));
+
+        var paid = await PayAsync(userId, new { amountEgp = 1000m, method = "Cash" });
+
+        Assert.Equal(201, paid.StatusCode);
+        Assert.Equal(700m, paid["creditEgp"].GetDecimal());
+        var split = Allocations(paid);
+        Assert.Single(split);
+        Assert.Equal(visit, split[0].AppointmentId);
+        Assert.Equal(300m, split[0].Amount);
+
+        // The balance reads the money once: 1000 paid against a 300 visit leaves the patient 700 in credit, not owing.
+        var balances = await ClinicAdmin.GetAsync("/api/v1/dashboard/patients/balances");
+        var row = Assert.Single(balances.Body.EnumerateArray(), r => r.GetProperty("userId").GetGuid() == userId);
+        Assert.Equal(300m, row.GetProperty("totalEgp").GetDecimal());
+        Assert.Equal(1000m, row.GetProperty("paidEgp").GetDecimal());
+        Assert.Equal(-700m, row.GetProperty("remainingEgp").GetDecimal());
+    }
+}
