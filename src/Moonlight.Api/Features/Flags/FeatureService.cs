@@ -31,10 +31,11 @@ public static class FeatureKeys
     public const string PublicPrices = "publicPrices";
     public const string TeamManagement = "teamManagement";
 
-    // What the clinic keeps on the shelf. Off unless the clinic asks for it.
-    public const string Inventory = "inventory";
     // Dental labs: the work a clinic sends out. Off unless the clinic asks for it.
     public const string LabOrders = "labOrders";
+
+    // What the clinic keeps on the shelf. Off unless the clinic asks for it.
+    public const string Inventory = "inventory";
 
     // The dental parts of the clinic, each switched on by its owner: the chart, the treatment plan and its installments
     // (Ahmed, Dec 19, 2026). A clinic that does not do dental work leaves them off.
@@ -74,8 +75,7 @@ public static class FeatureKeys
     ];
 
     public static readonly IReadOnlyList<string> All =
-    [
-        MobileApp,
+    [        MobileApp,
         Website,
         GuestBrowsing,
         PatientSelfService,
@@ -102,13 +102,13 @@ public static class FeatureKeys
         PublicPrices,
         TeamManagement,
         ClinicFinance,
+        CustomPermissions,
+        LabOrders,
+        Inventory,
         DentalPlans,
         DentalInstallments,
         DentalChart,
-        Inventory,
-        CustomPermissions,
-        LabOrders,
-    ];
+];
 }
 
 public static class FeatureSources

@@ -28,6 +28,36 @@ public class ToothProcedurePriceTests(PostgresFixture db) : Phase2TestBase(db)
 
     private sealed record ToothEntryDtoResponse(Guid? ProcedureId, decimal? PriceEgp);
 
+    // Ahmed, Dec 19, 2026: a treatment the clinic switched off its price list cannot be put on a new tooth, the same
+    // rule the treatment plan follows. What is already on a chart stays exactly as it was.
+    [Fact]
+    public async Task A_switched_off_treatment_is_refused_on_a_new_tooth_and_old_entries_stay()
+    {
+        var (patientId, procedureId) = await WorldWithPriceAsync(350m);
+
+        // One entry while the treatment is still on the list: that row is history from here on.
+        var kept = await DoctorSession.PostAsync(
+            $"/api/v1/dashboard/patients/{patientId}/chart",
+            new { tooth = 46, condition = "Filling", procedureId });
+        Assert.Equal(201, kept.StatusCode);
+
+        var switchedOff = await ClinicAdmin.PutAsync($"/api/v1/dashboard/procedures/{procedureId}", new { isActive = false });
+        Assert.Equal(200, switchedOff.StatusCode);
+
+        var refused = await DoctorSession.PostAsync(
+            $"/api/v1/dashboard/patients/{patientId}/chart",
+            new { tooth = 47, condition = "Filling", procedureId });
+        Assert.Equal(400, refused.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", refused.Code);
+
+        // The row written before the switch is still there, with its treatment and its price.
+        var chart = await DoctorSession.GetAsync($"/api/v1/dashboard/patients/{patientId}/chart");
+        Assert.Equal(200, chart.StatusCode);
+        var row = Assert.Single(chart["entries"].EnumerateArray());
+        Assert.Equal(procedureId, row.GetProperty("procedureId").GetGuid());
+        Assert.Equal(350m, row.GetProperty("priceEgp").GetDecimal());
+    }
+
     [Fact]
     public async Task A_tooth_entry_keeps_the_price_of_the_line_it_was_written_with()
     {

@@ -213,8 +213,19 @@ public sealed class ChartService(MoonlightDbContext db, CurrentUser current, Das
         }
 
         var clinicId = scope.ClinicId;
-        return await db.ClinicProcedures.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id && p.ClinicId == clinicId, ct)
+        var procedure = await db.ClinicProcedures.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == id && p.ClinicId == clinicId, ct)
             ?? throw ApiException.Validation("procedureId", "This treatment is not on the clinic's price list.");
+
+        // A treatment the clinic switched off its price list cannot be recorded on a new tooth, the same rule the
+        // treatment plan follows (Ahmed, Dec 19, 2026). Rows already on a chart are read as they are: this only refuses
+        // the new choice, never the old record.
+        if (!procedure.IsActive)
+        {
+            throw ApiException.Validation("procedureId", "This treatment is no longer on the clinic's price list.");
+        }
+
+        return procedure;
     }
 
     private async Task<List<ToothEntryDto>> ToDtosAsync(IReadOnlyCollection<ToothEntry> entries, CancellationToken ct)
