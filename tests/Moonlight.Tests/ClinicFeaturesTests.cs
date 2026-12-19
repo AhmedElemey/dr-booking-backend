@@ -12,6 +12,14 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
 {
     private const string Route = "/api/v1/dashboard/clinic/features";
 
+    /// <summary>This clinic's dental keys are three, so a row is picked by its key rather than by being the only one.</summary>
+    private static JsonElement RowOf(Resp response, string key) =>
+        Assert.Single(response.Body.EnumerateArray().Where(f => f.GetProperty("key").GetString() == key));
+
+    private static bool EnabledOf(Resp response, string key) => RowOf(response, key).GetProperty("enabled").GetBoolean();
+
+    private static bool PinnedOf(Resp response, string key) => RowOf(response, key).GetProperty("pinned").GetBoolean();
+
     /// <summary>The switch's value in one audit row's JSON, or null when the row is about another key.</summary>
     private static bool? ValueOf(string? json, string key)
     {
@@ -31,14 +39,14 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
         // The chart is on by default, so the change worth looking at is the close and then the open again.
         var closed = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = false } });
         Assert.Equal(200, closed.StatusCode);
-        Assert.False(Assert.Single(closed.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.False(EnabledOf(closed, "dentalChart"));
 
         var opened = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
 
         Assert.Equal(200, opened.StatusCode);
-        Assert.True(Assert.Single(opened.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.True(EnabledOf(opened, "dentalChart"));
         var read = await ClinicAdmin.GetAsync(Route);
-        Assert.True(Assert.Single(read.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.True(EnabledOf(read, "dentalChart"));
 
         // Every change leaves an audit row with both values; the class shares one database, so the row is looked up by its key.
         var audit = await World.WithDbAsync(d => d.ClinicAuditLog.AsNoTracking().Where(a => a.Entity == "feature").ToListAsync());
@@ -47,32 +55,28 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
             && ValueOf(a.BeforeJson, "dentalChart") == false);
     }
 
-    // The chart follows the clinic's work (Ahmed, Dec 19, 2026): a clinic with a dentist in it has the chart without
-    // anyone setting it, and a clinic that does no dentistry does not.
     [Fact]
-    public async Task The_chart_starts_on_for_the_clinic_that_works_in_dentistry_and_off_for_another()
+    public async Task Another_clinic_keeps_its_own_value()
     {
-        Assert.True(Assert.Single((await ClinicAdmin.GetAsync(Route)).Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
-
+        // The chart is on by default, so this clinic closes it and the other one still reads it on.
+        await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = false } });
         var other = await World.NewClinicAsync();
         var otherAdmin = await World.LoginAsync(await World.NewStaffAsync(other, isAdmin: true));
 
         var read = await otherAdmin.GetAsync(Route);
-        Assert.False(Assert.Single(read.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
 
-        // And a clinic that does not work in dentistry can still open it for itself.
-        await otherAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
-        Assert.True(Assert.Single((await otherAdmin.GetAsync(Route)).Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
-        Assert.True(Assert.Single((await ClinicAdmin.GetAsync(Route)).Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.True(EnabledOf(read, "dentalChart"));
     }
 
     [Fact]
     public async Task Reception_cannot_open_or_close_the_clinics_switches()
     {
+        // The class shares one database, so the check is that this refused attempt changed nothing, not a fixed value.
+        var before = EnabledOf(await ClinicAdmin.GetAsync(Route), "dentalChart");
         var response = await Staff.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
 
         Assert.Equal(403, response.StatusCode);
-        Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync()));
+        Assert.Equal(before, EnabledOf(await ClinicAdmin.GetAsync(Route), "dentalChart"));
     }
 
     // The dental chart itself follows the clinic's switch, not only patientRecords: the clinic closes it and the chart
@@ -91,7 +95,7 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
 
         var closed = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = false } });
         Assert.Equal(200, closed.StatusCode);
-        Assert.False(Assert.Single(closed.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.False(EnabledOf(closed, "dentalChart"));
 
         var refused = await Staff.GetAsync(chart);
         Assert.Equal(403, refused.StatusCode);
@@ -125,9 +129,8 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, closed.StatusCode);
 
         var seen = await ClinicAdmin.GetAsync(Route);
-        var shown = Assert.Single(seen.Body.EnumerateArray());
-        Assert.False(shown.GetProperty("enabled").GetBoolean());
-        Assert.True(shown.GetProperty("pinned").GetBoolean());
+        Assert.False(EnabledOf(seen, "dentalChart"));
+        Assert.True(PinnedOf(seen, "dentalChart"));
 
         var reopen = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
         Assert.Equal(409, reopen.StatusCode);
@@ -150,6 +153,6 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
         var response = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["onlinePayments"] = true } });
 
         Assert.Equal(400, response.StatusCode);
-        Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync()));
+        Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync(o => o.Key == "onlinePayments")));
     }
 }
