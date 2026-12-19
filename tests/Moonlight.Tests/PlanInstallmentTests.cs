@@ -91,7 +91,7 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task A_mistaken_payment_is_cancelled_by_the_admin_with_a_reason_and_the_row_stays()
     {
-        Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
+        Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments, FeatureKeys.Reports);
         var (_, _, planId) = await PlanAsync(priceEgp: 1000m);
         var added = await DoctorSession.PostAsync(Installments(planId), new { installments = new object[] { new { amountEgp = 1000, dueOn = "2027-02-01" } } });
         Assert.Equal(200, added.StatusCode);
@@ -129,7 +129,7 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task Plan_money_reaches_the_revenue_report_split_by_the_way_it_came_in()
     {
-        Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
+        Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments, FeatureKeys.Reports);
         var (_, _, planId) = await PlanAsync(priceEgp: 3000m);
         var split = await DoctorSession.PostAsync($"{Installments(planId)}/split", new { count = 2, everyDays = 30, firstDueOn = DateOnly.FromDateTime(Now).ToString("yyyy-MM-dd") });
         var first = split["installments"][0].GetProperty("id").GetGuid();
@@ -182,7 +182,10 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
         Enable(FeatureKeys.DentalInstallments);
         var stranger = await World.LoginAsync(await World.NewStaffAsync(await World.NewClinicAsync("Other")));
         Assert.Equal(404, (await stranger.GetAsync(Installments(planId))).StatusCode);
-        Assert.Equal(404, (await stranger.PostAsync($"{Installments(planId)}/split", new { count = 2 })).StatusCode);
+        // Reception lays out no schedule at all, so it is refused by role before the plan is looked up.
+        Assert.Equal(403, (await stranger.PostAsync($"{Installments(planId)}/split", new { count = 2 })).StatusCode);
+        var strangerAdmin = await World.LoginAsync(await World.NewStaffAsync(await World.NewClinicAsync("Third"), isAdmin: true));
+        Assert.Equal(404, (await strangerAdmin.PostAsync($"{Installments(planId)}/split", new { count = 2 })).StatusCode);
     }
 
     [Fact]
