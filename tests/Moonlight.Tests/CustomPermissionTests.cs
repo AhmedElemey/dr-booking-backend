@@ -157,14 +157,14 @@ public class CustomPermissionTests(PostgresFixture db) : Phase2TestBase(db)
         {
             [PermissionKeys.TeamView] = false,
             [PermissionKeys.PatientsView] = false,
-            [PermissionKeys.RecordsWrite] = false,
+            [PermissionKeys.PaymentsRefund] = false,
         });
         Assert.Equal(200, set.StatusCode);
 
         var keys = Keys(await DoctorSession.GetAsync("/api/v1/dashboard/permissions/me"));
         Assert.Contains(PermissionKeys.TeamView, keys);
         Assert.Contains(PermissionKeys.PatientsView, keys);
-        Assert.Contains(PermissionKeys.RecordsWrite, keys);
+        Assert.Contains(PermissionKeys.PaymentsRefund, keys);
         Assert.Equal(200, (await DoctorSession.GetAsync("/api/v1/dashboard/staff")).StatusCode);
         Assert.Equal(0, await MemberRowsAsync(Doctor.UserId));
     }

@@ -922,6 +922,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private static readonly HashSet<string> DoctorRejectedByRole =
     [
         "POST /api/v1/dashboard/expenses",
+        "GET /api/v1/dashboard/permissions",
+        "PUT /api/v1/dashboard/permissions/roles/{role}",
+        "PUT /api/v1/dashboard/permissions/members/{userId}",
         "POST /api/v1/dashboard/expenses/categories",
         "POST /api/v1/dashboard/expenses/{id}/void",
         "DELETE /api/v1/dashboard/coupons/{id}",
