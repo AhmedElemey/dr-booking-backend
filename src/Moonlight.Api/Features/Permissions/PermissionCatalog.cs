@@ -1,0 +1,112 @@
+using Moonlight.Api.Domain;
+
+namespace Moonlight.Api.Features.Permissions;
+
+/// <summary>
+/// One permission the clinic's owner can set: what it guards, and who holds it before he changes anything. The two
+/// defaults are the rule the dashboard runs on today (reception's split, the money staying with the admin), so a clinic
+/// that never opens the permissions screen keeps exactly the rules it has.
+/// </summary>
+public sealed record PermissionDefinition(
+    string Key,
+    string Group,
+    string NameAr,
+    string NameEn,
+    string DescriptionAr,
+    string DescriptionEn,
+    bool DoctorDefault,
+    bool StaffDefault);
+
+/// <summary>The permission keys. A key is a stable string: the database, the API and the dashboard all use this spelling.</summary>
+public static class PermissionKeys
+{
+    public const string PatientsView = "patients.view";
+    public const string MedicalInfoEdit = "medicalInfo.edit";
+    public const string RecordsWrite = "records.write";
+    public const string AccessLogView = "accessLog.view";
+    public const string ChartView = "chart.view";
+    public const string ChartEdit = "chart.edit";
+    public const string PaymentsView = "payments.view";
+    public const string PaymentsRecord = "payments.record";
+    public const string PaymentsRefund = "payments.refund";
+    public const string ExpensesView = "expenses.view";
+    public const string ExpensesEdit = "expenses.edit";
+    public const string ReportsBookings = "reports.bookings";
+    public const string ReportsRevenue = "reports.revenue";
+    public const string TeamView = "team.view";
+    public const string TeamEdit = "team.edit";
+    public const string ProceduresView = "procedures.view";
+    public const string ProceduresEdit = "procedures.edit";
+}
+
+/// <summary>
+/// Every permission there is, with what it guards and who has it by default. A permission is not a role: the four roles
+/// stay as they are, and these sit on top of a membership, so one account can be a working doctor and the clinic's owner
+/// at the same time. Ahmed, Dec 19, 2026: the owner sets what each member or each role sees and edits, today's rules stay
+/// the default, and the server enforces it, not the screen.
+/// </summary>
+public static class PermissionCatalog
+{
+    private static readonly List<PermissionDefinition> Entries =
+    [
+        new(PermissionKeys.PatientsView, "patients", "عرض المرضى", "View patients",
+            "فتح قائمة المرضى وملف المريض.", "Open the patient list and a patient's page.", true, true),
+        new(PermissionKeys.MedicalInfoEdit, "records", "تعديل البيانات الطبية", "Edit medical info",
+            "حفظ فصيلة الدم والحساسية والحالات المزمنة في ملف المريض.", "Save blood type, allergies and chronic conditions on the patient's file.", true, true),
+        new(PermissionKeys.RecordsWrite, "records", "كتابة سجل طبي", "Write record entries",
+            "إضافة سجل في الملف الطبي وتعديله وحذفه وإرفاق ملف به.", "Add, edit and delete a medical record entry and attach a file to it.", true, false),
+        new(PermissionKeys.AccessLogView, "records", "سجل الوصول للملفات", "Read the access log",
+            "عرض مين فتح الملف الطبي وامتى.", "See who opened the medical file, and when.", false, false),
+        new(PermissionKeys.ChartView, "chart", "عرض مخطط الأسنان", "View the dental chart",
+            "فتح مخطط الأسنان.", "Open the dental chart.", true, true),
+        new(PermissionKeys.ChartEdit, "chart", "تعديل مخطط الأسنان", "Edit the dental chart",
+            "تسجيل الأسنان والحالات عليها.", "Record teeth and their conditions.", true, true),
+        new(PermissionKeys.PaymentsView, "payments", "عرض المدفوعات", "View payments",
+            "فتح قائمة المدفوعات.", "Open the payments list.", true, true),
+        new(PermissionKeys.PaymentsRecord, "payments", "تسجيل دفعة", "Record a payment",
+            "تسجيل إن المريض دفع، كاش أو إنستاباي أو محفظة.", "Record that a patient paid, in cash, by InstaPay or by wallet.", true, true),
+        new(PermissionKeys.PaymentsRefund, "payments", "رد مبلغ", "Refund a payment",
+            "رد فلوس لمريض.", "Give a patient money back.", false, false),
+        new(PermissionKeys.ExpensesView, "expenses", "عرض المصاريف", "View expenses",
+            "فتح المصاريف وتقرير الفلوس الخارجة.", "Open the expenses and the money-out report.", false, false),
+        new(PermissionKeys.ExpensesEdit, "expenses", "تسجيل مصروف", "Record an expense",
+            "تسجيل مصروف وإلغاؤه.", "Record an expense, and void one.", false, false),
+        new(PermissionKeys.ReportsBookings, "reports", "تقرير الحجوزات", "Bookings report",
+            "فتح تقرير الحجوزات وتنزيله.", "Open and download the bookings report.", true, true),
+        new(PermissionKeys.ReportsRevenue, "reports", "تقرير الإيراد", "Revenue report",
+            "فتح تقرير الإيراد وتنزيله.", "Open and download the revenue report.", false, false),
+        new(PermissionKeys.TeamView, "team", "عرض الفريق", "View the team",
+            "فتح سجلات الموظفين والرواتب.", "Open the staff records and their salaries.", false, false),
+        new(PermissionKeys.TeamEdit, "team", "إدارة الفريق", "Manage the team",
+            "إضافة موظف وتعديله وإنهاء عمله وربط حسابه.", "Add a staff member, edit one, end one and link an account.", false, false),
+        new(PermissionKeys.ProceduresView, "procedures", "عرض أسعار الإجراءات", "View procedure prices",
+            "فتح قائمة أسعار الإجراءات.", "Open the procedure price list.", true, true),
+        new(PermissionKeys.ProceduresEdit, "procedures", "تعديل أسعار الإجراءات", "Edit procedure prices",
+            "إضافة إجراء وتعديل سعره وتعطيله.", "Add a procedure, change its price and switch it off.", false, false),
+    ];
+
+    public static IReadOnlyList<PermissionDefinition> All => Entries;
+
+    public static PermissionDefinition? Find(string key) => Entries.FirstOrDefault(p => p.Key == key);
+
+    public static bool IsKnown(string key) => Find(key) is not null;
+
+    /// <summary>
+    /// What a role holds before the clinic's owner changes anything. The admin flag is not a role and is not asked here:
+    /// an admin holds every permission, always.
+    /// </summary>
+    public static bool DefaultFor(UserRole role, string key)
+    {
+        var definition = Find(key) ?? throw new ArgumentOutOfRangeException(nameof(key), key, "Unknown permission key.");
+        return role switch
+        {
+            UserRole.Doctor => definition.DoctorDefault,
+            UserRole.ClinicStaff => definition.StaffDefault,
+            _ => false,
+        };
+    }
+
+    /// <summary>The keys a role holds by default, for the screen that shows what a role inherits.</summary>
+    public static IReadOnlyList<string> DefaultsFor(UserRole role) =>
+        Entries.Where(p => DefaultFor(role, p.Key)).Select(p => p.Key).ToList();
+}

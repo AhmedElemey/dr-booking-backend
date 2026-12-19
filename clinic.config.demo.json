@@ -50,6 +50,7 @@
     "manualReview": false,
     "publicPrices": true,
     "teamManagement": false,
-    "clinicFinance": false
+    "clinicFinance": false,
+    "customPermissions": false
   }
 }

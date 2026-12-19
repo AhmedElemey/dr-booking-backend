@@ -34,6 +34,10 @@ public static class FeatureKeys
     // The clinic's own money: expenses and the money-out view. A clinic's books are its own, so this is not a platform key.
     public const string ClinicFinance = "clinicFinance";
 
+    // The clinic's own permissions: what each role and each member may see and do. Off by default, and while it is off the
+    // built-in defaults stand, so a clinic that never turns it on runs on exactly the rules it had.
+    public const string CustomPermissions = "customPermissions";
+
     // Platform keys answer for the whole deployment: a clinic override cannot change them. The family list belongs to
     // the patient's account, so it is a platform key; booking for a family member still uses the booking clinic's value.
     // onlinePayments is a platform key because a single Paymob account cannot sit behind several clinics: it is one
@@ -86,6 +90,7 @@ public static class FeatureKeys
         PublicPrices,
         TeamManagement,
         ClinicFinance,
+        CustomPermissions,
     ];
 }
 
