@@ -11,9 +11,13 @@ namespace Moonlight.Api.Features.Flags;
 /// </summary>
 public sealed class ClinicFeatureOverrides(IServiceScopeFactory scopes)
 {
-    private sealed record State(IReadOnlyDictionary<Guid, Dictionary<string, bool>> Overrides, Guid? SoleClinicId, bool Loaded);
+    private sealed record State(
+        IReadOnlyDictionary<Guid, Dictionary<string, bool>> Overrides,
+        IReadOnlySet<Guid> DentalClinics,
+        Guid? SoleClinicId,
+        bool Loaded);
 
-    private static readonly State Empty = new(new Dictionary<Guid, Dictionary<string, bool>>(), null, false);
+    private static readonly State Empty = new(new Dictionary<Guid, Dictionary<string, bool>>(), new HashSet<Guid>(), null, false);
 
     private readonly object _write = new();
     private volatile State _state = Empty;
@@ -33,6 +37,12 @@ public sealed class ClinicFeatureOverrides(IServiceScopeFactory scopes)
 
     /// <summary>The id of the only clinic in the deployment, or null when there are none or several (refreshed every minute).</summary>
     public Guid? SoleClinicId => _state.SoleClinicId;
+
+    /// <summary>
+    /// True when the clinic has a doctor in one of the dental specialties, which is what makes it a dental clinic and what
+    /// the dental chart follows by default (Ahmed, Dec 19, 2026). Refreshed with the overrides.
+    /// </summary>
+    public bool IsDentalClinic(Guid clinicId) => _state.DentalClinics.Contains(clinicId);
 
     /// <summary>Replaces the cached overrides of one clinic after the admin API persisted them.</summary>
     public void SetLocal(Guid clinicId, IReadOnlyDictionary<string, bool> map)
@@ -58,6 +68,11 @@ public sealed class ClinicFeatureOverrides(IServiceScopeFactory scopes)
             var db = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
             var rows = await db.ClinicFeatureOverrides.AsNoTracking().ToListAsync(ct);
             var clinicIds = await db.Clinics.AsNoTracking().Select(c => c.Id).Take(2).ToListAsync(ct);
+            var dentalIds = await db.Doctors.AsNoTracking()
+                .Where(d => ReferenceData.DentalSpecialtyIds.Contains(d.SpecialtyId))
+                .Select(d => d.ClinicId)
+                .Distinct()
+                .ToListAsync(ct);
             var overrides = rows
                 .GroupBy(r => r.ClinicId)
                 .ToDictionary(g => g.Key, g => g.ToDictionary(r => r.Key, r => r.Enabled));
@@ -69,7 +84,7 @@ public sealed class ClinicFeatureOverrides(IServiceScopeFactory scopes)
                     continue;
                 }
 
-                _state = new State(overrides, clinicIds.Count == 1 ? clinicIds[0] : null, true);
+                _state = new State(overrides, dentalIds.ToHashSet(), clinicIds.Count == 1 ? clinicIds[0] : null, true);
                 return;
             }
         }

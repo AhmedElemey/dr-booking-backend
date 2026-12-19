@@ -45,17 +45,23 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
             && ValueOf(a.BeforeJson, "dentalChart") == false);
     }
 
+    // The chart follows the clinic's work (Ahmed, Dec 19, 2026): a clinic with a dentist in it has the chart without
+    // anyone setting it, and a clinic that does no dentistry does not.
     [Fact]
-    public async Task Another_clinic_keeps_its_own_value()
+    public async Task The_chart_starts_on_for_the_clinic_that_works_in_dentistry_and_off_for_another()
     {
-        // The chart is on by default, so this clinic closes it and the other one still reads it on.
-        await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = false } });
+        Assert.True(Assert.Single((await ClinicAdmin.GetAsync(Route)).Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+
         var other = await World.NewClinicAsync();
         var otherAdmin = await World.LoginAsync(await World.NewStaffAsync(other, isAdmin: true));
 
         var read = await otherAdmin.GetAsync(Route);
+        Assert.False(Assert.Single(read.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
 
-        Assert.True(Assert.Single(read.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        // And a clinic that does not work in dentistry can still open it for itself.
+        await otherAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
+        Assert.True(Assert.Single((await otherAdmin.GetAsync(Route)).Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        Assert.True(Assert.Single((await ClinicAdmin.GetAsync(Route)).Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
     }
 
     [Fact]
