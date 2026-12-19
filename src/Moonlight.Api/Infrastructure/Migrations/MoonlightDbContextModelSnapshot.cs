@@ -4460,6 +4460,21 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_users_governorates_governorate_id");
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.User", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.City", null)
+                        .WithMany()
+                        .HasForeignKey("CityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_users_cities_city_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("GovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_users_governorates_governorate_id");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.WaitingListEntry", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.Clinic", null)
