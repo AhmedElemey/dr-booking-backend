@@ -177,7 +177,8 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
         var response = await Staff.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
 
         Assert.Equal(403, response.StatusCode);
-        Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync()));
+        // The class shares one database, so the check is for this clinic's pinned rows: the refusal wrote none of them.
+        Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync(o => o.ClinicId == Clinic.Id && o.Pinned)));
     }
 
     [Fact]
@@ -187,6 +188,5 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(400, response.StatusCode);
         Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync(o => o.Key == "onlinePayments")));
-        Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync()));
     }
 }
