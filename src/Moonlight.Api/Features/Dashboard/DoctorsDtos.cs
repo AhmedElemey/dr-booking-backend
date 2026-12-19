@@ -67,7 +67,9 @@ public sealed record ClinicDto(
     bool ShowPrices,
     string? LogoUrl,
     string? CoverImageUrl,
-    bool IsDental);
+    bool IsDental,
+    Guid? GovernorateId = null,
+    Guid? CityId = null);
 
 public sealed record UpdateClinicDto(
     string? NameAr,
@@ -81,7 +83,11 @@ public sealed record UpdateClinicDto(
     double? Longitude,
     bool? ShowPrices,
     string? LogoUrl,
-    string? CoverImageUrl);
+    string? CoverImageUrl,
+    // The clinic's place, from the platform's list. The owner picks it here; the server checks it against the same list
+    // the console uses, so a clinic cannot be moved to a town the platform does not have (item 13).
+    Guid? GovernorateId = null,
+    Guid? CityId = null);
 
 public sealed record ManagedSlotDto(
     Guid Id,

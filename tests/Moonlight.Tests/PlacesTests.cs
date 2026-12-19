@@ -218,4 +218,34 @@ public class PlacesTests(PlacesFixture fixture) : IClassFixture<PlacesFixture>
         var names = plain["items"].EnumerateArray().Select(item => item.GetProperty("name").GetString()).ToList();
         Assert.Equal(names.OrderBy(name => name, StringComparer.Ordinal).ToList(), names);
     }
+
+    [Fact]
+    public async Task The_owner_moves_the_clinic_to_a_city_from_the_platform_list()
+    {
+        var clinic = await World.NewClinicAsync("Place Clinic");
+        var admin = await World.NewStaffAsync(clinic, isAdmin: true);
+        var session = await World.LoginAsync(admin);
+
+        var places = await session.GetAsync("/api/v1/places", "en");
+        var dakahlia = places.Body.EnumerateArray().First(governorate => governorate.GetProperty("name").GetString() == "Dakahlia");
+        var mansoura = dakahlia.GetProperty("cities").EnumerateArray()
+            .First(city => city.GetProperty("name").GetString() == "Mansoura");
+
+        var saved = await session.PutAsync("/api/v1/dashboard/clinic", new
+        {
+            nameAr = "عيادة اختبار",
+            nameEn = "Place Clinic",
+            addressAr = "شارع",
+            addressEn = "Street",
+            phone = "+20221234567",
+            governorateId = dakahlia.GetProperty("id").GetGuid(),
+            cityId = mansoura.GetProperty("id").GetGuid(),
+        });
+        Assert.Equal(200, saved.StatusCode);
+
+        var stored = await World.WithDbAsync(db => db.Clinics.AsNoTracking().FirstAsync(c => c.Id == clinic.Id));
+        Assert.Equal("Mansoura", stored.City);
+        Assert.Equal("Dakahlia", stored.Region);
+        Assert.Equal(mansoura.GetProperty("id").GetGuid(), stored.CityId);
+    }
 }
