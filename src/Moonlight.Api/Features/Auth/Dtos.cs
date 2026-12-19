@@ -27,7 +27,9 @@ public sealed record UserDto(
     Guid? DoctorId,
     bool IsClinicAdmin,
     bool WhatsAppOptIn,
-    bool MarketingOptIn);
+    bool MarketingOptIn,
+    Guid? GovernorateId,
+    Guid? CityId);
 
 /// <summary>One clinic this person may act for, and the role they hold there. The app shows these after login.</summary>
 public sealed record MembershipDto(Guid ClinicId, string ClinicNameAr, string ClinicNameEn, UserRole Role, bool IsClinicAdmin, Guid? DoctorId);

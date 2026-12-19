@@ -3180,6 +3180,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("CityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("city_id");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -3193,6 +3197,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("full_name");
+
+                    b.Property<Guid?>("GovernorateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("governorate_id");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
@@ -3268,9 +3276,15 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_users");
 
+                    b.HasIndex("CityId")
+                        .HasDatabaseName("ix_users_city_id");
+
                     b.HasIndex("Email")
                         .IsUnique()
                         .HasDatabaseName("ix_users_email");
+
+                    b.HasIndex("GovernorateId")
+                        .HasDatabaseName("ix_users_governorate_id");
 
                     b.HasIndex("Phone")
                         .IsUnique()
@@ -4144,6 +4158,21 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_tooth_entries_users_patient_user_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.User", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.City", null)
+                        .WithMany()
+                        .HasForeignKey("CityId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_users_cities_city_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Governorate", null)
+                        .WithMany()
+                        .HasForeignKey("GovernorateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_users_governorates_governorate_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.WaitingListEntry", b =>

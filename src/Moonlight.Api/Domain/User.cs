@@ -12,6 +12,12 @@ public class User
 
     public string PreferredLanguage { get; set; } = "ar";
 
+    // Where the patient is: the governorate and city they picked in their profile, from the platform's place list.
+    // Optional, and only ever used to show clinics near them first; the filters keep working without it.
+    public Guid? GovernorateId { get; set; }
+
+    public Guid? CityId { get; set; }
+
     public bool IsActive { get; set; } = true;
 
     public bool WhatsAppOptIn { get; set; } = true;

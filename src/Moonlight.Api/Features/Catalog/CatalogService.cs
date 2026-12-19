@@ -35,6 +35,33 @@ public sealed class CatalogService(
         return rows.Select(s => new SpecialtyDto(s.Id, lang.Pick(s.NameAr, s.NameEn), ReferenceData.IsDentalSpecialty(s.Id))).ToList();
     }
 
+    /// <summary>
+    /// The governorates and cities a patient picks from, in the language they are reading. The public list is the
+    /// platform's own place table, not the towns that happen to have a clinic today: a patient sets where they are before
+    /// there is a clinic there, and the filters still work with nothing nearby.
+    /// </summary>
+    public async Task<List<PlaceGovernorateDto>> PlacesAsync(CancellationToken ct)
+    {
+        var governorates = await db.Governorates.AsNoTracking()
+            .Where(g => g.IsActive)
+            .OrderBy(g => g.SortOrder).ThenBy(g => g.NameEn)
+            .ToListAsync(ct);
+        var cities = await db.Cities.AsNoTracking()
+            .Where(c => c.IsActive)
+            .OrderBy(c => c.SortOrder).ThenBy(c => c.NameEn)
+            .ToListAsync(ct);
+        return governorates
+            .Select(g => new PlaceGovernorateDto(
+                g.Id,
+                lang.Pick(g.NameAr, g.NameEn),
+                g.NameAr,
+                g.NameEn,
+                cities.Where(c => c.GovernorateId == g.Id)
+                    .Select(c => new PlaceCityDto(c.Id, lang.Pick(c.NameAr, c.NameEn), c.NameAr, c.NameEn))
+                    .ToList()))
+            .ToList();
+    }
+
     public Task<List<string>> CitiesAsync(CancellationToken ct) =>
         Visible(db).Select(d => d.Clinic!.City).Distinct().OrderBy(c => c).ToListAsync(ct);
 
