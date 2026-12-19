@@ -119,6 +119,9 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
     public async Task<PlanDto> CreateAsync(Guid userId, PlanInputDto request, CancellationToken ct)
     {
         var clinicId = scope.ClinicId;
+        // Writing a plan is the doctor's work; the clinic admin writes one too. The desk reads plans and records the
+        // money against them, and never writes one (Ahmed, Dec 19, 2026).
+        await RequirePlannerAsync(ct);
         await RequirePatientAsync(userId, request.FamilyMemberId, ct);
         var title = ValidatePlan(request);
         var doctorId = await ResolveDoctorAsync(request.DoctorId, ct);
@@ -424,16 +427,32 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
         return procedure;
     }
 
-    // A plan belongs to the doctor who wrote it: another doctor reads it, the clinic admin and the desk change it.
+    // A plan belongs to the doctor who wrote it: the clinic admin changes any plan, another doctor and the desk read it.
     private async Task<TreatmentPlan> LoadEditableAsync(Guid id, CancellationToken ct)
     {
         var plan = await LoadAsync(id, ct);
-        if (scope.IsDoctor && plan.CreatedByUserId != current.Id && !await db.IsClinicAdminAsync(current.Id, plan.ClinicId, ct))
+        if (await db.IsClinicAdminAsync(current.Id, plan.ClinicId, ct))
+        {
+            return plan;
+        }
+
+        if (!scope.IsDoctor || plan.CreatedByUserId != current.Id)
         {
             throw new ApiException(ErrorCodes.Forbidden);
         }
 
         return plan;
+    }
+
+    /// <summary>Only a doctor or the clinic admin writes a plan; the desk reads it and records the money against it.</summary>
+    private async Task RequirePlannerAsync(CancellationToken ct)
+    {
+        if (scope.IsDoctor || await db.IsClinicAdminAsync(current.Id, scope.ClinicId, ct))
+        {
+            return;
+        }
+
+        throw new ApiException(ErrorCodes.Forbidden);
     }
 
     private async Task<TreatmentPlan> LoadAsync(Guid id, CancellationToken ct)
