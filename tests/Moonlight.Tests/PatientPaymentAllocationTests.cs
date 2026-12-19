@@ -122,6 +122,67 @@ public class PatientPaymentAllocationTests(PostgresFixture db) : Phase2TestBase(
     }
 
     [Fact]
+    public async Task A_desk_payment_that_covers_a_visit_stops_the_visit_being_collected_again()
+    {
+        var (patient, userId) = await PatientAsync();
+        var visit = await VisitAsync(patient, TimeSpan.FromDays(2));
+
+        var paid = await PayAsync(userId, new { amountEgp = 300m, method = "Cash" });
+        Assert.Equal(201, paid.StatusCode);
+
+        var again = await Staff.PostAsync($"{Dash(visit)}/mark-paid", new { method = "Cash" });
+
+        // The visit is already paid out of the patient's payment: a second collection would take the money twice.
+        Assert.Equal(409, again.StatusCode);
+        Assert.Equal("PAYMENT_NOT_ALLOWED", again.Code);
+    }
+
+    [Fact]
+    public async Task A_patient_level_payment_shows_in_the_payments_list_and_can_be_refunded()
+    {
+        var (patient, userId) = await PatientAsync();
+        await VisitAsync(patient, TimeSpan.FromDays(2));
+
+        var paid = await PayAsync(userId, new { amountEgp = 1000m, method = "InstaPay", transactionRef = "TRX-91" });
+        Assert.Equal(201, paid.StatusCode);
+
+        var list = await ClinicAdmin.GetAsync("/api/v1/dashboard/payments");
+        Assert.Equal(200, list.StatusCode);
+        var row = Assert.Single(list.Body.EnumerateArray(), r => r.GetProperty("id").GetGuid() == paid.Id);
+        Assert.Equal(userId, row.GetProperty("patient").GetProperty("id").GetGuid());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, row.GetProperty("appointmentId").ValueKind);
+        Assert.Equal(1000m, row.GetProperty("amountEgp").GetDecimal());
+
+        // Its method can be corrected, and it can be refunded, without a visit to be found through.
+        var corrected = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paid.Id}/method", new { method = "Cash", reason = "الاستقبال سجلها غلط" });
+        Assert.Equal(200, corrected.StatusCode);
+        Assert.Equal("Cash", corrected["method"].GetString());
+
+        var refunded = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paid.Id}/refund", new { reason = "دفعة مكررة" });
+        Assert.Equal(200, refunded.StatusCode);
+        Assert.Equal("Refunded", refunded["status"].GetString());
+    }
+
+    [Fact]
+    public async Task An_allocation_to_an_installment_is_paid_money_on_the_plan()
+    {
+        Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
+        var (patient, userId) = await PatientAsync();
+        await VisitAsync(patient, TimeSpan.FromDays(20));
+        var installment = await InstallmentAsync(userId, 700m, ClinicTime.LocalDate(Now, Cairo).AddDays(5));
+
+        var paid = await PayAsync(userId, new { amountEgp = 700m, method = "Cash", installmentId = installment });
+        Assert.Equal(201, paid.StatusCode);
+
+        // One ledger: the plan's own balance reads the desk payment as money paid on that installment.
+        var balance = await ClinicAdmin.GetAsync($"/api/v1/dashboard/patients/{userId}/plan-balance");
+        Assert.Equal(200, balance.StatusCode);
+        var plan = Assert.Single(balance.Body.EnumerateArray());
+        Assert.Equal(700m, plan.GetProperty("paidEgp").GetDecimal());
+        Assert.Equal(0m, plan.GetProperty("remainingEgp").GetDecimal());
+    }
+
+    [Fact]
     public async Task A_visit_that_is_not_this_patients_is_not_found()
     {
         var (patient, userId) = await PatientAsync();

@@ -19,11 +19,12 @@ public sealed record PayRequestDto(string? ReturnUrl);
 
 public sealed record PayResultDto(Guid PaymentId, string CheckoutUrl);
 
-public sealed record PaymentDto(Guid Id, Guid AppointmentId, decimal AmountEgp, PaymentStatus Status);
+public sealed record PaymentDto(Guid Id, Guid? AppointmentId, decimal AmountEgp, PaymentStatus Status);
 
 public sealed record DashboardPaymentDto(
     Guid Id,
-    Guid AppointmentId,
+    // Null on a payment the desk took against the patient rather than one visit: it can cover a plan or leave credit.
+    Guid? AppointmentId,
     decimal AmountEgp,
     PaymentStatus Status,
     PaymentMethod Method,
@@ -31,9 +32,9 @@ public sealed record DashboardPaymentDto(
     DateTime CreatedAt,
     DateTime? PaidAt,
     DateTime? RefundedAt,
-    DateTime StartsAt,
+    DateTime? StartsAt,
     PatientRefDto Patient,
-    DashboardDoctorRefDto Doctor,
+    DashboardDoctorRefDto? Doctor,
     string? TransactionRef = null,
     Guid? RecordedByUserId = null);
 
@@ -154,12 +155,25 @@ public sealed class PaymentService(
         }
     }
 
+    /// <summary>
+    /// The payments this clinic's staff may see: the ones on its visits, and the ones the desk took against one of its
+    /// patients (a plan payment or credit), which have no visit to be found through.
+    /// </summary>
+    private IQueryable<Payment> VisiblePayments()
+    {
+        var appointmentIds = scope.Appointments().Select(a => a.Id);
+        var patientIds = scope.Appointments().Select(a => a.PatientUserId);
+        return db.Payments.Where(p => p.AppointmentId != null
+            ? appointmentIds.Contains(p.AppointmentId.Value)
+            : p.PatientUserId != null && patientIds.Contains(p.PatientUserId.Value));
+    }
+
     public async Task<PaymentDto> GetAsync(Guid id, CancellationToken ct)
     {
         var userId = current.Id;
         var payment = await db.Payments.AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == id && p.Appointment!.PatientUserId == userId, ct) ?? throw ApiException.NotFound();
-        return new PaymentDto(payment.Id, payment.AppointmentId!.Value, payment.AmountEgp, payment.Status);
+        return new PaymentDto(payment.Id, payment.AppointmentId, payment.AmountEgp, payment.Status);
     }
 
     // ---- Webhook ------------------------------------------------------------------------------------------------
@@ -206,7 +220,10 @@ public sealed class PaymentService(
                 return new WebhookResultDto(false);
             }
 
-            await ApplySuccessAsync(payment.Id, payment.AppointmentId!.Value, webhook.TransactionId, ct);
+            if (payment.AppointmentId is { } paidAppointment)
+            {
+                await ApplySuccessAsync(payment.Id, paidAppointment, webhook.TransactionId, ct);
+            }
         }
         else
         {
@@ -284,11 +301,9 @@ public sealed class PaymentService(
 
     public async Task<List<DashboardPaymentDto>> DashboardListAsync(DateOnly? from, DateOnly? to, PaymentStatus? status, Guid? doctorId, CancellationToken ct)
     {
-        var appointmentIds = scope.Appointments().Select(a => a.Id);
-        var query = db.Payments.AsNoTracking()
+        IQueryable<Payment> query = VisiblePayments().AsNoTracking()
             .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
-            .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
-            .Where(p => appointmentIds.Contains(p.AppointmentId!.Value));
+            .Include(p => p.Appointment!).ThenInclude(a => a.Patient);
         if (doctorId is { } d)
         {
             query = query.Where(p => p.Appointment!.Slot!.DoctorId == d);
@@ -316,7 +331,15 @@ public sealed class PaymentService(
         }
 
         var rows = await query.OrderByDescending(p => p.CreatedAt).ThenBy(p => p.Id).Take(1000).ToListAsync(ct);
-        return rows.Select(ToDashboard).ToList();
+        // A payment taken against the patient has no visit to name them, so their name is read once for the whole page.
+        var patientIds = rows.Where(p => p.AppointmentId == null && p.PatientUserId != null).Select(p => p.PatientUserId!.Value).Distinct().ToList();
+        var patients = patientIds.Count == 0
+            ? []
+            : await db.Users.AsNoTracking()
+                .Where(u => patientIds.Contains(u.Id))
+                .Select(u => new PatientRefDto(u.Id, u.FullName ?? "", u.Phone))
+                .ToListAsync(ct);
+        return rows.Select(p => ToDashboard(p, p.AppointmentId == null ? patients.FirstOrDefault(x => x.Id == p.PatientUserId) : null)).ToList();
     }
 
     // The desk takes the money: records a Paid payment for the appointment, cash unless the desk says otherwise.
@@ -336,6 +359,16 @@ public sealed class PaymentService(
             await LockAppointmentAsync(appointmentId, ct);
             var appointment = await AppointmentMapper.WithDetails(scope.Appointments()).FirstOrDefaultAsync(a => a.Id == appointmentId, ct)
                 ?? throw ApiException.NotFound();
+            // A visit the desk already covered through a patient payment is paid: collecting it again would take the
+            // patient's money twice for one visit (Ahmed, Dec 19, 2026).
+            var alreadyAllocated = await db.PaymentAllocations
+                .Where(a => a.AppointmentId == appointmentId && (a.Payment!.Status == PaymentStatus.Paid || a.Payment.Status == PaymentStatus.Refunding))
+                .SumAsync(a => a.AmountEgp, ct);
+            if (alreadyAllocated > 0)
+            {
+                throw new ApiException(ErrorCodes.PaymentNotAllowed);
+            }
+
             var total = TotalOf(appointment);
             // A deposit already paid online is not a blocker: staff record the rest in cash.
             var live = appointment.Payments.Where(p => p.Status is PaymentStatus.Paid or PaymentStatus.Refunding).ToList();
@@ -389,16 +422,15 @@ public sealed class PaymentService(
     public async Task<DashboardPaymentDto> RefundAsync(Guid paymentId, string? reason, CancellationToken ct)
     {
         new ValidationErrors().RequireText(reason, "reason", 500, required: false).ThrowIfAny();
-        var appointmentIds = scope.Appointments().Select(a => a.Id);
-        var payment = await db.Payments
+        var payment = await VisiblePayments()
             .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
             .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
-            .FirstOrDefaultAsync(p => p.Id == paymentId && appointmentIds.Contains(p.AppointmentId!.Value), ct) ?? throw ApiException.NotFound();
+            .FirstOrDefaultAsync(p => p.Id == paymentId, ct) ?? throw ApiException.NotFound();
 
         await EnsureMayRefundAsync(ct);
 
         // Cash never reaches the provider, so it stays refundable with the online switch off; an online refund cannot.
-        if (payment.Method == PaymentMethod.Online && !features.IsEnabled(FeatureKeys.OnlinePayments, payment.Appointment!.Slot!.Doctor!.ClinicId))
+        if (payment.Method == PaymentMethod.Online && !features.IsEnabled(FeatureKeys.OnlinePayments, payment.ClinicId))
         {
             throw new ApiException(ErrorCodes.OnlineRefundDisabled, "Online payments are switched off for this clinic.");
         }
@@ -604,11 +636,10 @@ public sealed class PaymentService(
         var transactionRef = DeskMethod(request.Method, request.TransactionRef);
         new ValidationErrors().RequireText(request.Reason, "reason", 500, required: false).ThrowIfAny();
 
-        var appointmentIds = scope.Appointments().Select(a => a.Id);
-        var payment = await db.Payments
+        var payment = await VisiblePayments()
             .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
             .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
-            .FirstOrDefaultAsync(p => p.Id == paymentId && appointmentIds.Contains(p.AppointmentId!.Value), ct) ?? throw ApiException.NotFound();
+            .FirstOrDefaultAsync(p => p.Id == paymentId, ct) ?? throw ApiException.NotFound();
 
         if (payment.Method == PaymentMethod.Online)
         {
@@ -652,13 +683,13 @@ public sealed class PaymentService(
         return trimmed;
     }
 
-    private DashboardPaymentDto ToDashboard(Payment p)
+    private DashboardPaymentDto ToDashboard(Payment p, PatientRefDto? patient = null)
     {
-        var appointment = p.Appointment!;
-        var doctor = appointment.Slot!.Doctor!;
+        var appointment = p.Appointment;
+        var doctor = appointment?.Slot?.Doctor;
         return new DashboardPaymentDto(
             p.Id,
-            p.AppointmentId!.Value,
+            p.AppointmentId,
             p.AmountEgp,
             p.Status,
             p.Method,
@@ -666,9 +697,9 @@ public sealed class PaymentService(
             p.CreatedAt,
             p.PaidAt,
             p.RefundedAt,
-            appointment.Slot.StartsAt,
-            new PatientRefDto(appointment.Patient!.Id, appointment.Patient.FullName, appointment.Patient.Phone),
-            new DashboardDoctorRefDto(doctor.Id, lang.Pick(doctor.NameAr, doctor.NameEn)),
+            appointment?.Slot?.StartsAt,
+            patient ?? new PatientRefDto(appointment!.Patient!.Id, appointment.Patient.FullName, appointment.Patient.Phone),
+            doctor is null ? null : new DashboardDoctorRefDto(doctor.Id, lang.Pick(doctor.NameAr, doctor.NameEn)),
             p.TransactionRef,
             p.RecordedByUserId);
     }

@@ -53,7 +53,7 @@ public static class DeletedPatientHistory
                 || (!string.IsNullOrWhiteSpace(a.PatientNote) && !CancelledByDeletion(a, now))
                 || !string.IsNullOrWhiteSpace(a.CancelReason) || a.Status is AppointmentStatus.CheckedIn or AppointmentStatus.InProgress
                 || (a.Slot.StartsAt <= now && a.Slot.EndsAt > now && a.Status is AppointmentStatus.Pending or AppointmentStatus.Confirmed))
-            || await db.Payments.IgnoreQueryFilters().AnyAsync(p => ids.Contains(p.AppointmentId!.Value), ct)
+            || await db.Payments.IgnoreQueryFilters().AnyAsync(p => p.AppointmentId != null && ids.Contains(p.AppointmentId.Value), ct)
             || await db.Reviews.IgnoreQueryFilters().AnyAsync(r => r.PatientUserId == id || ids.Contains(r.AppointmentId), ct))
         {
             throw new ApiException(ErrorCodes.AccountDeleteRequiresSupport);

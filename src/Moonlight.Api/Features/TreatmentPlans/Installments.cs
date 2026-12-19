@@ -93,6 +93,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
                 && p.Status != TreatmentPlanStatus.Cancelled)
             .Include(p => p.Stages).ThenInclude(s => s.Items)
             .Include(p => p.Installments).ThenInclude(i => i.Payments)
+            .Include(p => p.Installments).ThenInclude(i => i.Allocations).ThenInclude(a => a.Payment)
             .OrderByDescending(p => p.CreatedAt).ThenBy(p => p.Id)
             .ToListAsync(ct);
         return plans.Select(ToDto).ToList();
@@ -383,6 +384,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         var plan = await db.TreatmentPlans
             .Include(p => p.Stages).ThenInclude(s => s.Items)
             .Include(p => p.Installments).ThenInclude(i => i.Payments)
+            .Include(p => p.Installments).ThenInclude(i => i.Allocations).ThenInclude(a => a.Payment)
             .FirstOrDefaultAsync(p => p.Id == planId && p.ClinicId == clinicId, ct) ?? throw ApiException.NotFound();
         if (!await scope.Appointments().AnyAsync(a => a.PatientUserId == plan.PatientUserId, ct))
         {
@@ -414,8 +416,17 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
     private static decimal TotalOf(TreatmentPlan plan) =>
         Math.Round(plan.Stages.Sum(s => s.Items.Sum(i => Math.Round(i.PriceEgp * i.Quantity, 2, MidpointRounding.AwayFromZero))), 2, MidpointRounding.AwayFromZero);
 
+    /// <summary>
+    /// What has been paid against an installment: the plan payments recorded on it, plus the parts of desk payments the
+    /// clinic put against it. A cancelled plan payment and a refunded desk payment are money that came and went, so
+    /// neither counts.
+    /// </summary>
     private static decimal PaidOf(TreatmentPlanInstallment installment) =>
-        Math.Round(installment.Payments.Where(p => p.Status == PlanPaymentStatus.Recorded).Sum(p => p.AmountEgp), 2, MidpointRounding.AwayFromZero);
+        Math.Round(
+            installment.Payments.Where(p => p.Status == PlanPaymentStatus.Recorded).Sum(p => p.AmountEgp)
+            + installment.Allocations.Where(a => a.Payment!.Status is PaymentStatus.Paid or PaymentStatus.Refunding).Sum(a => a.AmountEgp),
+            2,
+            MidpointRounding.AwayFromZero);
 
     private static object AmountsOf(TreatmentPlan plan) => new { scheduledEgp = plan.Installments.Sum(i => i.AmountEgp) };
 
