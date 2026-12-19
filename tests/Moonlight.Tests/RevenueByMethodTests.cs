@@ -22,10 +22,17 @@ public class RevenueByMethodTests(PostgresFixture db) : Phase2TestBase(db)
         return booked.Id;
     }
 
+    // Three visits push the test clock forward by nine hours, which can cross midnight, so the range is a window around
+    // today rather than today alone: the point of the test is the split, not the day boundary.
+    private static string Window(DateTime now)
+    {
+        var today = Today(now);
+        return $"from={today.AddDays(-1):yyyy-MM-dd}&to={today.AddDays(1):yyyy-MM-dd}";
+    }
+
     private async Task<System.Text.Json.JsonElement> TotalsAsync()
     {
-        var today = Today(Now);
-        var response = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}");
+        var response = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?{Window(Now)}");
         Assert.Equal(200, response.StatusCode);
         return response["totals"];
     }
@@ -52,8 +59,7 @@ public class RevenueByMethodTests(PostgresFixture db) : Phase2TestBase(db)
         Enable(FeatureKeys.Reports);
         await PaidVisitAsync("InstaPay");
 
-        var today = Today(Now);
-        var csv = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}&format=csv");
+        var csv = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?{Window(Now)}&format=csv");
 
         Assert.Equal(200, csv.StatusCode);
         var text = csv.Body.GetString()!;
