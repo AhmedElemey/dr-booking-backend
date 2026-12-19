@@ -143,11 +143,6 @@ public sealed class FeatureService
             {
                 return over;
             }
-
-            if (key == FeatureKeys.DentalChart && _overrides.IsDentalClinic(clinicId))
-            {
-                return true;
-            }
         }
 
         return IsGlobalEnabled(key);
@@ -167,14 +162,8 @@ public sealed class FeatureService
     private bool IsGlobalEnabled(string key) =>
         !FeatureKeys.ForcedOff.Contains(key) && _current.Features.TryGetValue(key, out var on) && on;
 
-    /// <summary>
-    /// The platform admin's per-clinic override wins over the deployment-wide value. The dental chart is the one switch that
-    /// follows the clinic itself: a clinic that works in a dental specialty has it unless its own switch says otherwise,
-    /// and a clinic that does not work in dentistry does not have it (Ahmed, Dec 19, 2026).
-    /// </summary>
-    public bool IsEnabled(string key, Guid clinicId) =>
-        _overrides?.Get(clinicId, key)
-        ?? (key == FeatureKeys.DentalChart && _overrides?.IsDentalClinic(clinicId) == true ? true : IsGlobalEnabled(key));
+    /// <summary>The platform admin's per-clinic override wins over the deployment-wide value.</summary>
+    public bool IsEnabled(string key, Guid clinicId) => _overrides?.Get(clinicId, key) ?? IsGlobalEnabled(key);
 
     /// <summary>Makes every <see cref="IsEnabled(string)"/> call in this async flow answer for one clinic until the scope is disposed.</summary>
     public IDisposable UseClinic(Guid? clinicId)
