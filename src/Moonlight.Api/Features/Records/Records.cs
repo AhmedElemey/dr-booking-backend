@@ -99,9 +99,16 @@ public sealed partial class RecordsService(
 
     // ---- Dashboard: patients -------------------------------------------------------------------------------------
 
-    public async Task<(List<PatientListItemDto> Items, int Total)> ListPatientsAsync(string? search, PageRequest page, CancellationToken ct)
+    public async Task<(List<PatientListItemDto> Items, int Total)> ListPatientsAsync(string? search, Guid? doctorId, PageRequest page, CancellationToken ct)
     {
         var appointments = scope.Appointments().AsNoTracking();
+        // The doctor filter answers "who did this doctor see or was booked with": every visit of his that was not
+        // cancelled, so a patient who booked and never came still shows under him.
+        if (doctorId is { } filterDoctor)
+        {
+            appointments = appointments.Where(a => a.Slot!.DoctorId == filterDoctor && a.Status != AppointmentStatus.Cancelled);
+        }
+
         var users = db.Users.AsNoTracking().Where(u => appointments.Any(a => a.PatientUserId == u.Id));
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -683,12 +690,15 @@ public sealed partial class RecordsService(
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
 public class DashboardPatientsController(RecordsService records) : ControllerBase
 {
-    /// <summary>Patients with an appointment in the caller's scope. The total is in the <c>X-Total-Count</c> header.</summary>
+    /// <summary>
+    /// Patients with an appointment in the caller's scope. The total is in the <c>X-Total-Count</c> header.
+    /// <c>doctorId</c> narrows it to the patients booked with, or seen by, that doctor.
+    /// </summary>
     [HttpGet("api/v1/dashboard/patients")]
     [ProducesResponseType(typeof(List<PatientListItemDto>), StatusCodes.Status200OK)]
-    public async Task<List<PatientListItemDto>> List(string? search, int? page, int? pageSize, CancellationToken ct)
+    public async Task<List<PatientListItemDto>> List(string? search, Guid? doctorId, int? page, int? pageSize, CancellationToken ct)
     {
-        var (items, total) = await records.ListPatientsAsync(search, PageRequest.Create(page, pageSize), ct);
+        var (items, total) = await records.ListPatientsAsync(search, doctorId, PageRequest.Create(page, pageSize), ct);
         Response.Headers["X-Total-Count"] = total.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return items;
     }
