@@ -53,11 +53,7 @@
     "features": {
       "type": "object",
       "additionalProperties": false,
-<<<<<<< HEAD
       "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "clinicFinance", "dentalPlans", "dentalInstallments", "dentalChart"],
-=======
-      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "clinicFinance", "dentalPlans", "dentalInstallments"],
->>>>>>> 8b7091b
       "properties": {
         "mobileApp": { "type": "boolean" },
         "website": { "type": "boolean" },
@@ -87,13 +83,8 @@
         "teamManagement": { "type": "boolean" },
         "clinicFinance": { "type": "boolean" },
         "dentalPlans": { "type": "boolean" },
-<<<<<<< HEAD
-        "dentalPlans": { "type": "boolean" },
         "dentalInstallments": { "type": "boolean" },
         "dentalChart": { "type": "boolean" }
-=======
-        "dentalInstallments": { "type": "boolean" }
->>>>>>> 8b7091b
       }
     }
   }

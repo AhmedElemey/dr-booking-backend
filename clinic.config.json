@@ -38,11 +38,7 @@
     "teamManagement": false,
     "clinicFinance": false,
     "dentalPlans": false,
-<<<<<<< HEAD
     "dentalInstallments": false,
     "dentalChart": true
-=======
-    "dentalInstallments": false
->>>>>>> 8b7091b
   }
 }
