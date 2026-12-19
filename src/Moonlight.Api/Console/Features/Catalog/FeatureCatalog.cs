@@ -49,6 +49,7 @@ public static class FeatureCatalog
             "يعمل مباشرة عبر Jitsi دون مفاتيح.",
             "Works out of the box with Jitsi; no keys needed."),
         new("familyAccounts", "حسابات العائلة", "Family accounts", "حجز مواعيد لأفراد العائلة من حساب واحد.", "Book for family members from one account.", "Booking", true, false),
+        new("inventory", "المخزون", "Inventory", "الخامات والكميات وحد التنبيه والصرف.", "Materials, quantities, a low-stock threshold and what was used.", "Records", true, false),
         new("insurance", "التأمين الطبي", "Insurance", "قبول شركات التأمين الطبي.", "Accept insurance providers.", "Payments", true, false),
     ];
 

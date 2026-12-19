@@ -368,7 +368,12 @@ public sealed class ExpenseService(
         return categories.First(c => c.IsSystem);
     }
 
-    private async Task<List<ClinicExpenseCategory>> EnsureCategoriesAsync(Guid clinicId, CancellationToken ct)
+    /// <summary>
+    /// The five categories every clinic starts with, written the first time any of them is needed. The expenses screen, the
+    /// payroll row, a materials purchase and a lab cost all call this first, so a clinic never ends up with one category
+    /// where it should have five.
+    /// </summary>
+    public async Task<List<ClinicExpenseCategory>> EnsureCategoriesAsync(Guid clinicId, CancellationToken ct)
     {
         var existing = await db.ClinicExpenseCategories.Where(c => c.ClinicId == clinicId).ToListAsync(ct);
         if (existing.Count > 0)

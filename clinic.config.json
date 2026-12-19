@@ -37,6 +37,7 @@
     "publicPrices": true,
     "teamManagement": false,
     "clinicFinance": false,
+    "inventory": false,
     "customPermissions": false
   }
 }
