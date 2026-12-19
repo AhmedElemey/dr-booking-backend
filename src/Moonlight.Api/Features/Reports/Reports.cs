@@ -39,7 +39,21 @@ public sealed record BookingsReportDto(
     IReadOnlyList<BookingByServiceDto> ByService,
     BookingBySourceDto BySource);
 
-public sealed record RevenueTotalsDto(decimal ExpectedEgp, decimal CollectedEgp, decimal OnlineEgp, decimal CashEgp, decimal DiscountsEgp, decimal RefundsEgp);
+/// <summary>
+/// The clinic's money for the period. <c>CollectedEgp</c> is every payment that still stands, the visit payments and the
+/// treatment-plan installments together; the last three break the plan money out by the way it came in, because cash,
+/// InstaPay and a wallet are counted differently by the clinic (Ahmed, Dec 19, 2026).
+/// </summary>
+public sealed record RevenueTotalsDto(
+    decimal ExpectedEgp,
+    decimal CollectedEgp,
+    decimal OnlineEgp,
+    decimal CashEgp,
+    decimal DiscountsEgp,
+    decimal RefundsEgp,
+    decimal PlanCashEgp = 0m,
+    decimal PlanInstaPayEgp = 0m,
+    decimal PlanWalletEgp = 0m);
 
 public sealed record RevenuePeriodDto(string Period, decimal ExpectedEgp, decimal CollectedEgp);
 
@@ -106,14 +120,25 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
         var paid = await paymentsQuery.Where(p => (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunded || p.Status == PaymentStatus.Refunding) && p.PaidAt >= start && p.PaidAt < end).ToListAsync(ct);
         var refunded = await paymentsQuery.Where(p => p.Status == PaymentStatus.Refunded && p.RefundedAt >= start && p.RefundedAt < end).ToListAsync(ct);
 
+        // Plan installments are money the clinic took too, so they join what was collected and are broken out by the way
+        // they came in. A cancelled payment keeps its row but is not money in.
+        var planPaid = await db.TreatmentPlanPayments.AsNoTracking()
+            .Where(p => p.ClinicId == scope.ClinicId && p.Status == PlanPaymentStatus.Recorded
+                && p.PaidOn >= fromDate && p.PaidOn <= toDate)
+            .Select(p => new { p.AmountEgp, p.Method })
+            .ToListAsync(ct);
+
         var completed = rows.Where(r => r.Status == AppointmentStatus.Completed).ToList();
         var totals = new RevenueTotalsDto(
             completed.Sum(r => r.Total),
-            paid.Sum(p => p.AmountEgp),
+            paid.Sum(p => p.AmountEgp) + planPaid.Sum(p => p.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.Online).Sum(p => p.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.Cash).Sum(p => p.AmountEgp),
             rows.Where(r => r.Status != AppointmentStatus.Cancelled).Sum(r => r.Discount),
-            refunded.Sum(p => p.AmountEgp));
+            refunded.Sum(p => p.AmountEgp),
+            planPaid.Where(p => p.Method == PlanPaymentMethod.Cash).Sum(p => p.AmountEgp),
+            planPaid.Where(p => p.Method == PlanPaymentMethod.InstaPay).Sum(p => p.AmountEgp),
+            planPaid.Where(p => p.Method == PlanPaymentMethod.Wallet).Sum(p => p.AmountEgp));
 
         var series = Periods(fromDate, toDate, groupBy).Select(p => new RevenuePeriodDto(
             p,
@@ -143,9 +168,10 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
 
     public static byte[] ToCsv(RevenueReportDto report)
     {
-        var lines = new List<string> { "period,expectedEgp,collectedEgp" };
-        lines.AddRange(report.Series.Select(s => string.Join(',', Csv(s.Period), Money(s.ExpectedEgp), Money(s.CollectedEgp))));
-        lines.Add(string.Join(',', "total", Money(report.Totals.ExpectedEgp), Money(report.Totals.CollectedEgp)));
+        var lines = new List<string> { "period,expectedEgp,collectedEgp,planCashEgp,planInstaPayEgp,planWalletEgp" };
+        lines.AddRange(report.Series.Select(s => string.Join(',', Csv(s.Period), Money(s.ExpectedEgp), Money(s.CollectedEgp), Money(0m), Money(0m), Money(0m))));
+        lines.Add(string.Join(',', "total", Money(report.Totals.ExpectedEgp), Money(report.Totals.CollectedEgp),
+            Money(report.Totals.PlanCashEgp), Money(report.Totals.PlanInstaPayEgp), Money(report.Totals.PlanWalletEgp)));
         return Encode(lines);
     }
 
