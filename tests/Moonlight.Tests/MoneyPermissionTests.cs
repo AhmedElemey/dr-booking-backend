@@ -19,17 +19,21 @@ public class MoneyPermissionTests(PostgresFixture db) : Phase2TestBase(db)
     private Task<Resp> SetMemberAsync(Guid userId, Dictionary<string, bool?> permissions) =>
         ClinicAdmin.PutAsync($"/api/v1/dashboard/permissions/members/{userId}", new { permissions });
 
+    // A category the clinic can write into: the salaries one is payroll's and refuses a hand-written expense.
     private async Task<Guid> CategoryAsync()
     {
-        var categories = await ClinicAdmin.GetAsync($"{Expenses}/categories");
-        Assert.Equal(200, categories.StatusCode);
-        return categories.Body.EnumerateArray().First().GetProperty("id").GetGuid();
+        var created = await ClinicAdmin.PostAsync($"{Expenses}/categories", new { name = "خامات" });
+        Assert.Equal(201, created.StatusCode);
+        return created.Id;
     }
+
+    private int _visits;
 
     private async Task<Guid> PaidVisitAsync()
     {
         var patient = await World.NewPatientAsync();
-        var slot = await World.NewSlotAsync(Doctor, TimeSpan.FromHours(2));
+        // Each call books a different time: two slots of one doctor may not overlap.
+        var slot = await World.NewSlotAsync(Doctor, TimeSpan.FromHours(2 + (2 * _visits++)));
         var service = await World.NewServiceAsync(Doctor);
         var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, serviceId = service.Id });
         Assert.Equal(201, booked.StatusCode);
