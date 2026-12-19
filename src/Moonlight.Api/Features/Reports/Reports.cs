@@ -43,7 +43,17 @@ public sealed record BookingsReportDto(
     BookingBySourceDto BySource,
     IReadOnlyList<BookingNoShowReasonDto> NoShowByReason);
 
-public sealed record RevenueTotalsDto(decimal ExpectedEgp, decimal CollectedEgp, decimal OnlineEgp, decimal CashEgp, decimal DiscountsEgp, decimal RefundsEgp);
+// Collected is split by the way the money came in, so a clinic that takes InstaPay or wallet payments does not read them
+// as cash. Online is the provider's money; the other three are what the desk wrote down.
+public sealed record RevenueTotalsDto(
+    decimal ExpectedEgp,
+    decimal CollectedEgp,
+    decimal OnlineEgp,
+    decimal CashEgp,
+    decimal DiscountsEgp,
+    decimal RefundsEgp,
+    decimal InstaPayEgp = 0,
+    decimal WalletEgp = 0);
 
 public sealed record RevenuePeriodDto(string Period, decimal ExpectedEgp, decimal CollectedEgp);
 
@@ -129,7 +139,9 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
             paid.Where(p => p.Method == PaymentMethod.Online).Sum(p => p.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.Cash).Sum(p => p.AmountEgp),
             rows.Where(r => r.Status != AppointmentStatus.Cancelled).Sum(r => r.Discount),
-            refunded.Sum(p => p.AmountEgp));
+            refunded.Sum(p => p.AmountEgp),
+            paid.Where(p => p.Method == PaymentMethod.InstaPay).Sum(p => p.AmountEgp),
+            paid.Where(p => p.Method == PaymentMethod.Wallet).Sum(p => p.AmountEgp));
 
         var series = Periods(fromDate, toDate, groupBy).Select(p => new RevenuePeriodDto(
             p,
@@ -168,9 +180,11 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
 
     public static byte[] ToCsv(RevenueReportDto report)
     {
-        var lines = new List<string> { "period,expectedEgp,collectedEgp" };
+        var lines = new List<string> { "period,expectedEgp,collectedEgp,onlineEgp,cashEgp,instapayEgp,walletEgp,refundsEgp" };
         lines.AddRange(report.Series.Select(s => string.Join(',', Csv(s.Period), Money(s.ExpectedEgp), Money(s.CollectedEgp))));
-        lines.Add(string.Join(',', "total", Money(report.Totals.ExpectedEgp), Money(report.Totals.CollectedEgp)));
+        lines.Add(string.Join(',', "total", Money(report.Totals.ExpectedEgp), Money(report.Totals.CollectedEgp),
+            Money(report.Totals.OnlineEgp), Money(report.Totals.CashEgp), Money(report.Totals.InstaPayEgp),
+            Money(report.Totals.WalletEgp), Money(report.Totals.RefundsEgp)));
         return Encode(lines);
     }
 
