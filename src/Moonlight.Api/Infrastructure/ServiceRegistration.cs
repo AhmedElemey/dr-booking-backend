@@ -28,6 +28,7 @@ using Moonlight.Api.Features.Holidays;
 using Moonlight.Api.Features.Insurance;
 using Moonlight.Api.Features.Notifications;
 using Moonlight.Api.Features.Payments;
+using Moonlight.Api.Features.Places;
 using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Features.Recall;
 using Moonlight.Api.Features.Records;
@@ -223,6 +224,7 @@ public static class ServiceRegistration
         services.AddScoped<SlotService>();
         services.AddScoped<ClinicManagementService>();
         services.AddScoped<AdminService>();
+        services.AddScoped<PlacesService>();
         services.AddScoped<HolidayService>();
         services.AddScoped<TemplateService>();
         services.AddScoped<WaitingListService>();

@@ -6,6 +6,7 @@ using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Places;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Admin;
@@ -21,7 +22,11 @@ public sealed record CreateClinicDto(
     double? Longitude,
     string? Timezone,
     string? Slug,
-    string? Region);
+    string? Region,
+    // The platform's place list. A form that sends these gets the clinic's city and governorate from the rows; one that
+    // still sends only names is matched against the same list, so no clinic can land in a town the platform dropped.
+    Guid? GovernorateId = null,
+    Guid? CityId = null);
 
 public sealed record SetActiveDto(bool? IsActive);
 
@@ -57,7 +62,8 @@ public sealed class AdminService(
     TimeProvider clock,
     FeatureService features,
     ClinicFeatureOverrides overrides,
-    AuditLog audit)
+    AuditLog audit,
+    PlacesService places)
 {
     /// <summary>
     /// Every member of one clinic, paged: the people who hold a membership there, not only the ones added in this
@@ -244,16 +250,18 @@ public sealed class AdminService(
     {
         // Adding a clinic is platform work (the console), not a clinic feature: multiBranch only decides whether the
         // dashboard shows more than one branch, so it must never block creating the second clinic here.
-        var (city, region, phone, timezone, slug) = await ValidClinicFieldsAsync(request, null, ct);
+        var (place, phone, timezone, slug) = await ValidClinicFieldsAsync(request, null, ct);
         var clinic = new Clinic
         {
             NameAr = request.NameAr!.Trim(),
             NameEn = request.NameEn!.Trim(),
             Slug = slug ?? await UniqueClinicSlugAsync(request.NameEn!, ct),
-            Region = region,
+            Region = place.Governorate.NameEn,
             AddressAr = request.AddressAr!.Trim(),
             AddressEn = request.AddressEn!.Trim(),
-            City = city,
+            City = place.City.NameEn,
+            GovernorateId = place.Governorate.Id,
+            CityId = place.City.Id,
             Phone = phone,
             Latitude = request.Latitude,
             Longitude = request.Longitude,
@@ -268,6 +276,8 @@ public sealed class AdminService(
             slug = clinic.Slug,
             city = clinic.City,
             region = clinic.Region,
+            governorateId = clinic.GovernorateId,
+            cityId = clinic.CityId,
         });
         await db.SaveChangesAsync(ct);
         // The cached "only clinic of the deployment" changes with the first clinic.
@@ -284,7 +294,7 @@ public sealed class AdminService(
     public async Task<ClinicDto> UpdateClinicAsync(Guid id, CreateClinicDto request, CancellationToken ct)
     {
         var clinic = await db.Clinics.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw ApiException.NotFound();
-        var (city, region, phone, timezone, slug) = await ValidClinicFieldsAsync(request, clinic, ct);
+        var (place, phone, timezone, slug) = await ValidClinicFieldsAsync(request, clinic, ct);
         var before = new
         {
             nameAr = clinic.NameAr,
@@ -302,10 +312,12 @@ public sealed class AdminService(
         clinic.NameEn = request.NameEn!.Trim();
         // A slug left empty keeps the short link the clinic already publishes; a new one has to be free.
         clinic.Slug = slug ?? clinic.Slug;
-        clinic.Region = region;
+        clinic.Region = place.Governorate.NameEn;
         clinic.AddressAr = request.AddressAr!.Trim();
         clinic.AddressEn = request.AddressEn!.Trim();
-        clinic.City = city;
+        clinic.City = place.City.NameEn;
+        clinic.GovernorateId = place.Governorate.Id;
+        clinic.CityId = place.City.Id;
         clinic.Phone = phone;
         clinic.Latitude = request.Latitude;
         clinic.Longitude = request.Longitude;
@@ -336,32 +348,31 @@ public sealed class AdminService(
     /// clinic being corrected: its own slug is not a clash with itself, and a form that leaves the time zone empty
     /// keeps the zone the clinic already answers in.
     /// </summary>
-    private async Task<(string City, string Region, string Phone, string Timezone, string? Slug)> ValidClinicFieldsAsync(
+    private async Task<(PlacePair Place, string Phone, string Timezone, string? Slug)> ValidClinicFieldsAsync(
         CreateClinicDto request,
         Clinic? existing,
         CancellationToken ct)
     {
-        var city = ReferenceData.Cities.FirstOrDefault(c => c.Equals(request.City?.Trim(), StringComparison.OrdinalIgnoreCase));
+        // The clinic's governorate and city come from the platform's place list, not from free text: a town the list does
+        // not have is added in the console first, so two spellings of one town can no longer split the patient search.
+        var place = await places.ResolveAsync(request.GovernorateId, request.CityId, request.Region, request.City, ct);
         // The clinic's line is a phone number, not free text: "123" used to be accepted and then shown to patients.
         var phoneOk = PhoneNumber.TryNormalizeClinic(request.Phone, out var phone);
         // A clinic in Alexandria is not moved to the platform default by a form that did not carry its zone.
         var timezone = string.IsNullOrWhiteSpace(request.Timezone)
             ? existing?.Timezone ?? Clinic.DefaultTimezone
             : request.Timezone.Trim();
-        // A clinic that names only its city sits in that city's governorate; naming a region overrides it.
-        var region = string.IsNullOrWhiteSpace(request.Region) ? (city is null ? null : ReferenceData.RegionOf(city)) : request.Region.Trim();
         // A slug the supervisor typed is theirs: if another clinic already has it, say so instead of publishing this
         // clinic under a different short link than the one typed (QA C-07). A slug derived from the name is made
         // unique instead, because nobody chose it.
         var requestedSlug = string.IsNullOrWhiteSpace(request.Slug) ? null : Slug.From(request.Slug, "clinic");
         var errors = new ValidationErrors()
-            .Require(region is not null && ReferenceData.Regions.Contains(region), "region", "region must be one of: " + string.Join(", ", ReferenceData.Regions))
+            .Require(place is not null, "city", "Choose the clinic's governorate and city from the platform's list.")
             .RequireText(request.NameAr, "nameAr", 200)
             .RequireText(request.NameEn, "nameEn", 200)
             .RequireText(request.AddressAr, "addressAr", 500)
             .RequireText(request.AddressEn, "addressEn", 500)
             .Require(phoneOk, "phone", "Enter a valid Egyptian phone number, for example 0221234567 or 01012345678.")
-            .Require(city is not null, "city", "city must be one of: " + string.Join(", ", ReferenceData.Cities))
             .Require(ClinicTime.IsValidZone(timezone), "timezone", "timezone must be a valid IANA time zone id.")
             .Require(request.Latitude is null or (>= -90 and <= 90), "latitude", "latitude must be between -90 and 90.")
             .Require(request.Longitude is null or (>= -180 and <= 180), "longitude", "longitude must be between -180 and 180.")
@@ -373,7 +384,7 @@ public sealed class AdminService(
         }
 
         errors.ThrowIfAny();
-        return (city!, region!, phone, timezone, requestedSlug);
+        return (place!, phone, timezone, requestedSlug);
     }
 
     public async Task<ClinicDto> SetClinicActiveAsync(Guid id, bool? isActive, CancellationToken ct)

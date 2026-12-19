@@ -22,6 +22,14 @@ public class Clinic
 
     public required string City { get; set; }
 
+    // The place the clinic sits in, from the platform's own list. City and Region above stay as the display copy the
+    // catalogue and the searches read, and are kept in step with these two rows whenever a clinic is created or
+    // corrected. They are nullable because clinics created before the list existed get theirs from the migration, and a
+    // clinic whose town the seed does not know keeps its text until the console places it.
+    public Guid? GovernorateId { get; set; }
+
+    public Guid? CityId { get; set; }
+
     public double? Latitude { get; set; }
 
     public double? Longitude { get; set; }

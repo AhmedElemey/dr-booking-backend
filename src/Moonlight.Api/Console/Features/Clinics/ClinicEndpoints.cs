@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 using Moonlight.Api.Common;
 using Moonlight.Api.Features.Admin;
 using Moonlight.Api.Infrastructure;
@@ -21,9 +23,26 @@ public static class ClinicEndpoints
         // What a new clinic's city and governorate may be, and which governorate each city sits in. The console offers
         // these as lists instead of free text (QA C-02): a city typed by hand was only refused after submit, and the
         // same town typed two ways split the patient search.
-        clinics.MapGet("reference", () => new ClinicReferenceDto(
-            ReferenceData.Cities.Select(city => new CityReferenceDto(city, ReferenceData.RegionOf(city))).ToList(),
-            ReferenceData.Regions));
+        // The list is read from the platform's place table now (item 13): a city the console added is offered here the
+        // moment it exists, and a city it switched off is not. The console's new form reads /console/places for the ids;
+        // this shape stays for the form that still sends names.
+        clinics.MapGet("reference", async (MoonlightDbContext db, CancellationToken ct) =>
+        {
+            var governorates = await db.Governorates.AsNoTracking()
+                .Where(g => g.IsActive)
+                .OrderBy(g => g.SortOrder).ThenBy(g => g.NameEn)
+                .ToListAsync(ct);
+            var cities = await db.Cities.AsNoTracking()
+                .Where(c => c.IsActive)
+                .OrderBy(c => c.SortOrder).ThenBy(c => c.NameEn)
+                .ToListAsync(ct);
+            var byId = governorates.ToDictionary(g => g.Id, g => g.NameEn);
+            return new ClinicReferenceDto(
+                cities.Where(c => byId.ContainsKey(c.GovernorateId))
+                    .Select(c => new CityReferenceDto(c.NameEn, byId[c.GovernorateId]))
+                    .ToList(),
+                governorates.Select(g => g.NameEn).ToList());
+        });
 
         // One clinic's own row: the clinic page reads it by id instead of scanning the first hundred (QA C-17, C-18).
         clinics.MapGet("{id:guid}", (Guid id, AdminService admin, CancellationToken ct) =>
