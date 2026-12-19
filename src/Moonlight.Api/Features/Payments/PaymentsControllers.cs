@@ -10,6 +10,7 @@ using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure.Payments;
 
 namespace Moonlight.Api.Features.Payments;
@@ -102,6 +103,7 @@ public class DashboardPaymentsController(PaymentService payments, PatientBalance
 {
     /// <summary>Payments of the caller's scope (newest first, at most 1000). <c>from</c>/<c>to</c> are clinic-local dates of the payment's creation.</summary>
     [HttpGet("payments")]
+    [RequirePermission(PermissionKeys.PaymentsView)]
     [ProducesResponseType(typeof(List<DashboardPaymentDto>), StatusCodes.Status200OK)]
     public Task<List<DashboardPaymentDto>> List(DateOnly? from, DateOnly? to, PaymentStatus? status, Guid? doctorId, CancellationToken ct) =>
         payments.DashboardListAsync(from, to, status, doctorId, ct);
@@ -124,6 +126,7 @@ public class DashboardPaymentsController(PaymentService payments, PatientBalance
     /// an optional transfer number. The caller is written down as the one who recorded it.
     /// </summary>
     [HttpPost("appointments/{id:guid}/mark-paid")]
+    [RequirePermission(PermissionKeys.PaymentsRecord)]
     [ProducesResponseType(typeof(DashboardAppointmentDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -153,6 +156,7 @@ public class DashboardPaymentsController(PaymentService payments, PatientBalance
     /// Clinic admin only (403 for reception and for the visit's doctor). The reason is kept in the refund audit row.
     /// </summary>
     [HttpPost("payments/{id:guid}/refund")]
+    [RequirePermission(PermissionKeys.PaymentsRefund)]
     [ProducesResponseType(typeof(DashboardPaymentDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
