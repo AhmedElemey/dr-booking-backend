@@ -30,6 +30,12 @@ public sealed class DashboardScope(MoonlightDbContext db, CurrentUser current)
     }
 
     /// <summary>
+    /// The doctor whose own rows a doctor-only caller may read, or null when the caller reads the whole clinic. Used by
+    /// the reports so a doctor's own money and the plan money follow the same scoping the appointments already do.
+    /// </summary>
+    public Guid? OwnDoctorId => IsDoctor && !IsClinicAdmin ? current.DoctorId : null;
+
+    /// <summary>
     /// The membership's admin flag, read from the database on every request so taking it away ends the admin access at
     /// once. An admin doctor's clinic-wide screens are the clinic's; his own screens (his slots, his appointments) stay his.
     /// </summary>

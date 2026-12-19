@@ -46,6 +46,8 @@ public class TreatmentPlan
     public DateTime UpdatedAt { get; set; }
 
     public List<TreatmentPlanStage> Stages { get; set; } = [];
+
+    public List<TreatmentPlanInstallment> Installments { get; set; } = [];
 }
 
 /// <summary>One stage of a plan: a visit's worth of work, or a phase the doctor wants paid for separately.</summary>
@@ -117,4 +119,94 @@ public class TreatmentPlanItem
     public DateTime CreatedAt { get; set; }
 
     public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>
+/// One installment of a plan: what the patient owes on a day. The amount is the plan's own money, so a change to the
+/// schedule is audited like the plan itself; what has been paid against it is the sum of its recorded payments.
+/// </summary>
+public class TreatmentPlanInstallment
+{
+    public const decimal MaxAmountEgp = 1_000_000m;
+
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid ClinicId { get; set; }
+
+    public Guid PlanId { get; set; }
+
+    public TreatmentPlan? Plan { get; set; }
+
+    public int SortOrder { get; set; }
+
+    /// <summary>What is due, in EGP, two decimals, always more than zero.</summary>
+    public decimal AmountEgp { get; set; }
+
+    /// <summary>The clinic-local day the money is due.</summary>
+    public DateOnly DueOn { get; set; }
+
+    public string? Note { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    public DateTime UpdatedAt { get; set; }
+
+    public List<TreatmentPlanPayment> Payments { get; set; } = [];
+}
+
+/// <summary>How the clinic took the money for a plan installment. Nothing is collected online (Ahmed, Dec 19, 2026).</summary>
+public enum PlanPaymentMethod
+{
+    Cash,
+    InstaPay,
+    Wallet,
+}
+
+/// <summary>Where a recorded plan payment stands. A cancelled one keeps its row and stops counting as money in.</summary>
+public enum PlanPaymentStatus
+{
+    Recorded,
+    Cancelled,
+}
+
+/// <summary>
+/// Money the clinic took against one installment of a plan: cash, InstaPay or a wallet, with an optional transfer number
+/// the desk copies off the receipt. Nothing is collected online, and the row names who recorded it and when. A mistake is
+/// cancelled with a reason — the row stays, so the money's history is never rewritten (Ahmed, Dec 19, 2026).
+/// </summary>
+public class TreatmentPlanPayment
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid ClinicId { get; set; }
+
+    public Guid PlanId { get; set; }
+
+    public Guid InstallmentId { get; set; }
+
+    public TreatmentPlanInstallment? Installment { get; set; }
+
+    public decimal AmountEgp { get; set; }
+
+    public PlanPaymentMethod Method { get; set; } = PlanPaymentMethod.Cash;
+
+    /// <summary>The transfer number the desk copied off the InstaPay or wallet receipt; null for cash.</summary>
+    public string? ReferenceNumber { get; set; }
+
+    /// <summary>The clinic-local day the money was taken, which is the day it counts as collected.</summary>
+    public DateOnly PaidOn { get; set; }
+
+    public string? Note { get; set; }
+
+    public Guid RecordedByUserId { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    public PlanPaymentStatus Status { get; set; } = PlanPaymentStatus.Recorded;
+
+    public DateTime? CancelledAt { get; set; }
+
+    public Guid? CancelledByUserId { get; set; }
+
+    public string? CancelReason { get; set; }
 }
