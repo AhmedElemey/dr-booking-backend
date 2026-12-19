@@ -152,6 +152,12 @@ public class TreatmentPlanInstallment
     public DateTime UpdatedAt { get; set; }
 
     public List<TreatmentPlanPayment> Payments { get; set; } = [];
+
+    /// <summary>
+    /// The parts of desk payments the clinic put against this installment. They are money in the same way a recorded plan
+    /// payment is, so the installment's paid figure is both lists together - one ledger, not two (Ahmed, Dec 19, 2026).
+    /// </summary>
+    public List<PaymentAllocation> Allocations { get; set; } = [];
 }
 
 /// <summary>How the clinic took the money for a plan installment. Nothing is collected online (Ahmed, Dec 19, 2026).</summary>

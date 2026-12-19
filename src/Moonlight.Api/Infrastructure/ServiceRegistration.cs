@@ -235,6 +235,7 @@ public static class ServiceRegistration
         services.AddScoped<FamilyService>();
         services.AddScoped<PaymentService>();
         services.AddScoped<PatientBalanceService>();
+        services.AddScoped<PatientPaymentService>();
         services.AddScoped<InsuranceService>();
         services.AddScoped<RecordsService>();
         services.AddScoped<ChartService>();

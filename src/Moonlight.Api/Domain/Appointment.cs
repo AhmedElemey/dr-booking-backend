@@ -81,6 +81,12 @@ public class Appointment
 
     public List<Payment> Payments { get; set; } = [];
 
+    /// <summary>
+    /// The parts of desk payments the clinic put against this visit. A visit covered this way is paid without a payment
+    /// row of its own, so the visit reads as paid the same way a mark-paid visit does (Ahmed, Dec 19, 2026).
+    /// </summary>
+    public List<PaymentAllocation> Allocations { get; set; } = [];
+
     public Review? Review { get; set; }
 
     public DateTime CreatedAt { get; set; }
