@@ -89,8 +89,16 @@ public sealed record ClinicPageDto(
     string? CoverImageUrl,
     int Doctors);
 
-/// <summary>One city or markaz, named in the language the caller is reading.</summary>
-public sealed record PlaceCityDto(Guid Id, string Name);
+/// <summary>
+/// One city or markaz. <c>Name</c> is in the language the caller is reading; both names travel with it because the site
+/// and the app label the list in Arabic while the clinic's own text columns hold the English value they filter by.
+/// </summary>
+public sealed record PlaceCityDto(Guid Id, string Name, string NameAr, string NameEn);
 
 /// <summary>One governorate with its cities: what a patient picks from in their profile.</summary>
-public sealed record PlaceGovernorateDto(Guid Id, string Name, IReadOnlyList<PlaceCityDto> Cities);
+public sealed record PlaceGovernorateDto(
+    Guid Id,
+    string Name,
+    string NameAr,
+    string NameEn,
+    IReadOnlyList<PlaceCityDto> Cities);

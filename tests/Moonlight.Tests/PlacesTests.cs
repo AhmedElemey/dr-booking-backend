@@ -152,6 +152,10 @@ public class PlacesTests(PlacesFixture fixture) : IClassFixture<PlacesFixture>
             .GetProperty("cities").EnumerateArray()
             .First(city => city.GetProperty("name").GetString() == "Mansoura");
         Assert.NotEqual(Guid.Empty, mansoura.GetProperty("id").GetGuid());
+        // Both names travel with the row: the site labels the list in Arabic and still filters by the English value the
+        // clinic's own columns hold.
+        Assert.Equal("المنصورة", mansoura.GetProperty("nameAr").GetString());
+        Assert.Equal("Mansoura", mansoura.GetProperty("nameEn").GetString());
     }
 
     [Fact]

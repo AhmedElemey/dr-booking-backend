@@ -54,8 +54,10 @@ public sealed class CatalogService(
             .Select(g => new PlaceGovernorateDto(
                 g.Id,
                 lang.Pick(g.NameAr, g.NameEn),
+                g.NameAr,
+                g.NameEn,
                 cities.Where(c => c.GovernorateId == g.Id)
-                    .Select(c => new PlaceCityDto(c.Id, lang.Pick(c.NameAr, c.NameEn)))
+                    .Select(c => new PlaceCityDto(c.Id, lang.Pick(c.NameAr, c.NameEn), c.NameAr, c.NameEn))
                     .ToList()))
             .ToList();
     }
