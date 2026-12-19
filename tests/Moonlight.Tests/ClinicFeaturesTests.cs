@@ -11,14 +11,24 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task The_clinic_owner_opens_the_dental_chart_for_his_clinic()
     {
+        // The chart is on by default, so the change worth looking at is the close and then the open again.
+        var closed = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = false } });
+        Assert.Equal(200, closed.StatusCode);
+        Assert.False(Assert.Single(closed.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+
         var opened = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
 
         Assert.Equal(200, opened.StatusCode);
         Assert.True(Assert.Single(opened.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
         var read = await ClinicAdmin.GetAsync(Route);
         Assert.True(Assert.Single(read.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
-        var audit = Assert.Single(await World.WithDbAsync(d => d.ClinicAuditLog.AsNoTracking().Where(a => a.Entity == "feature").ToListAsync()));
-        Assert.Equal("changed", audit.Action);
+
+        // Every change leaves an audit row with both values; the class shares one database, so the row is looked up by its key.
+        var audit = await World.WithDbAsync(d => d.ClinicAuditLog.AsNoTracking().Where(a => a.Entity == "feature").ToListAsync());
+        Assert.Contains(audit, a => a.Action == "changed"
+            && a.AfterJson is not null && a.AfterJson.Contains("\"key\":\"dentalChart\"")
+            && a.AfterJson.Contains("\"enabled\":true")
+            && a.BeforeJson is not null && a.BeforeJson.Contains("\"enabled\":false"));
     }
 
     [Fact]
