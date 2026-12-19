@@ -46,6 +46,8 @@ public class TreatmentPlan
     public DateTime UpdatedAt { get; set; }
 
     public List<TreatmentPlanStage> Stages { get; set; } = [];
+
+    public List<TreatmentPlanInstallment> Installments { get; set; } = [];
 }
 
 /// <summary>One stage of a plan: a visit's worth of work, or a phase the doctor wants paid for separately.</summary>
@@ -117,4 +119,67 @@ public class TreatmentPlanItem
     public DateTime CreatedAt { get; set; }
 
     public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>
+/// One installment of a plan: what the patient owes on a day. The amount is the plan's own money, so a change to the
+/// schedule is audited like the plan itself; what has been paid against it is the sum of its recorded payments.
+/// </summary>
+public class TreatmentPlanInstallment
+{
+    public const decimal MaxAmountEgp = 1_000_000m;
+
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid ClinicId { get; set; }
+
+    public Guid PlanId { get; set; }
+
+    public TreatmentPlan? Plan { get; set; }
+
+    public int SortOrder { get; set; }
+
+    /// <summary>What is due, in EGP, two decimals, always more than zero.</summary>
+    public decimal AmountEgp { get; set; }
+
+    /// <summary>The clinic-local day the money is due.</summary>
+    public DateOnly DueOn { get; set; }
+
+    public string? Note { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    public DateTime UpdatedAt { get; set; }
+
+    public List<TreatmentPlanPayment> Payments { get; set; } = [];
+}
+
+/// <summary>
+/// Money the clinic took against one installment of a plan. Cash and InstaPay are recorded at the desk; nothing is
+/// collected online, and the row names who recorded it and when.
+/// </summary>
+public class TreatmentPlanPayment
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid ClinicId { get; set; }
+
+    public Guid PlanId { get; set; }
+
+    public Guid InstallmentId { get; set; }
+
+    public TreatmentPlanInstallment? Installment { get; set; }
+
+    public decimal AmountEgp { get; set; }
+
+    public PaymentMethod Method { get; set; } = PaymentMethod.Cash;
+
+    /// <summary>The clinic-local day the money was taken, which is the day it counts as collected.</summary>
+    public DateOnly PaidOn { get; set; }
+
+    public string? Note { get; set; }
+
+    public Guid RecordedByUserId { get; set; }
+
+    public DateTime CreatedAt { get; set; }
 }

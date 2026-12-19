@@ -214,6 +214,10 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private Guid _planStageB;
 
     private Guid _planItemB;
+
+    private Guid _planInstallmentB;
+
+    private Guid _planPaymentB;
     private Guid _reviewB;
     private Guid _campaignB;
     private Guid _waitingB;
@@ -484,6 +488,29 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
                 CreatedAt = now,
                 UpdatedAt = now,
             };
+            var planInstallment = new TreatmentPlanInstallment
+            {
+                ClinicId = _clinicB.Id,
+                PlanId = plan.Id,
+                SortOrder = 0,
+                AmountEgp = 400m,
+                DueOn = DateOnly.FromDateTime(now),
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            var planPayment = new TreatmentPlanPayment
+            {
+                ClinicId = _clinicB.Id,
+                PlanId = plan.Id,
+                InstallmentId = planInstallment.Id,
+                AmountEgp = 100m,
+                Method = PaymentMethod.Cash,
+                PaidOn = DateOnly.FromDateTime(now),
+                RecordedByUserId = patientBUserId,
+                CreatedAt = now,
+            };
+            planInstallment.Payments.Add(planPayment);
+            plan.Installments.Add(planInstallment);
             planStage.Items.Add(planItem);
             plan.Stages.Add(planStage);
             d.TreatmentPlans.Add(plan);
@@ -500,6 +527,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             _planB = plan.Id;
             _planStageB = planStage.Id;
             _planItemB = planItem.Id;
+            _planInstallmentB = planInstallment.Id;
+            _planPaymentB = planPayment.Id;
             _reviewB = review.Id;
             _campaignB = campaign.Id;
             _waitingB = waiting.Id;
@@ -650,6 +679,16 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["PUT /api/v1/dashboard/treatment-plans/{id}/stages/{stageId}/items/{itemId}"] = s => s.PutAsync($"/api/v1/dashboard/treatment-plans/{_planB}/stages/{_planStageB}/items/{_planItemB}", new { quantity = 2 }),
             ["DELETE /api/v1/dashboard/treatment-plans/{id}/stages/{stageId}/items/{itemId}"] = s => s.DeleteAsync($"/api/v1/dashboard/treatment-plans/{_planB}/stages/{_planStageB}/items/{_planItemB}"),
 
+            // the plan's installments
+            ["GET /api/v1/dashboard/treatment-plans/{id}/installments"] = s => s.GetAsync($"/api/v1/dashboard/treatment-plans/{_planB}/installments"),
+            ["POST /api/v1/dashboard/treatment-plans/{id}/installments"] = s => s.PostAsync($"/api/v1/dashboard/treatment-plans/{_planB}/installments", new { installments = new object[] { new { amountEgp = 100, dueOn = "2027-02-01" } } }),
+            ["POST /api/v1/dashboard/treatment-plans/{id}/installments/split"] = s => s.PostAsync($"/api/v1/dashboard/treatment-plans/{_planB}/installments/split", new { count = 2 }),
+            ["PUT /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}"] = s => s.PutAsync($"/api/v1/dashboard/treatment-plans/{_planB}/installments/{_planInstallmentB}", new { amountEgp = 100 }),
+            ["DELETE /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}"] = s => s.DeleteAsync($"/api/v1/dashboard/treatment-plans/{_planB}/installments/{_planInstallmentB}"),
+            ["POST /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}/payments"] = s => s.PostAsync($"/api/v1/dashboard/treatment-plans/{_planB}/installments/{_planInstallmentB}/payments", new { amountEgp = 100 }),
+            ["DELETE /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}/payments/{paymentId}"] = s => s.DeleteAsync($"/api/v1/dashboard/treatment-plans/{_planB}/installments/{_planInstallmentB}/payments/{_planPaymentB}"),
+            ["GET /api/v1/dashboard/patients/{userId}/plan-balance"] = s => s.GetAsync($"{PatientB}/plan-balance"),
+
             // reviews
             ["GET /api/v1/dashboard/reviews"] = s => s.GetAsync("/api/v1/dashboard/reviews"),
             ["POST /api/v1/dashboard/reviews/{id}/hide"] = s => s.PostAsync($"/api/v1/dashboard/reviews/{_reviewB}/hide"),
@@ -767,6 +806,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         yield return ("plan", _planB);
         yield return ("planStage", _planStageB);
         yield return ("planItem", _planItemB);
+        yield return ("planInstallment", _planInstallmentB);
+        yield return ("planPayment", _planPaymentB);
         yield return ("review", _reviewB);
         yield return ("campaign", _campaignB);
         yield return ("waiting", _waitingB);

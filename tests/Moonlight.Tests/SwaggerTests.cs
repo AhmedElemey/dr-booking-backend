@@ -79,6 +79,14 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
     public static readonly string[] Phase2Endpoints =
     [
         "GET /api/v1/clinics/{clinicId}/holidays",
+        "GET /api/v1/dashboard/treatment-plans/{id}/installments",
+        "POST /api/v1/dashboard/treatment-plans/{id}/installments",
+        "POST /api/v1/dashboard/treatment-plans/{id}/installments/split",
+        "PUT /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}",
+        "DELETE /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}",
+        "POST /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}/payments",
+        "DELETE /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}/payments/{paymentId}",
+        "GET /api/v1/dashboard/patients/{userId}/plan-balance",
         "GET /api/v1/dashboard/patients/{userId}/treatment-plans",
         "POST /api/v1/dashboard/patients/{userId}/treatment-plans",
         "GET /api/v1/dashboard/treatment-plans/{id}",
