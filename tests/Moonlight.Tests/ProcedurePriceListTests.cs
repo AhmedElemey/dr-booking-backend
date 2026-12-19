@@ -8,11 +8,13 @@ namespace Moonlight.Tests;
 // admin changes it, and every change is written down.
 public class ProcedurePriceListTests(PostgresFixture db) : Phase2TestBase(db)
 {
+    // This clinic's rows only: the fixture's second clinic has its own price list, and counting the table would count it.
     private Task<List<ClinicProcedure>> RowsAsync() =>
-        World.WithDbAsync(d => d.ClinicProcedures.AsNoTracking().OrderBy(p => p.SortOrder).ToListAsync());
+        World.WithDbAsync(d => d.ClinicProcedures.AsNoTracking().Where(p => p.ClinicId == Clinic.Id).OrderBy(p => p.SortOrder).ToListAsync());
 
     private Task<List<ClinicAuditEntry>> AuditAsync() =>
-        World.WithDbAsync(d => d.ClinicAuditLog.AsNoTracking().Where(a => a.Entity == "clinicProcedure").OrderBy(a => a.CreatedAt).ToListAsync());
+        World.WithDbAsync(d => d.ClinicAuditLog.AsNoTracking()
+            .Where(a => a.Entity == "clinicProcedure" && a.ClinicId == Clinic.Id).OrderBy(a => a.CreatedAt).ToListAsync());
 
     [Fact]
     public async Task The_clinic_admin_adds_a_treatment_and_the_whole_clinic_reads_it()
