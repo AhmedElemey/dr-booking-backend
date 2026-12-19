@@ -10,6 +10,7 @@ using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Infrastructure;
 
@@ -62,7 +63,7 @@ public sealed record RevenueByDoctorDto(Guid DoctorId, string Name, decimal Expe
 public sealed record RevenueReportDto(RevenueTotalsDto Totals, IReadOnlyList<RevenuePeriodDto> Series, IReadOnlyList<RevenueByDoctorDto> ByDoctor);
 
 // Reports over the caller's scope, by clinic-local date of the appointment (payments: of the payment / refund).
-public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, Language lang, TimeProvider clock)
+public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, PermissionService permissions, Language lang, TimeProvider clock)
 {
     public const int MaxRangeDays = 366;
 
@@ -113,9 +114,10 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
 
     public async Task<RevenueReportDto> RevenueAsync(DateOnly? from, DateOnly? to, Guid? doctorId, ReportGroupBy groupBy, CancellationToken ct)
     {
-        // The money stays with the clinic admin, the same as the finance screens: reception runs the clinic's day and
-        // reads the bookings report, but what the clinic earned is not theirs to see (Ahmed, Dec 12, 2026).
-        await scope.RequireClinicAdminAsync(ct);
+        // The money stays with the clinic admin by default, the same as the finance screens: reception runs the clinic's
+        // day and reads the bookings report, but what the clinic earned is not theirs to see (Ahmed, Dec 12, 2026). The
+        // owner can open it for someone from the permission matrix, so the check is the permission, not the admin flag.
+        await permissions.RequireAsync(PermissionKeys.ReportsRevenue, ct);
 
         var (zone, fromDate, toDate) = await ResolveRangeAsync(from, to, ct);
         var rows = await LoadAppointmentsAsync(zone, fromDate, toDate, doctorId, ct);
@@ -291,6 +293,7 @@ public class ReportsController(ReportService reports) : ControllerBase
 {
     /// <summary>Booking counts for a clinic-local date range (default: the last 30 days, at most 366). <c>format=csv</c> downloads the series as UTF-8 CSV with a BOM.</summary>
     [HttpGet("bookings")]
+    [RequirePermission(PermissionKeys.ReportsBookings)]
     [ProducesResponseType(typeof(BookingsReportDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Bookings(DateOnly? from, DateOnly? to, Guid? doctorId, ReportGroupBy? groupBy, string? format, CancellationToken ct)
@@ -301,6 +304,7 @@ public class ReportsController(ReportService reports) : ControllerBase
 
     /// <summary>Revenue: expected (Completed appointments) vs collected (Paid payments, online + cash), refunds and discounts.</summary>
     [HttpGet("revenue")]
+    [RequirePermission(PermissionKeys.ReportsRevenue)]
     [ProducesResponseType(typeof(RevenueReportDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Revenue(DateOnly? from, DateOnly? to, Guid? doctorId, ReportGroupBy? groupBy, string? format, CancellationToken ct)

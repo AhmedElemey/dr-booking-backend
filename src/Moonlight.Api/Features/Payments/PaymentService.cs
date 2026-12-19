@@ -7,6 +7,7 @@ using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Features.Team;
 using Moonlight.Api.Infrastructure;
@@ -51,6 +52,7 @@ public sealed class PaymentService(
     MoonlightDbContext db,
     CurrentUser current,
     DashboardScope scope,
+    PermissionService permissions,
     AppointmentMapper mapper,
     IPaymentProvider provider,
     IOptions<PaymentsOptions> options,
@@ -429,16 +431,13 @@ public sealed class PaymentService(
         return ToDashboard(payment);
     }
 
-    /// <summary>A refund is the clinic's money decision, so it is the clinic admin's alone: reception and the visit's own doctor are both refused with 403.</summary>
-    private async Task EnsureMayRefundAsync(CancellationToken ct)
-    {
-        var userId = current.Id;
-        var clinicId = current.ClinicId ?? throw new ApiException(ErrorCodes.Forbidden);
-        if (!await db.IsClinicAdminAsync(userId, clinicId, ct))
-        {
-            throw new ApiException(ErrorCodes.Forbidden, "Only a clinic admin can refund a payment.");
-        }
-    }
+    /// <summary>
+    /// A refund is the clinic's money decision, so by default it is the clinic admin's alone: reception and the visit's
+    /// own doctor are both refused with 403. The owner can hand it to someone from the permission matrix, so the server
+    /// asks the permission rather than the admin flag.
+    /// </summary>
+    private async Task EnsureMayRefundAsync(CancellationToken ct) =>
+        await permissions.RequireAsync(PermissionKeys.PaymentsRefund, ct);
 
     /// <summary>A cancelled appointment: pending checkouts are cancelled and a paid online payment is refunded. Never throws.</summary>
     public async Task RefundOnCancelAsync(Guid appointmentId, CancellationToken ct)

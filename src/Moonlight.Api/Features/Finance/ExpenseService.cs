@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Records;
 using Moonlight.Api.Features.Team;
 using Moonlight.Api.Infrastructure;
@@ -21,6 +22,7 @@ public sealed class ExpenseService(
     MoonlightDbContext db,
     DashboardScope scope,
     CurrentUser current,
+    PermissionService permissions,
     IRecordFileStorage storage,
     IOptions<StorageOptions> storageOptions,
     TimeProvider clock)
@@ -48,7 +50,7 @@ public sealed class ExpenseService(
         PageRequest page,
         CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.ExpensesView, ct);
         var clinicId = scope.ClinicId;
 
         var query = db.ClinicExpenses.Where(x => x.ClinicId == clinicId);
@@ -84,14 +86,14 @@ public sealed class ExpenseService(
 
     public async Task<ExpenseDto> GetAsync(Guid id, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.ExpensesView, ct);
         var expense = await RequireExpenseAsync(id, ct);
         return (await ToDtosAsync([expense], ct))[0];
     }
 
     public async Task<ExpenseDto> CreateAsync(CreateExpenseDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.ExpensesEdit, ct);
         var clinicId = scope.ClinicId;
         var today = await ClinicTodayAsync(ct);
         await EnsureCategoriesAsync(clinicId, ct);
@@ -149,7 +151,7 @@ public sealed class ExpenseService(
     /// </summary>
     public async Task<ExpenseDto> VoidAsync(Guid id, VoidExpenseDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.ExpensesEdit, ct);
         var expense = await RequireExpenseAsync(id, ct);
         new ValidationErrors().RequireText(request.Reason, "reason", 500).ThrowIfAny();
 
@@ -197,7 +199,7 @@ public sealed class ExpenseService(
     /// <summary>The clinic's categories, with the five it starts with created the first time they are read.</summary>
     public async Task<List<ExpenseCategoryDto>> CategoriesAsync(CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.ExpensesView, ct);
         var categories = await EnsureCategoriesAsync(scope.ClinicId, ct);
         return categories
             .OrderByDescending(c => c.IsSystem)
@@ -209,7 +211,7 @@ public sealed class ExpenseService(
 
     public async Task<ExpenseCategoryDto> CreateCategoryAsync(CreateExpenseCategoryDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.ExpensesEdit, ct);
         var clinicId = scope.ClinicId;
         await EnsureCategoriesAsync(clinicId, ct);
 
@@ -256,7 +258,7 @@ public sealed class ExpenseService(
     /// </summary>
     public async Task<MoneyOutDto> MoneyOutAsync(DateOnly? from, DateOnly? to, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.ExpensesView, ct);
         var clinicId = scope.ClinicId;
         var today = await ClinicTodayAsync(ct);
         var start = from ?? new DateOnly(today.Year, today.Month, 1);
@@ -418,7 +420,7 @@ public sealed class ExpenseService(
     /// </summary>
     public async Task<ExpenseReceiptDto> UploadReceiptAsync(Guid id, IFormFile? file, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.ExpensesEdit, ct);
         var expense = await RequireExpenseAsync(id, ct);
         if (expense.Status != ExpenseStatus.Recorded)
         {
@@ -488,7 +490,7 @@ public sealed class ExpenseService(
     /// <summary>The receipt of an expense. An expense of another clinic, or one with no receipt, is not found.</summary>
     public async Task<AttachmentFileResult> OpenReceiptAsync(Guid id, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.ExpensesView, ct);
         var expense = await RequireExpenseAsync(id, ct);
         var stream = expense.ReceiptFile is null ? null : await storage.OpenAsync(expense.ReceiptFile, ct);
         return stream is null
