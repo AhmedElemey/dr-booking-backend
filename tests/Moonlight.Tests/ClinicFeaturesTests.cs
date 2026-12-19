@@ -181,6 +181,47 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync(o => o.ClinicId == Clinic.Id && o.Pinned)));
     }
 
+    // Asking for the value a pinned switch already has is not a change (Ahmed, Dec 19, 2026): the clinic's request goes
+    // through, the row keeps its pin, and only a different value is refused.
+    [Fact]
+    public async Task A_pinned_switch_keeps_its_pin_when_the_clinic_asks_for_the_value_it_already_has()
+    {
+        var admin = await World.LoginAsync(await World.NewAdminAsync());
+
+        // The platform pins the chart open for this clinic.
+        var pinned = await admin.PutAsync($"/api/v1/admin/clinics/{Clinic.Id}/features", new
+        {
+            features = new Dictionary<string, bool?> { ["dentalChart"] = true },
+        });
+        Assert.Equal(200, pinned.StatusCode);
+
+        // The clinic sends the same value: accepted, and the row is still the platform's.
+        var same = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
+
+        Assert.Equal(200, same.StatusCode);
+        Assert.True(EnabledOf(same, "dentalChart"));
+        Assert.True(PinnedOf(same, "dentalChart"));
+        Assert.True(await World.WithDbAsync(d => d.ClinicFeatureOverrides
+            .AnyAsync(o => o.ClinicId == Clinic.Id && o.Key == "dentalChart" && o.Pinned && o.Enabled)));
+
+        // A different value is still refused, and the row keeps both its value and its pin.
+        var other = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = false } });
+
+        Assert.Equal(409, other.StatusCode);
+        Assert.Equal("FEATURE_LOCKED", other.Code);
+        var seen = await ClinicAdmin.GetAsync(Route);
+        Assert.True(EnabledOf(seen, "dentalChart"));
+        Assert.True(PinnedOf(seen, "dentalChart"));
+        Assert.True(await World.WithDbAsync(d => d.ClinicFeatureOverrides
+            .AnyAsync(o => o.ClinicId == Clinic.Id && o.Key == "dentalChart" && o.Pinned && o.Enabled)));
+
+        // The class shares one database, so the pin this test set is lifted before it ends.
+        await admin.PutAsync($"/api/v1/admin/clinics/{Clinic.Id}/features", new
+        {
+            features = new Dictionary<string, bool?> { ["dentalChart"] = null },
+        });
+    }
+
     [Fact]
     public async Task A_platform_switch_is_not_the_clinics_to_change()
     {

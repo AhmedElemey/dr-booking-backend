@@ -82,6 +82,14 @@ public sealed class ClinicFeatureService(
         {
             var row = rows.FirstOrDefault(o => o.Key == key);
             var before = row?.Enabled;
+
+            // A switch the platform pinned is the platform's row: the clinic never writes it, not even to the value it
+            // already has, so asking for that same value leaves the row and its pin exactly as they are.
+            if (row is { Pinned: true })
+            {
+                continue;
+            }
+
             if (value is null)
             {
                 if (row is not null)
@@ -96,7 +104,6 @@ public sealed class ClinicFeatureService(
             else
             {
                 row.Enabled = value.Value;
-                row.Pinned = false;
                 row.UpdatedAt = now;
             }
 
