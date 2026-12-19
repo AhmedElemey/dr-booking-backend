@@ -55,17 +55,45 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
             && ValueOf(a.BeforeJson, "dentalChart") == false);
     }
 
+    // The chart follows the clinic's specialty (Ahmed, Dec 19, 2026): a clinic that already has it keeps it, a new clinic
+    // starts without it, and its first dentist opens it.
     [Fact]
-    public async Task Another_clinic_keeps_its_own_value()
+    public async Task A_clinic_that_already_has_the_chart_keeps_it_and_a_new_clinic_follows_its_first_doctor()
     {
-        // The chart is on by default, so this clinic closes it and the other one still reads it on.
-        await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = false } });
-        var other = await World.NewClinicAsync();
-        var otherAdmin = await World.LoginAsync(await World.NewStaffAsync(other, isAdmin: true));
+        // The clinic this test runs in has a dentist and no switch of its own: it keeps the chart it has today.
+        Assert.True(EnabledOf(await ClinicAdmin.GetAsync(Route), "dentalChart"));
 
-        var read = await otherAdmin.GetAsync(Route);
+        var platform = await World.LoginAsync(await World.NewAdminAsync());
+        var created = await platform.PostAsync("/api/v1/admin/clinics", new
+        {
+            nameAr = "عيادة جديدة",
+            nameEn = "New Clinic " + Guid.NewGuid().ToString("N")[..6],
+            addressAr = "عنوان",
+            addressEn = "Address",
+            city = "Tanta",
+            phone = "+2040" + Random.Shared.Next(1000000, 9999999),
+        });
+        Assert.Equal(201, created.StatusCode);
+        var newClinicId = created.Id;
+        var newClinic = await World.WithDbAsync(d => d.Clinics.FindAsync(newClinicId).AsTask());
+        var newAdmin = await World.LoginAsync(await World.NewStaffAsync(newClinic!, isAdmin: true));
 
-        Assert.True(EnabledOf(read, "dentalChart"));
+        // A clinic with no dentist does not have the chart.
+        Assert.False(EnabledOf(await newAdmin.GetAsync(Route), "dentalChart"));
+
+        // Its first dentist opens it.
+        var dentist = await platform.PostAsync($"/api/v1/admin/clinics/{newClinicId}/users", new
+        {
+            phone = "+2010" + Random.Shared.Next(1000000, 9999999),
+            fullName = "دكتور أسنان",
+            role = "Doctor",
+            nameAr = "د. أسنان",
+            nameEn = "Dr. Dentist",
+            specialtyId = ReferenceData.GeneralDentistryId,
+        });
+        Assert.Equal(201, dentist.StatusCode);
+
+        Assert.True(EnabledOf(await newAdmin.GetAsync(Route), "dentalChart"));
     }
 
     [Fact]

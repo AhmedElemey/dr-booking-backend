@@ -39,6 +39,6 @@
     "clinicFinance": false,
     "dentalPlans": false,
     "dentalInstallments": false,
-    "dentalChart": false
+    "dentalChart": true
   }
 }
