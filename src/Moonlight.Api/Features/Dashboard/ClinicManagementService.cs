@@ -1,12 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Common;
+using Moonlight.Api.Features.Places;
 using Moonlight.Api.Infrastructure;
 using Moonlight.Api.Infrastructure.Storage;
 
 namespace Moonlight.Api.Features.Dashboard;
 
-public sealed class ClinicManagementService(MoonlightDbContext db, DashboardScope scope, IPhotoStorage storage, ILogger<ClinicManagementService> logger)
+public sealed class ClinicManagementService(MoonlightDbContext db, DashboardScope scope, IPhotoStorage storage, PlacesService places, ILogger<ClinicManagementService> logger)
 {
     public const int MaxImageBytes = 2 * 1024 * 1024;
 
@@ -14,15 +15,16 @@ public sealed class ClinicManagementService(MoonlightDbContext db, DashboardScop
 
     public async Task<ClinicDto> UpdateAsync(UpdateClinicDto request, CancellationToken ct)
     {
-        var city = ReferenceData.Cities.FirstOrDefault(c => c.Equals(request.City?.Trim(), StringComparison.OrdinalIgnoreCase));
+        // The clinic's governorate and city come from the platform's place list: the same rows the console uses, so the
+        // two doors cannot put a clinic in different places.
+        var place = await places.ResolveAsync(request.GovernorateId, request.CityId, request.Region, request.City, ct);
         new ValidationErrors()
             .RequireText(request.NameAr, "nameAr", 200)
             .RequireText(request.NameEn, "nameEn", 200)
             .RequireText(request.AddressAr, "addressAr", 500)
             .RequireText(request.AddressEn, "addressEn", 500)
             .RequireText(request.Phone, "phone", 30)
-            .Require(city is not null, "city", "city must be one of: " + string.Join(", ", ReferenceData.Cities))
-            .Require(string.IsNullOrWhiteSpace(request.Region) || ReferenceData.Regions.Contains(request.Region.Trim()), "region", "region must be one of: " + string.Join(", ", ReferenceData.Regions))
+            .Require(place is not null, "city", "Choose the clinic's governorate and city from the platform's list.")
             .Require(request.Latitude is null or (>= -90 and <= 90), "latitude", "latitude must be between -90 and 90.")
             .Require(request.Longitude is null or (>= -180 and <= 180), "longitude", "longitude must be between -180 and 180.")
             .Require((request.Latitude is null) == (request.Longitude is null), "latitude", "latitude and longitude must be set together.")
@@ -42,9 +44,12 @@ public sealed class ClinicManagementService(MoonlightDbContext db, DashboardScop
         clinic.NameEn = request.NameEn!.Trim();
         clinic.AddressAr = request.AddressAr!.Trim();
         clinic.AddressEn = request.AddressEn!.Trim();
-        clinic.City = city!;
-        // An empty region keeps the city's own governorate: the clinic page never sits without one.
-        clinic.Region = string.IsNullOrWhiteSpace(request.Region) ? ReferenceData.RegionOf(city!) : request.Region.Trim();
+        clinic.City = place!.City.NameEn;
+        // The city decides the governorate: the clinic page never sits without one, and the two ids are what the
+        // patient's area-first search reads.
+        clinic.Region = place.Governorate.NameEn;
+        clinic.GovernorateId = place.Governorate.Id;
+        clinic.CityId = place.City.Id;
         var previousLogo = clinic.LogoUrl;
         var previousCover = clinic.CoverImageUrl;
         clinic.LogoUrl = logoUrl;
@@ -157,7 +162,7 @@ public sealed class ClinicManagementService(MoonlightDbContext db, DashboardScop
 
     public static ClinicDto ToDto(Domain.Clinic c, bool isDental) => new(
         c.Id, c.NameAr, c.NameEn, c.Slug, c.Region, c.AddressAr, c.AddressEn, c.City, c.Latitude, c.Longitude, c.Phone, c.Timezone, c.IsActive, c.ShowPrices,
-        c.LogoUrl, c.CoverImageUrl, isDental);
+        c.LogoUrl, c.CoverImageUrl, isDental, c.GovernorateId, c.CityId);
 
     // The logo and cover are set by an upload and removed by an empty value, never by a link: anything else would put an
     // image from a host we do not control on the clinic's public page. The stored value echoed back is allowed so a form
