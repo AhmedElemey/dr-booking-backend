@@ -62,6 +62,9 @@ public sealed class PatientPaymentService(
         var method = request.Method ?? PaymentMethod.Cash;
         // Online money arrives through the provider, never typed at the desk.
         errors.Require(method != PaymentMethod.Online, "method", "Online payments are not recorded at the desk.");
+        // The transfer number the desk copies off a receipt is short; anything longer is not one.
+        var reference = request.TransactionRef?.Trim();
+        errors.Require(reference is null || reference.Length <= 60, "transactionRef", "transactionRef must be at most 60 characters.");
         errors.ThrowIfAny();
 
         var clinicId = scope.ClinicId;
@@ -72,14 +75,33 @@ public sealed class PatientPaymentService(
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
+        // Two desks taking money for the same patient at the same moment must not both spend the same charge, so the
+        // patient's row is locked for the length of this transaction and the second one waits its turn.
+        await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM users WHERE id = {0} FOR UPDATE", [userId], ct);
+
+        // A target that is not this patient's is not found, never silently treated as no target at all.
+        if (request.AppointmentId is { } namedAppointment
+            && !await scope.Appointments().AnyAsync(a => a.Id == namedAppointment && a.PatientUserId == userId, ct))
+        {
+            throw ApiException.NotFound();
+        }
+
+        if (request.InstallmentId is { } namedInstallment
+            && !await db.TreatmentPlanInstallments.AnyAsync(i => i.Id == namedInstallment
+                && i.Plan!.PatientUserId == userId
+                && i.Plan.ClinicId == scope.ClinicId, ct))
+        {
+            throw ApiException.NotFound();
+        }
+
         var charges = await ChargesAsync(userId, ct);
 
         // Reception's own choice first, then the rest oldest due first.
-        if (request.AppointmentId is { } targetAppointment && charges.Any(c => c.AppointmentId == targetAppointment))
+        if (request.AppointmentId is { } targetAppointment)
         {
             charges = [.. charges.Where(c => c.AppointmentId == targetAppointment), .. charges.Where(c => c.AppointmentId != targetAppointment)];
         }
-        else if (request.InstallmentId is { } targetInstallment && charges.Any(c => c.InstallmentId == targetInstallment))
+        else if (request.InstallmentId is { } targetInstallment)
         {
             charges = [.. charges.Where(c => c.InstallmentId == targetInstallment), .. charges.Where(c => c.InstallmentId != targetInstallment)];
         }
@@ -125,7 +147,7 @@ public sealed class PatientPaymentService(
             Status = PaymentStatus.Paid,
             Method = method,
             Provider = method == PaymentMethod.Cash ? "cash" : "desk",
-            TransactionRef = string.IsNullOrWhiteSpace(request.TransactionRef) ? null : request.TransactionRef.Trim(),
+            TransactionRef = string.IsNullOrWhiteSpace(reference) ? null : reference,
             RecordedByUserId = current.Id,
             CreatedAt = now,
             PaidAt = now,

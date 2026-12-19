@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
 
@@ -21,7 +23,8 @@ public class PatientPaymentAllocationTests(PostgresFixture db) : Phase2TestBase(
         var slot = await SlotAsync(fromNow);
         var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, serviceId = Service.Id });
         Assert.Equal(201, booked.StatusCode);
-        Factory.Clock.Advance(slot.StartsAt.AddMinutes(-30) - Now);
+        // The visit has to be over before the desk can complete it.
+        Factory.Clock.Advance(slot.EndsAt.AddMinutes(5) - Now);
         var done = await Staff.PostAsync($"{Dash(booked.Id)}/complete");
         Assert.Equal(200, done.StatusCode);
         return booked.Id;
@@ -116,6 +119,32 @@ public class PatientPaymentAllocationTests(PostgresFixture db) : Phase2TestBase(
         Assert.Equal(700m, split[0].Amount);
         Assert.Equal(visit, split[1].AppointmentId);
         Assert.Equal(200m, split[1].Amount);
+    }
+
+    [Fact]
+    public async Task A_visit_that_is_not_this_patients_is_not_found()
+    {
+        var (patient, userId) = await PatientAsync();
+        await VisitAsync(patient, TimeSpan.FromDays(2));
+        var (other, otherUserId) = await PatientAsync();
+        var otherVisit = await VisitAsync(other, TimeSpan.FromDays(2));
+
+        var paid = await PayAsync(userId, new { amountEgp = 100m, method = "Cash", appointmentId = otherVisit });
+
+        // Not a quiet fall back to oldest-first: the desk named somebody else's visit, so the patient's id is not found.
+        Assert.Equal(404, paid.StatusCode);
+        Assert.Empty(await World.WithDbAsync(d => d.Payments.AsNoTracking()
+            .Where(x => x.PatientUserId == userId || x.PatientUserId == otherUserId).ToListAsync()));
+    }
+
+    [Fact]
+    public async Task A_transfer_number_longer_than_sixty_characters_is_refused()
+    {
+        var (_, userId) = await PatientAsync();
+
+        var paid = await PayAsync(userId, new { amountEgp = 100m, method = "InstaPay", transactionRef = new string('9', 61) });
+
+        Assert.Equal(400, paid.StatusCode);
     }
 
     [Fact]
