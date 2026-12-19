@@ -32,12 +32,16 @@ public sealed record BookingByServiceDto(Guid? ServiceId, string Name, int Booke
 
 public sealed record BookingBySourceDto(int Patient, int Staff);
 
+/// <summary>No-shows by the reason the desk recorded. Visits closed without one are counted as <c>Unspecified</c>.</summary>
+public sealed record BookingNoShowReasonDto(string Reason, int Count);
+
 public sealed record BookingsReportDto(
     BookingTotalsDto Totals,
     IReadOnlyList<BookingPeriodDto> Series,
     IReadOnlyList<BookingByDoctorDto> ByDoctor,
     IReadOnlyList<BookingByServiceDto> ByService,
-    BookingBySourceDto BySource);
+    BookingBySourceDto BySource,
+    IReadOnlyList<BookingNoShowReasonDto> NoShowByReason);
 
 public sealed record RevenueTotalsDto(decimal ExpectedEgp, decimal CollectedEgp, decimal OnlineEgp, decimal CashEgp, decimal DiscountsEgp, decimal RefundsEgp);
 
@@ -51,6 +55,9 @@ public sealed record RevenueReportDto(RevenueTotalsDto Totals, IReadOnlyList<Rev
 public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, Language lang, TimeProvider clock)
 {
     public const int MaxRangeDays = 366;
+
+    /// <summary>The bucket for a no-show the desk closed without a reason.</summary>
+    public const string UnspecifiedReason = "Unspecified";
 
     public async Task<BookingsReportDto> BookingsAsync(DateOnly? from, DateOnly? to, Guid? doctorId, ReportGroupBy groupBy, CancellationToken ct)
     {
@@ -82,7 +89,16 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
             .Select(g => new BookingByServiceDto(g.Key, g.First().ServiceName, g.Count(), g.Count(r => r.Status == AppointmentStatus.Completed)))
             .OrderByDescending(d => d.Booked).ThenBy(d => d.Name, StringComparer.Ordinal).ToList();
         var bySource = new BookingBySourceDto(rows.Count(r => r.ByPatient), rows.Count(r => !r.ByPatient));
-        return new BookingsReportDto(totals, series, byDoctor, byService, bySource);
+        // Why patients did not turn up, as the desk recorded it. A visit closed before the reason existed, or closed
+        // in a hurry, is counted as Unspecified rather than dropped, so the counts add up to the no-show total.
+        var noShowByReason = rows
+            .Where(r => r.Status == AppointmentStatus.NoShow)
+            .GroupBy(r => r.NoShowReason)
+            .Select(g => new BookingNoShowReasonDto(g.Key?.ToString() ?? UnspecifiedReason, g.Count()))
+            .OrderByDescending(r => r.Count)
+            .ThenBy(r => r.Reason, StringComparer.Ordinal)
+            .ToList();
+        return new BookingsReportDto(totals, series, byDoctor, byService, bySource, noShowByReason);
     }
 
     public async Task<RevenueReportDto> RevenueAsync(DateOnly? from, DateOnly? to, Guid? doctorId, ReportGroupBy groupBy, CancellationToken ct)
@@ -138,6 +154,15 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
         var lines = new List<string> { "period,booked,completed,cancelled,noShow" };
         lines.AddRange(report.Series.Select(s => string.Join(',', Csv(s.Period), s.Booked, s.Completed, s.Cancelled, s.NoShow)));
         lines.Add(string.Join(',', "total", report.Totals.Booked, report.Totals.Completed, report.Totals.Cancelled, report.Totals.NoShow));
+        // A second block under the same file: the no-show reasons, so the reason travels with the export too.
+        if (report.NoShowByReason.Count > 0)
+        {
+            lines.Add("");
+            lines.Add("reason,noShow");
+            lines.AddRange(report.NoShowByReason.Select(r => string.Join(',', Csv(r.Reason), r.Count)));
+            lines.Add(string.Join(',', "total", report.NoShowByReason.Sum(r => r.Count)));
+        }
+
         return Encode(lines);
     }
 
@@ -161,6 +186,7 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
     private sealed record Row(
         DateOnly Date,
         AppointmentStatus Status,
+        NoShowReason? NoShowReason,
         Guid DoctorId,
         string DoctorName,
         Guid? ServiceId,
@@ -202,6 +228,7 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
             return new Row(
                 ClinicTime.LocalDate(a.Slot!.StartsAt, zone),
                 a.Status,
+                a.NoShowReason,
                 a.Slot.DoctorId,
                 Name(a.Slot.Doctor!),
                 a.ServiceId,
