@@ -75,8 +75,10 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
             }
         }
 
+        // Only a procedure that has actually been done is a charge: a planned one or one still in progress is not owed yet
+        // (Ahmed, Dec 19, 2026).
         var chartQuery = db.ToothEntries.AsNoTracking()
-            .Where(t => t.ClinicId == scope.ClinicId && t.PriceEgp != null && t.PriceEgp > 0);
+            .Where(t => t.ClinicId == scope.ClinicId && t.PriceEgp != null && t.PriceEgp > 0 && t.Status == ToothEntryStatus.Done);
         if (scope.IsDoctor && !scope.IsClinicAdmin)
         {
             var doctorId = current.DoctorId ?? throw new ApiException(ErrorCodes.Forbidden);

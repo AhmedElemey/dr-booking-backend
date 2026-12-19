@@ -109,7 +109,7 @@ public class PatientBalanceTests(PostgresFixture db) : Phase2TestBase(db)
         var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "حشو", nameEn = "Filling", priceEgp = 500m });
         Assert.Equal(201, procedure.StatusCode);
 
-        var onTheChart = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 36, procedureId = procedure.Id, condition = "Caries" });
+        var onTheChart = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 36, procedureId = procedure.Id, condition = "Caries", status = "Done" });
         Assert.Equal(201, onTheChart.StatusCode);
 
         var planned = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/treatment-plans", new
@@ -128,9 +128,33 @@ public class PatientBalanceTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(800m, row.Total);
 
         // A second tooth with the same filling is its own charge.
-        var otherTooth = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 37, procedureId = procedure.Id, condition = "Caries" });
+        var otherTooth = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 37, procedureId = procedure.Id, condition = "Caries", status = "Done" });
         Assert.Equal(201, otherTooth.StatusCode);
         Assert.Equal(1300m, Assert.Single(await BalancesAsync(), r => r.UserId == userId).Total);
+    }
+
+    // A procedure on the chart is a charge once it is done: planned or in progress is not owed yet (Ahmed, Dec 19, 2026).
+    [Fact]
+    public async Task A_chart_procedure_is_charged_only_when_it_is_done()
+    {
+        Enable(Moonlight.Api.Features.Flags.FeatureKeys.PatientRecords);
+        var (_, patient) = await PaidVisitAsync();
+        var userId = patient.User!.Id;
+        var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "حشو", nameEn = "Filling", priceEgp = 500m });
+        Assert.Equal(201, procedure.StatusCode);
+
+        var planned = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 36, procedureId = procedure.Id, condition = "Caries", status = "Planned" });
+        Assert.Equal(201, planned.StatusCode);
+        // The visit alone: the planned filling is not owed yet.
+        Assert.Equal(300m, Assert.Single(await BalancesAsync(), r => r.UserId == userId).Total);
+
+        var started = await DoctorSession.PutAsync($"/api/v1/dashboard/chart/{planned.Id}", new { status = "InProgress" });
+        Assert.Equal(200, started.StatusCode);
+        Assert.Equal(300m, Assert.Single(await BalancesAsync(), r => r.UserId == userId).Total);
+
+        var done = await DoctorSession.PutAsync($"/api/v1/dashboard/chart/{planned.Id}", new { status = "Done" });
+        Assert.Equal(200, done.StatusCode);
+        Assert.Equal(800m, Assert.Single(await BalancesAsync(), r => r.UserId == userId).Total);
     }
 
     private async Task<List<Balance>> BalancesAsync(string query = "")
