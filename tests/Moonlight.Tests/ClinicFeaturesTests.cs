@@ -1,0 +1,53 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Moonlight.Tests;
+
+// Item 11 of the clinic plan: the clinic owner opens and closes the dental parts for his own clinic, and the platform keeps
+// its own control on top.
+public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
+{
+    private const string Route = "/api/v1/dashboard/clinic/features";
+
+    [Fact]
+    public async Task The_clinic_owner_opens_the_dental_chart_for_his_clinic()
+    {
+        var opened = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
+
+        Assert.Equal(200, opened.StatusCode);
+        Assert.True(Assert.Single(opened.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        var read = await ClinicAdmin.GetAsync(Route);
+        Assert.True(Assert.Single(read.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+        var audit = Assert.Single(await World.WithDbAsync(d => d.ClinicAuditLog.AsNoTracking().Where(a => a.Entity == "feature").ToListAsync()));
+        Assert.Equal("changed", audit.Action);
+    }
+
+    [Fact]
+    public async Task Another_clinic_keeps_its_own_value()
+    {
+        await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
+        var other = await World.NewClinicAsync();
+        var otherAdmin = await World.LoginAsync(await World.NewStaffAsync(other, isAdmin: true));
+
+        var read = await otherAdmin.GetAsync(Route);
+
+        Assert.False(Assert.Single(read.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Reception_cannot_open_or_close_the_clinics_switches()
+    {
+        var response = await Staff.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync()));
+    }
+
+    [Fact]
+    public async Task A_platform_switch_is_not_the_clinics_to_change()
+    {
+        var response = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["onlinePayments"] = true } });
+
+        Assert.Equal(400, response.StatusCode);
+        Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync()));
+    }
+}
