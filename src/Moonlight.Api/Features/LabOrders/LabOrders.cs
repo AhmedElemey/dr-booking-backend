@@ -44,12 +44,18 @@ public sealed record SaveLabOrderDto(
 
 public sealed record LabOrderStatusDto(LabOrderStatus Status);
 
+/// <summary>The money side of an order: which category it lands in, and the day it counts as spent.</summary>
+public sealed record LabOrderExpenseDto(Guid? CategoryId, DateOnly? SpentOn, string? Note);
+
 /// <summary>
 /// The work a clinic sends to a dental lab. The desk writes an order down, moves it to the lab, marks it back and fitted,
 /// or drops it. A doctor sees the orders of their own patients; the clinic's staff sees all of them.
 /// </summary>
 public sealed class LabOrderService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, Language lang, TimeProvider clock)
 {
+    /// <summary>The category an order's cost lands in, the first time one records it.</summary>
+    private const string LabsCategory = "معامل";
+
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
     public async Task<List<LabOrderDto>> ListAsync(LabOrderStatus? status, Guid? patientUserId, CancellationToken ct)
@@ -143,6 +149,67 @@ public sealed class LabOrderService(MoonlightDbContext db, DashboardScope scope,
         return await LoadAsync(order.Id, ct);
     }
 
+    /// <summary>
+    /// Put the order's cost in the clinic's books: one expense in the labs category, tied to the order so a retried
+    /// request cannot record the money twice. The clinic admin's call, like every other money write.
+    /// </summary>
+    public async Task<Guid> RecordExpenseAsync(Guid id, LabOrderExpenseDto request, CancellationToken ct)
+    {
+        await scope.RequireClinicAdminAsync(ct);
+        var order = await FindAsync(id, ct);
+        if (order.CostEgp is not { } cost || cost <= 0)
+        {
+            throw ApiException.Validation("costEgp", "The order has no cost yet, so there is nothing to record.");
+        }
+
+        if (await db.ClinicExpenses.AnyAsync(x => x.LabOrderId == order.Id, ct))
+        {
+            throw new ApiException(ErrorCodes.InvalidTransition, "This order's cost is already in the clinic's expenses.");
+        }
+
+        var category = request.CategoryId is { } given
+            ? await db.ClinicExpenseCategories.FirstOrDefaultAsync(c => c.Id == given && c.ClinicId == order.ClinicId, ct)
+              ?? throw ApiException.NotFound()
+            : await LabsCategoryAsync(order.ClinicId, ct);
+
+        var zone = ClinicTime.FindZone((await scope.RequireClinicAsync(ct)).Timezone);
+        var expense = new ClinicExpense
+        {
+            ClinicId = order.ClinicId,
+            CategoryId = category.Id,
+            AmountEgp = cost,
+            SpentOn = request.SpentOn ?? ClinicTime.LocalDate(Now, zone),
+            Note = string.IsNullOrWhiteSpace(request.Note) ? $"Lab order: {order.WorkType}" : request.Note.Trim(),
+            LabOrderId = order.Id,
+            Status = ExpenseStatus.Recorded,
+            CreatedAt = Now,
+        };
+        db.ClinicExpenses.Add(expense);
+        await db.SaveChangesAsync(ct);
+        return expense.Id;
+    }
+
+    // The clinic's labs category, made the first time an order records its cost.
+    private async Task<ClinicExpenseCategory> LabsCategoryAsync(Guid clinicId, CancellationToken ct)
+    {
+        var existing = await db.ClinicExpenseCategories.FirstOrDefaultAsync(c => c.ClinicId == clinicId && c.Name == LabsCategory, ct);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        var created = new ClinicExpenseCategory
+        {
+            ClinicId = clinicId,
+            Name = LabsCategory,
+            IsSystem = false,
+            CreatedByUserId = current.Id,
+            CreatedAt = Now,
+        };
+        db.ClinicExpenseCategories.Add(created);
+        return created;
+    }
+
     private async Task<LabOrder> FindAsync(Guid id, CancellationToken ct)
     {
         var query = db.LabOrders.AsQueryable();
@@ -231,6 +298,22 @@ public class DashboardLabOrdersController(LabOrderService orders) : ControllerBa
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<LabOrderDto> Update(Guid id, SaveLabOrderDto request, CancellationToken ct) => orders.UpdateAsync(id, request, ct);
+
+    /// <summary>
+    /// Record the order's cost as one expense, in the labs category unless another is named. Clinic admin only; a second
+    /// call for the same order is refused, so the money is counted once.
+    /// </summary>
+    [HttpPost("{id:guid}/expense")]
+    [ProducesResponseType(typeof(Guid), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> RecordExpense(Guid id, LabOrderExpenseDto request, CancellationToken ct)
+    {
+        var expenseId = await orders.RecordExpenseAsync(id, request, ct);
+        return Created($"/api/v1/dashboard/expenses/{expenseId}", expenseId);
+    }
 
     /// <summary>Move the order along: sent, received, fitted or cancelled. A cancelled order stays cancelled.</summary>
     [HttpPost("{id:guid}/status")]

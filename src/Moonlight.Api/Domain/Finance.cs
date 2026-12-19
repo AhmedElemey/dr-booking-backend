@@ -148,6 +148,8 @@ public class ClinicExpense
 
     /// <summary>Set only on the row a material purchase writes, to the movement that brought the stock in.</summary>
     public Guid? InventoryMovementId { get; set; }
+    /// <summary>Set only on the row a lab order writes, to the order whose cost it records.</summary>
+    public Guid? LabOrderId { get; set; }
 
     public ExpenseStatus Status { get; set; } = ExpenseStatus.Recorded;
 

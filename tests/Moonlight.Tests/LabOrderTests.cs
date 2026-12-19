@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
 
@@ -85,6 +87,50 @@ public class LabOrderTests(PostgresFixture db) : Phase2TestBase(db)
         var response = await Staff.PostAsync(Route, new { patientUserId = stranger.User!.Id, workType = "Crown" });
 
         Assert.Equal(404, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_orders_cost_lands_in_the_clinics_books_once()
+    {
+        Enable(FeatureKeys.LabOrders, FeatureKeys.ClinicFinance);
+        var (patientUserId, _) = await SeenPatientAsync();
+        var id = (await Staff.PostAsync(Route, new { patientUserId, workType = "Zirconia crown", costEgp = 1200m })).Id;
+
+        var recorded = await ClinicAdmin.PostAsync($"{Route}/{id}/expense", new { });
+
+        Assert.Equal(201, recorded.StatusCode);
+        var expense = await World.WithDbAsync(d => d.ClinicExpenses.FirstAsync(x => x.LabOrderId == id));
+        Assert.Equal(1200m, expense.AmountEgp);
+        var category = await World.WithDbAsync(d => d.ClinicExpenseCategories.FirstAsync(c => c.Id == expense.CategoryId));
+        Assert.Equal("معامل", category.Name);
+        // The money is counted once: a second call is refused rather than writing another row.
+        Assert.Equal(409, (await ClinicAdmin.PostAsync($"{Route}/{id}/expense", new { })).StatusCode);
+        Assert.Equal(1, await World.WithDbAsync(d => d.ClinicExpenses.CountAsync(x => x.LabOrderId == id)));
+    }
+
+    [Fact]
+    public async Task An_order_with_no_cost_has_nothing_to_record()
+    {
+        Enable(FeatureKeys.LabOrders, FeatureKeys.ClinicFinance);
+        var (patientUserId, _) = await SeenPatientAsync();
+        var id = (await Staff.PostAsync(Route, new { patientUserId, workType = "Bridge" })).Id;
+
+        var response = await ClinicAdmin.PostAsync($"{Route}/{id}/expense", new { });
+
+        Assert.Equal(400, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Reception_cannot_record_the_orders_cost()
+    {
+        Enable(FeatureKeys.LabOrders, FeatureKeys.ClinicFinance);
+        var (patientUserId, _) = await SeenPatientAsync();
+        var id = (await Staff.PostAsync(Route, new { patientUserId, workType = "Bridge", costEgp = 300m })).Id;
+
+        var response = await Staff.PostAsync($"{Route}/{id}/expense", new { });
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.False(await World.WithDbAsync(d => d.ClinicExpenses.AnyAsync(x => x.LabOrderId == id)));
     }
 
     [Fact]
