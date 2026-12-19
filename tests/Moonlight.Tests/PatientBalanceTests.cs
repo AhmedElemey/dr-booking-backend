@@ -44,6 +44,9 @@ public class PatientBalanceTests(PostgresFixture db) : Phase2TestBase(db)
         });
         Assert.Equal(201, plan.StatusCode);
         var planId = plan.Id;
+        // A plan is a charge once the clinic makes it active: a draft is not in the balance (Ahmed, Dec 19, 2026).
+        var activated = await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{planId}", new { status = "Active" });
+        Assert.Equal(200, activated.StatusCode);
         var split = await DoctorSession.PostAsync($"/api/v1/dashboard/treatment-plans/{planId}/installments/split", new { count = 2, everyDays = 30, firstDueOn = "2027-01-10" });
         Assert.Equal(200, split.StatusCode);
         var firstId = split["installments"][0].GetProperty("id").GetGuid();
