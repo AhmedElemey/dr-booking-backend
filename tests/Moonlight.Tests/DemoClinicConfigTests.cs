@@ -37,6 +37,24 @@ public sealed class DemoClinicConfigTests
     }
 
     [Fact]
+    public void Demo_config_has_the_same_feature_keys_as_the_shipped_config()
+    {
+        var productionFeatures = JsonNode.Parse(File.ReadAllText(Path.Combine(RepoRoot, "clinic.config.json")))!["features"]!.AsObject();
+        var demoFeatures = JsonNode.Parse(File.ReadAllText(Path.Combine(RepoRoot, "clinic.config.demo.json")))!["features"]!.AsObject();
+
+        var productionKeys = productionFeatures.Select(property => property.Key).ToHashSet(StringComparer.Ordinal);
+        var demoKeys = demoFeatures.Select(property => property.Key).ToHashSet(StringComparer.Ordinal);
+        var missingFromDemo = productionKeys.Except(demoKeys).OrderBy(key => key, StringComparer.Ordinal).ToArray();
+        var extraInDemo = demoKeys.Except(productionKeys).OrderBy(key => key, StringComparer.Ordinal).ToArray();
+
+        Assert.True(
+            missingFromDemo.Length == 0 && extraInDemo.Length == 0,
+            $"Feature key sets differ. Missing from demo: {FormatKeys(missingFromDemo)}; extra in demo: {FormatKeys(extraInDemo)}.");
+    }
+
+    private static string FormatKeys(string[] keys) => keys.Length == 0 ? "(none)" : string.Join(", ", keys);
+
+    [Fact]
     public void Demo_config_enables_exactly_the_demo_feature_set()
     {
         var demo = JsonNode.Parse(File.ReadAllText(Path.Combine(RepoRoot, "clinic.config.demo.json")))!["features"]!.AsObject();
