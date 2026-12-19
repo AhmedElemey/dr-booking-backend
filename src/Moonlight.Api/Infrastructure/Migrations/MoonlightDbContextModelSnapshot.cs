@@ -3400,6 +3400,209 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlan", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<Guid?>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<Guid?>("FamilyMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("family_member_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("PatientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_user_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_treatment_plans");
+
+                    b.HasIndex("CreatedByUserId")
+                        .HasDatabaseName("ix_treatment_plans_created_by_user_id");
+
+                    b.HasIndex("DoctorId")
+                        .HasDatabaseName("ix_treatment_plans_doctor_id");
+
+                    b.HasIndex("FamilyMemberId")
+                        .HasDatabaseName("ix_treatment_plans_family_member_id");
+
+                    b.HasIndex("ClinicId", "Status")
+                        .HasDatabaseName("ix_treatment_plans_clinic_id_status");
+
+                    b.HasIndex("PatientUserId", "ClinicId", "CreatedAt")
+                        .HasDatabaseName("ix_treatment_plans_patient_user_id_clinic_id_created_at");
+
+                    b.ToTable("treatment_plans", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlanItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_ar");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_en");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<decimal>("PriceEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("price_egp");
+
+                    b.Property<Guid>("ProcedureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("procedure_id");
+
+                    b.Property<int>("Quantity")
+                        .HasColumnType("integer")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("StageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("stage_id");
+
+                    b.Property<string>("Surfaces")
+                        .HasMaxLength(6)
+                        .HasColumnType("character varying(6)")
+                        .HasColumnName("surfaces");
+
+                    b.Property<int?>("Tooth")
+                        .HasColumnType("integer")
+                        .HasColumnName("tooth");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_treatment_plan_items");
+
+                    b.HasIndex("ProcedureId")
+                        .HasDatabaseName("ix_treatment_plan_items_procedure_id");
+
+                    b.HasIndex("StageId", "Tooth")
+                        .HasDatabaseName("ix_treatment_plan_items_stage_id_tooth");
+
+                    b.ToTable("treatment_plan_items", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_treatment_plan_items_quantity", "quantity BETWEEN 1 AND 50");
+
+                            t.HasCheckConstraint("ck_treatment_plan_items_tooth", "tooth IS NULL OR tooth BETWEEN 11 AND 85");
+                        });
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlanStage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_treatment_plan_stages");
+
+                    b.HasIndex("PlanId", "SortOrder")
+                        .HasDatabaseName("ix_treatment_plan_stages_plan_id_sort_order");
+
+                    b.ToTable("treatment_plan_stages", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4445,19 +4648,64 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_tooth_entries_users_patient_user_id");
                 });
 
-            modelBuilder.Entity("Moonlight.Api.Domain.User", b =>
+            modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlan", b =>
                 {
-                    b.HasOne("Moonlight.Api.Domain.City", null)
+                    b.HasOne("Moonlight.Api.Domain.User", null)
                         .WithMany()
-                        .HasForeignKey("CityId")
+                        .HasForeignKey("CreatedByUserId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_users_cities_city_id");
+                        .IsRequired()
+                        .HasConstraintName("fk_treatment_plans_users_created_by_user_id");
 
-                    b.HasOne("Moonlight.Api.Domain.Governorate", null)
+                    b.HasOne("Moonlight.Api.Domain.Doctor", null)
                         .WithMany()
-                        .HasForeignKey("GovernorateId")
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_treatment_plans_doctors_doctor_id");
+
+                    b.HasOne("Moonlight.Api.Domain.FamilyMember", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyMemberId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_users_governorates_governorate_id");
+                        .HasConstraintName("fk_treatment_plans_family_members_family_member_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_treatment_plans_users_patient_user_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlanItem", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.ClinicProcedure", null)
+                        .WithMany()
+                        .HasForeignKey("ProcedureId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_treatment_plan_items_clinic_procedures_procedure_id");
+
+                    b.HasOne("Moonlight.Api.Domain.TreatmentPlanStage", "Stage")
+                        .WithMany("Items")
+                        .HasForeignKey("StageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_treatment_plan_items_treatment_plan_stages_stage_id");
+
+                    b.Navigation("Stage");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlanStage", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.TreatmentPlan", "Plan")
+                        .WithMany("Stages")
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_treatment_plan_stages_treatment_plans_plan_id");
+
+                    b.Navigation("Plan");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.User", b =>
@@ -4539,6 +4787,16 @@ namespace Moonlight.Api.Infrastructure.Migrations
             modelBuilder.Entity("Moonlight.Api.Domain.Coupon", b =>
                 {
                     b.Navigation("Clinics");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlan", b =>
+                {
+                    b.Navigation("Stages");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlanStage", b =>
+                {
+                    b.Navigation("Items");
                 });
 #pragma warning restore 612, 618
         }
