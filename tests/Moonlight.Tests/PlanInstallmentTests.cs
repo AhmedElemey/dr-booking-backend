@@ -63,14 +63,16 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
         var split = await DoctorSession.PostAsync($"{Installments(planId)}/split", new { count = 3, everyDays = 30, firstDueOn = "2027-01-10" });
         var firstId = split["installments"][0].GetProperty("id").GetGuid();
 
-        var paid = await Staff.PostAsync($"{Installments(planId)}/{firstId}/payments", new { amountEgp = 400, method = "Cash" });
+        var paid = await Staff.PostAsync($"{Installments(planId)}/{firstId}/payments", new { amountEgp = 400, method = "InstaPay", referenceNumber = "TRX-9911" });
         Assert.Equal(200, paid.StatusCode);
         Assert.Equal(400m, paid["paidEgp"].GetDecimal());
         Assert.Equal(2600m, paid["remainingEgp"].GetDecimal());
         var installment = paid["installments"][0];
         Assert.Equal(400m, installment.GetProperty("paidEgp").GetDecimal());
         Assert.Equal(600m, installment.GetProperty("remainingEgp").GetDecimal());
-        Assert.Equal("Cash", installment.GetProperty("payments")[0].GetProperty("method").GetString());
+        Assert.Equal("InstaPay", installment.GetProperty("payments")[0].GetProperty("method").GetString());
+        Assert.Equal("TRX-9911", installment.GetProperty("payments")[0].GetProperty("referenceNumber").GetString());
+        Assert.Equal("Recorded", installment.GetProperty("payments")[0].GetProperty("status").GetString());
 
         // More than the installment still owes is refused, and nothing is written.
         var tooMuch = await Staff.PostAsync($"{Installments(planId)}/{firstId}/payments", new { amountEgp = 700 });
@@ -85,22 +87,64 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(2600m, only.GetProperty("remainingEgp").GetDecimal());
     }
 
+    // A mistake is cancelled, not deleted: the row stays with its reason, and only the clinic admin may do it.
     [Fact]
-    public async Task A_mistaken_payment_can_be_taken_back()
+    public async Task A_mistaken_payment_is_cancelled_by_the_admin_with_a_reason_and_the_row_stays()
     {
         Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
         var (_, _, planId) = await PlanAsync(priceEgp: 1000m);
         var added = await DoctorSession.PostAsync(Installments(planId), new { installments = new object[] { new { amountEgp = 1000, dueOn = "2027-02-01" } } });
         Assert.Equal(200, added.StatusCode);
         var installmentId = added["installments"][0].GetProperty("id").GetGuid();
-        var paid = await Staff.PostAsync($"{Installments(planId)}/{installmentId}/payments", new { amountEgp = 1000 });
+        var paid = await Staff.PostAsync($"{Installments(planId)}/{installmentId}/payments", new { amountEgp = 1000, method = "Wallet", referenceNumber = "W-77" });
         var paymentId = paid["installments"][0].GetProperty("payments")[0].GetProperty("id").GetGuid();
 
-        var undone = await Staff.DeleteAsync($"{Installments(planId)}/{installmentId}/payments/{paymentId}");
-        Assert.Equal(200, undone.StatusCode);
-        Assert.Equal(0m, undone["paidEgp"].GetDecimal());
-        Assert.Equal(1000m, undone["remainingEgp"].GetDecimal());
-        Assert.Equal(0, undone["installments"][0].GetProperty("payments").GetArrayLength());
+        var cancel = $"{Installments(planId)}/{installmentId}/payments/{paymentId}/cancel";
+
+        // The desk records the money; only the clinic admin cancels it.
+        Assert.Equal(403, (await Staff.PostAsync(cancel, new { reason = "double entry" })).StatusCode);
+        Assert.Equal(403, (await DoctorSession.PostAsync(cancel, new { reason = "double entry" })).StatusCode);
+
+        // The reason is part of the record, so it cannot be left out.
+        var noReason = await ClinicAdmin.PostAsync(cancel, new { });
+        Assert.Equal(400, noReason.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", noReason.Code);
+
+        var cancelled = await ClinicAdmin.PostAsync(cancel, new { reason = "double entry" });
+        Assert.Equal(200, cancelled.StatusCode);
+        Assert.Equal(0m, cancelled["paidEgp"].GetDecimal());
+        Assert.Equal(1000m, cancelled["remainingEgp"].GetDecimal());
+        var row = cancelled["installments"][0].GetProperty("payments")[0];
+        Assert.Equal("Cancelled", row.GetProperty("status").GetString());
+        Assert.Equal("double entry", row.GetProperty("cancelReason").GetString());
+        Assert.Equal("W-77", row.GetProperty("referenceNumber").GetString());
+
+        // A cancelled payment is money that is not in hand, and the report says so.
+        var today = DateOnly.FromDateTime(Now).ToString("yyyy-MM-dd");
+        var revenue = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}");
+        Assert.Equal(200, revenue.StatusCode);
+        Assert.Equal(0m, revenue["totals"].GetProperty("planWalletEgp").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Plan_money_reaches_the_revenue_report_split_by_the_way_it_came_in()
+    {
+        Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
+        var (_, _, planId) = await PlanAsync(priceEgp: 3000m);
+        var split = await DoctorSession.PostAsync($"{Installments(planId)}/split", new { count = 2, everyDays = 30, firstDueOn = DateOnly.FromDateTime(Now).ToString("yyyy-MM-dd") });
+        var first = split["installments"][0].GetProperty("id").GetGuid();
+        var second = split["installments"][1].GetProperty("id").GetGuid();
+        Assert.Equal(200, (await Staff.PostAsync($"{Installments(planId)}/{first}/payments", new { amountEgp = 500, method = "Cash" })).StatusCode);
+        Assert.Equal(200, (await Staff.PostAsync($"{Installments(planId)}/{second}/payments", new { amountEgp = 300, method = "InstaPay", referenceNumber = "TRX-1" })).StatusCode);
+
+        var today = DateOnly.FromDateTime(Now).ToString("yyyy-MM-dd");
+        var revenue = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}");
+        Assert.Equal(200, revenue.StatusCode);
+        var totals = revenue["totals"];
+        Assert.Equal(500m, totals.GetProperty("planCashEgp").GetDecimal());
+        Assert.Equal(300m, totals.GetProperty("planInstaPayEgp").GetDecimal());
+        Assert.Equal(0m, totals.GetProperty("planWalletEgp").GetDecimal());
+        Assert.Equal(800m, totals.GetProperty("collectedEgp").GetDecimal());
     }
 
     [Fact]

@@ -1,5 +1,4 @@
 ﻿using System;
-
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -47,10 +46,15 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     installment_id = table.Column<Guid>(type: "uuid", nullable: false),
                     amount_egp = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: false),
                     method = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                    reference_number = table.Column<string>(type: "text", nullable: true),
                     paid_on = table.Column<DateOnly>(type: "date", nullable: false),
                     note = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: true),
                     recorded_by_user_id = table.Column<Guid>(type: "uuid", nullable: false),
-                    created_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+                    created_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                    status = table.Column<int>(type: "integer", nullable: false),
+                    cancelled_at = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    cancelled_by_user_id = table.Column<Guid>(type: "uuid", nullable: true),
+                    cancel_reason = table.Column<string>(type: "text", nullable: true)
                 },
                 constraints: table =>
                 {

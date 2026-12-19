@@ -43,8 +43,12 @@ public sealed record BookingsReportDto(
     BookingBySourceDto BySource,
     IReadOnlyList<BookingNoShowReasonDto> NoShowByReason);
 
-// Collected is split by the way the money came in, so a clinic that takes InstaPay or wallet payments does not read them
-// as cash. Online is the provider's money; the other three are what the desk wrote down.
+/// <summary>
+/// The clinic's money for the period. <c>CollectedEgp</c> is every payment that still stands, the visit payments and the
+/// treatment-plan installments together. The visit money is split by the way it came in (Online is the provider's money;
+/// Cash, InstaPay and Wallet are what the desk wrote down), and the plan money carries its own three columns so it is
+/// never read as cash the clinic holds (Ahmed, Dec 19, 2026).
+/// </summary>
 public sealed record RevenueTotalsDto(
     decimal ExpectedEgp,
     decimal CollectedEgp,
@@ -52,12 +56,30 @@ public sealed record RevenueTotalsDto(
     decimal CashEgp,
     decimal DiscountsEgp,
     decimal RefundsEgp,
-    decimal InstaPayEgp = 0,
-    decimal WalletEgp = 0);
+    decimal InstaPayEgp = 0m,
+    decimal WalletEgp = 0m,
+    decimal PlanCashEgp = 0m,
+    decimal PlanInstaPayEgp = 0m,
+    decimal PlanWalletEgp = 0m);
 
-public sealed record RevenuePeriodDto(string Period, decimal ExpectedEgp, decimal CollectedEgp);
+// The period's money the same way, and the doctor's too, so the series and the by-doctor rows add up to the totals
+// instead of leaving the plan money only in the summary line.
+public sealed record RevenuePeriodDto(
+    string Period,
+    decimal ExpectedEgp,
+    decimal CollectedEgp,
+    decimal PlanCashEgp = 0m,
+    decimal PlanInstaPayEgp = 0m,
+    decimal PlanWalletEgp = 0m);
 
-public sealed record RevenueByDoctorDto(Guid DoctorId, string Name, decimal ExpectedEgp, decimal CollectedEgp);
+public sealed record RevenueByDoctorDto(
+    Guid DoctorId,
+    string Name,
+    decimal ExpectedEgp,
+    decimal CollectedEgp,
+    decimal PlanCashEgp = 0m,
+    decimal PlanInstaPayEgp = 0m,
+    decimal PlanWalletEgp = 0m);
 
 public sealed record RevenueReportDto(RevenueTotalsDto Totals, IReadOnlyList<RevenuePeriodDto> Series, IReadOnlyList<RevenueByDoctorDto> ByDoctor);
 
@@ -132,29 +154,78 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
         var paid = await paymentsQuery.Where(p => (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunded || p.Status == PaymentStatus.Refunding) && p.PaidAt >= start && p.PaidAt < end).ToListAsync(ct);
         var refunded = await paymentsQuery.Where(p => p.Status == PaymentStatus.Refunded && p.RefundedAt >= start && p.RefundedAt < end).ToListAsync(ct);
 
+        // Plan installments are money the clinic took too, and they follow the same doctor scoping the visits use: a plan
+        // belongs to the doctor named on it, so the doctor filter picks that doctor's plans, and a doctor who is not the
+        // clinic admin reads only his own. A cancelled payment keeps its row but is not money in (Ahmed, Dec 19, 2026).
+        var planQuery = db.TreatmentPlanPayments.AsNoTracking()
+            .Where(p => p.ClinicId == scope.ClinicId && p.Status == PlanPaymentStatus.Recorded
+                && p.PaidOn >= fromDate && p.PaidOn <= toDate);
+        if (doctorId is { } onlyDoctor)
+        {
+            planQuery = planQuery.Where(p => p.Installment!.Plan!.DoctorId == onlyDoctor);
+        }
+
+        if (scope.OwnDoctorId is { } ownDoctor)
+        {
+            planQuery = planQuery.Where(p => p.Installment!.Plan!.DoctorId == ownDoctor);
+        }
+
+        var planPaid = await planQuery
+            .Select(p => new { p.AmountEgp, p.Method, p.PaidOn, DoctorId = p.Installment!.Plan!.DoctorId })
+            .ToListAsync(ct);
+        var planDoctorIds = planPaid.Where(p => p.DoctorId is not null).Select(p => p.DoctorId!.Value).Distinct().ToList();
+        var planDoctorNames = new Dictionary<Guid, string>();
+        if (planDoctorIds.Count > 0)
+        {
+            var planDoctors = await db.Doctors.AsNoTracking().Where(d => planDoctorIds.Contains(d.Id))
+                .Select(d => new { d.Id, d.NameAr, d.NameEn }).ToListAsync(ct);
+            planDoctorNames = planDoctors.ToDictionary(d => d.Id, d => lang.Pick(d.NameAr, d.NameEn));
+        }
+
         var completed = rows.Where(r => r.Status == AppointmentStatus.Completed).ToList();
         var totals = new RevenueTotalsDto(
             completed.Sum(r => r.Total),
-            paid.Sum(p => p.AmountEgp),
+            paid.Sum(p => p.AmountEgp) + planPaid.Sum(p => p.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.Online).Sum(p => p.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.Cash).Sum(p => p.AmountEgp),
             rows.Where(r => r.Status != AppointmentStatus.Cancelled).Sum(r => r.Discount),
             refunded.Sum(p => p.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.InstaPay).Sum(p => p.AmountEgp),
-            paid.Where(p => p.Method == PaymentMethod.Wallet).Sum(p => p.AmountEgp));
+            paid.Where(p => p.Method == PaymentMethod.Wallet).Sum(p => p.AmountEgp),
+            planPaid.Where(p => p.Method == PlanPaymentMethod.Cash).Sum(p => p.AmountEgp),
+            planPaid.Where(p => p.Method == PlanPaymentMethod.InstaPay).Sum(p => p.AmountEgp),
+            planPaid.Where(p => p.Method == PlanPaymentMethod.Wallet).Sum(p => p.AmountEgp));
 
-        var series = Periods(fromDate, toDate, groupBy).Select(p => new RevenuePeriodDto(
-            p,
-            completed.Where(r => PeriodOf(r.Date, groupBy) == p).Sum(r => r.Total),
-            paid.Where(x => PeriodOf(ClinicTime.LocalDate(x.PaidAt!.Value, zone), groupBy) == p).Sum(x => x.AmountEgp))).ToList();
+        var series = Periods(fromDate, toDate, groupBy).Select(p =>
+        {
+            var planInPeriod = planPaid.Where(x => PeriodOf(x.PaidOn, groupBy) == p).ToList();
+            return new RevenuePeriodDto(
+                p,
+                completed.Where(r => PeriodOf(r.Date, groupBy) == p).Sum(r => r.Total),
+                paid.Where(x => PeriodOf(ClinicTime.LocalDate(x.PaidAt!.Value, zone), groupBy) == p).Sum(x => x.AmountEgp)
+                    + planInPeriod.Sum(x => x.AmountEgp),
+                planInPeriod.Where(x => x.Method == PlanPaymentMethod.Cash).Sum(x => x.AmountEgp),
+                planInPeriod.Where(x => x.Method == PlanPaymentMethod.InstaPay).Sum(x => x.AmountEgp),
+                planInPeriod.Where(x => x.Method == PlanPaymentMethod.Wallet).Sum(x => x.AmountEgp));
+        }).ToList();
 
-        var byDoctor = rows.Select(r => (DoctorId: r.DoctorId, DoctorName: r.DoctorName)).Concat(paid.Select(p => (DoctorId: p.Appointment!.Slot!.DoctorId, DoctorName: Name(p.Appointment.Slot.Doctor!)))).Distinct()
+        var byDoctor = rows.Select(r => (DoctorId: r.DoctorId, DoctorName: r.DoctorName))
+            .Concat(paid.Select(p => (DoctorId: p.Appointment!.Slot!.DoctorId, DoctorName: Name(p.Appointment.Slot.Doctor!))))
+            .Concat(planPaid.Where(p => p.DoctorId is { } id && planDoctorNames.ContainsKey(id)).Select(p => (DoctorId: p.DoctorId!.Value, DoctorName: planDoctorNames[p.DoctorId!.Value])))
+            .Distinct()
             .GroupBy(x => x.DoctorId).Select(g => g.First())
-            .Select(x => new RevenueByDoctorDto(
-                x.DoctorId,
-                x.DoctorName,
-                completed.Where(r => r.DoctorId == x.DoctorId).Sum(r => r.Total),
-                paid.Where(p => p.Appointment!.Slot!.DoctorId == x.DoctorId).Sum(p => p.AmountEgp)))
+            .Select(x =>
+            {
+                var planOfDoctor = planPaid.Where(p => p.DoctorId == x.DoctorId).ToList();
+                return new RevenueByDoctorDto(
+                    x.DoctorId,
+                    x.DoctorName,
+                    completed.Where(r => r.DoctorId == x.DoctorId).Sum(r => r.Total),
+                    paid.Where(p => p.Appointment!.Slot!.DoctorId == x.DoctorId).Sum(p => p.AmountEgp) + planOfDoctor.Sum(p => p.AmountEgp),
+                    planOfDoctor.Where(p => p.Method == PlanPaymentMethod.Cash).Sum(p => p.AmountEgp),
+                    planOfDoctor.Where(p => p.Method == PlanPaymentMethod.InstaPay).Sum(p => p.AmountEgp),
+                    planOfDoctor.Where(p => p.Method == PlanPaymentMethod.Wallet).Sum(p => p.AmountEgp));
+            })
             .OrderByDescending(x => x.CollectedEgp).ThenBy(x => x.Name, StringComparer.Ordinal).ToList();
         return new RevenueReportDto(totals, series, byDoctor);
     }
@@ -180,11 +251,17 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, L
 
     public static byte[] ToCsv(RevenueReportDto report)
     {
-        var lines = new List<string> { "period,expectedEgp,collectedEgp,onlineEgp,cashEgp,instapayEgp,walletEgp,refundsEgp" };
-        lines.AddRange(report.Series.Select(s => string.Join(',', Csv(s.Period), Money(s.ExpectedEgp), Money(s.CollectedEgp))));
+        // Both splits travel in one row per period: the visits' money by the way it came in, and the plan money the same
+        // way. The visit methods are left empty per period because the series does not break them out; the total row
+        // carries all of them.
+        var lines = new List<string> { "period,expectedEgp,collectedEgp,onlineEgp,cashEgp,instapayEgp,walletEgp,refundsEgp,planCashEgp,planInstaPayEgp,planWalletEgp" };
+        lines.AddRange(report.Series.Select(s => string.Join(',', Csv(s.Period), Money(s.ExpectedEgp), Money(s.CollectedEgp),
+            string.Empty, string.Empty, string.Empty, string.Empty, string.Empty,
+            Money(s.PlanCashEgp), Money(s.PlanInstaPayEgp), Money(s.PlanWalletEgp))));
         lines.Add(string.Join(',', "total", Money(report.Totals.ExpectedEgp), Money(report.Totals.CollectedEgp),
             Money(report.Totals.OnlineEgp), Money(report.Totals.CashEgp), Money(report.Totals.InstaPayEgp),
-            Money(report.Totals.WalletEgp), Money(report.Totals.RefundsEgp)));
+            Money(report.Totals.WalletEgp), Money(report.Totals.RefundsEgp), Money(report.Totals.PlanCashEgp),
+            Money(report.Totals.PlanInstaPayEgp), Money(report.Totals.PlanWalletEgp)));
         return Encode(lines);
     }
 
