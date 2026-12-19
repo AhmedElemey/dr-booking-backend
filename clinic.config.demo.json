@@ -51,6 +51,7 @@
     "publicPrices": true,
     "teamManagement": false,
     "clinicFinance": false,
+    "customPermissions": false,
     "dentalPlans": false,
     "dentalInstallments": false
   }

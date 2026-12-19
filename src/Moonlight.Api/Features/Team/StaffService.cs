@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Team;
@@ -11,11 +12,11 @@ namespace Moonlight.Api.Features.Team;
 /// The clinic's staff records. Every route here is clinic-admin only, so salary and phone never reach a reception user, a
 /// doctor or the person themselves. The salary is stored, never computed: no advances, no deductions, no payslips.
 /// </summary>
-public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, TimeProvider clock)
+public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, PermissionService permissions, TimeProvider clock)
 {
     public async Task<PagedResult<StaffDto>> ListAsync(string? status, string? q, PageRequest page, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var clinicId = scope.ClinicId;
 
         var query = db.StaffMembers.Where(s => s.ClinicId == clinicId);
@@ -43,13 +44,13 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
 
     public async Task<StaffDto> GetAsync(Guid id, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         return ToDto(await RequireStaffAsync(id, ct));
     }
 
     public async Task<StaffDto> CreateAsync(CreateStaffDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var clinicId = scope.ClinicId;
         var today = await ClinicTodayAsync(ct);
 
@@ -99,8 +100,9 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
 
     public async Task<StaffDto> UpdateAsync(Guid id, UpdateStaffDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var staff = await RequireStaffAsync(id, ct);
+        await RequireMayTouchAsync(staff, ct);
         var today = await ClinicTodayAsync(ct);
         var before = Snapshot(staff);
 
@@ -194,8 +196,9 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
     /// <summary>Work ended: the record stays, with its history, and nothing about advances is touched (there are none yet).</summary>
     public async Task<StaffDto> EndAsync(Guid id, EndStaffDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var staff = await RequireStaffAsync(id, ct);
+        await RequireMayTouchAsync(staff, ct);
         var today = await ClinicTodayAsync(ct);
         var endedOn = request.EndedOn ?? today;
 
@@ -227,8 +230,9 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
 
     public async Task<StaffDto> ReactivateAsync(Guid id, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var staff = await RequireStaffAsync(id, ct);
+        await RequireMayTouchAsync(staff, ct);
 
         var before = Snapshot(staff);
         var now = clock.GetUtcNow().UtcDateTime;
@@ -243,8 +247,9 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
     /// <summary>Point a staff record at the account that person signs in with. A membership of another clinic is not found.</summary>
     public async Task<StaffDto> LinkAsync(Guid id, LinkStaffDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var staff = await RequireStaffAsync(id, ct);
+        await RequireMayTouchAsync(staff, ct);
         var clinicId = staff.ClinicId;
 
         if (request.MembershipId is not { } membershipId)
@@ -285,8 +290,9 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
 
     public async Task<StaffDto> UnlinkAsync(Guid id, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var staff = await RequireStaffAsync(id, ct);
+        await RequireMayTouchAsync(staff, ct);
 
         var before = Snapshot(staff);
         var now = clock.GetUtcNow().UtcDateTime;
@@ -305,9 +311,10 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
     /// </summary>
     public async Task RemoveMembershipAsync(Guid userId, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var membership = await db.Memberships.FirstOrDefaultAsync(m => m.UserId == userId && m.ClinicId == scope.ClinicId, ct)
             ?? throw ApiException.NotFound();
+        await RequireMayTouchAsync(membership, ct);
         await RemoveMembershipCoreAsync(membership, "userId", ct);
     }
 
@@ -317,7 +324,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
     /// </summary>
     public async Task RemoveMembershipOfStaffAsync(Guid staffId, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var staff = await RequireStaffAsync(staffId, ct);
         if (staff.MembershipId is not { } membershipId)
         {
@@ -326,6 +333,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
 
         var membership = await db.Memberships.FirstOrDefaultAsync(m => m.Id == membershipId && m.ClinicId == staff.ClinicId, ct)
             ?? throw ApiException.NotFound();
+        await RequireMayTouchAsync(membership, ct);
         await RemoveMembershipCoreAsync(membership, "id", ct);
     }
 
@@ -417,7 +425,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
     /// <summary>Memberships of this clinic that no staff record points at yet: who could be linked.</summary>
     public async Task<List<LinkableMembershipDto>> LinkableAsync(CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var clinicId = scope.ClinicId;
 
         var linked = db.StaffMembers
@@ -446,7 +454,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
 
     public async Task<List<SalaryHistoryDto>> SalaryHistoryAsync(Guid id, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var staff = await RequireStaffAsync(id, ct);
 
         return await db.StaffSalaryHistories
@@ -458,7 +466,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
 
     public async Task<List<AuditEntryDto>> AuditAsync(Guid id, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var staff = await RequireStaffAsync(id, ct);
 
         return await db.ClinicAuditLog
@@ -466,6 +474,34 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
             .OrderByDescending(a => a.CreatedAt).ThenBy(a => a.Id)
             .Select(a => new AuditEntryDto(a.Id, a.ActorUserId, a.Action, a.Reason, a.BeforeJson, a.AfterJson, a.CreatedAt))
             .ToListAsync(ct);
+    }
+
+    // An admin's record is the owner's. Changing it, ending it, linking or unlinking it, or removing the membership it
+    // points at, needs the admin flag itself and not team.edit (Ahmed, Dec 19, 2026): a member the owner trusted with the
+    // team screen must not be able to touch the owner's own row. Everyone else's record is team.edit's.
+    private async Task RequireMayTouchAsync(StaffMember staff, CancellationToken ct)
+    {
+        if (staff.MembershipId is not { } membershipId)
+        {
+            return;
+        }
+
+        var isAdminRecord = await db.Memberships.AsNoTracking()
+            .AnyAsync(m => m.Id == membershipId && m.ClinicId == staff.ClinicId && m.IsClinicAdmin, ct);
+        if (isAdminRecord && !scope.IsClinicAdmin)
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+    }
+
+    private Task RequireMayTouchAsync(Membership membership, CancellationToken ct)
+    {
+        if (membership.IsClinicAdmin && !scope.IsClinicAdmin)
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+
+        return Task.CompletedTask;
     }
 
     // A record of another clinic is not found, never forbidden: the id must not tell anyone it exists.

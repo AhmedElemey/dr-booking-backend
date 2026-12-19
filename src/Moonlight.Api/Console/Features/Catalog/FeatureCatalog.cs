@@ -39,6 +39,7 @@ public static class FeatureCatalog
         new("workingHoursTemplates", "قوالب ساعات العمل", "Working hours templates", "قوالب جاهزة لجداول عمل الأطباء.", "Reusable working-hours templates for doctors.", "Organisation", true, false),
         new("teamManagement", "إدارة فريق العيادة", "Team management", "سجلات الموظفين والرواتب وتاريخ التغييرات.", "Staff records, salaries and their history.", "Organisation", true, false),
         new("clinicFinance", "حسابات العيادة", "Clinic finance", "تسجيل المصاريف وتقرير الفلوس الخارجة من العيادة.", "Record expenses and read what left the clinic.", "Payments", true, false),
+        new("customPermissions", "صلاحيات مخصصة", "Custom permissions", "صاحب العيادة يحدد لكل دور ولكل عضو ما يراه وما يعدله، والخادم هو اللي يتحقق.", "The clinic's owner sets what each role and each member sees and edits, and the server enforces it.", "Organisation", true, false),
         new("dentalPlans", "خطة علاج الأسنان", "Dental treatment plans", "خطة علاج على مراحل، بأسعار من قائمة إجراءات العيادة.", "Staged treatment plans, priced from the clinic's own list.", "Dental", true, false),
         new("dentalInstallments", "أقساط خطة العلاج", "Treatment plan installments", "تقسيم خطة العلاج إلى أقساط ومتابعة المدفوع والمتبقي.", "Split a treatment plan into installments and track what is paid and what is left.", "Dental", true, false),
         new("patientRecords", "ملفات المرضى", "Patient records", "سجل طبي لكل مريض.", "A medical record for every patient.", "Records", true, false),
@@ -51,6 +52,7 @@ public static class FeatureCatalog
             "Works out of the box with Jitsi; no keys needed."),
         new("familyAccounts", "حسابات العائلة", "Family accounts", "حجز مواعيد لأفراد العائلة من حساب واحد.", "Book for family members from one account.", "Booking", true, false),
         new("dentalChart", "مخطط الأسنان", "Dental chart", "مخطط أسنان المريض داخل ملفه. صاحب العيادة يقدر يفتحه ويقفله لعيادته، والكونسول يقدر يقفله على مستوى المنصة.", "The patient's dental chart inside the file. The clinic owner opens or closes it for his clinic; the console can still close it platform-wide.", "Records", true, false),
+        new("inventory", "المخزون", "Inventory", "الخامات والكميات وحد التنبيه والصرف.", "Materials, quantities, a low-stock threshold and what was used.", "Records", true, false),
         new("insurance", "التأمين الطبي", "Insurance", "قبول شركات التأمين الطبي.", "Accept insurance providers.", "Payments", true, false),
     ];
 

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Team;
 using Moonlight.Api.Infrastructure;
 
@@ -18,6 +19,7 @@ public sealed class AttendanceService(
     MoonlightDbContext db,
     DashboardScope scope,
     CurrentUser current,
+    PermissionService permissions,
     TimeProvider clock)
 {
     /// <summary>How far back a report may look in one request.</summary>
@@ -52,27 +54,27 @@ public sealed class AttendanceService(
     /// <summary>The report for one person, or for everyone still working at the clinic.</summary>
     public async Task<List<StaffAttendanceDto>> ReportForClinicAsync(DateOnly? from, DateOnly? to, Guid? staffMemberId, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var (start, end) = await RangeAsync(from, to, ct);
         return await ReportAsync(start, end, staffMemberId, ct);
     }
 
     public async Task<AttendanceEntryDto> CheckInForAsync(Guid staffMemberId, string? note, DateTimeOffset? at, string? reason, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         return await CheckInAsync(await RequireStaffAsync(staffMemberId, ct), note, at, reason, ct);
     }
 
     public async Task<AttendanceEntryDto> CheckOutForAsync(Guid staffMemberId, DateTimeOffset? at, string? reason, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         return await CheckOutAsync(await RequireStaffAsync(staffMemberId, ct), at, reason, ct);
     }
 
     /// <summary>The schedule in force today, or the newest one on record when none is in force yet.</summary>
     public async Task<WorkScheduleDto> GetScheduleAsync(Guid staffMemberId, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var staff = await RequireStaffAsync(staffMemberId, ct);
         var today = await ClinicTodayAsync(ct);
         var schedule = await ScheduleInForceAsync(staff.Id, today, ct)
@@ -84,7 +86,7 @@ public sealed class AttendanceService(
     /// <summary>Set the schedule from a date. A row already on that date is rewritten, so one date holds one schedule.</summary>
     public async Task<WorkScheduleDto> SetScheduleAsync(Guid staffMemberId, SetWorkScheduleDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var staff = await RequireStaffAsync(staffMemberId, ct);
         var today = await ClinicTodayAsync(ct);
         var errors = new ValidationErrors();

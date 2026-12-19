@@ -37,6 +37,8 @@
     "publicPrices": true,
     "teamManagement": false,
     "clinicFinance": false,
+    "inventory": false,
+    "customPermissions": false,
     "dentalPlans": false,
     "dentalInstallments": false,
     "dentalChart": true

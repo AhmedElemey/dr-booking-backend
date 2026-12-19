@@ -140,6 +140,12 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/dashboard/appointments/{id}/insurance",
         "GET /api/v1/dashboard/clinic/features",
         "PUT /api/v1/dashboard/clinic/features",
+        "GET /api/v1/dashboard/inventory/items",
+        "POST /api/v1/dashboard/inventory/items",
+        "PUT /api/v1/dashboard/inventory/items/{id}",
+        "POST /api/v1/dashboard/inventory/items/{id}/movements",
+        "GET /api/v1/dashboard/inventory/items/{id}/movements",
+        "POST /api/v1/dashboard/inventory/items/{id}/purchase",
         "GET /api/v1/dashboard/patients",
         "GET /api/v1/dashboard/patients/balances",
         "GET /api/v1/dashboard/patients/{userId}",
@@ -201,6 +207,10 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
     // Every endpoint of docs/TEAM.md (clinic team management).
     public static readonly string[] TeamEndpoints =
     [
+        "GET /api/v1/dashboard/permissions",
+        "GET /api/v1/dashboard/permissions/me",
+        "PUT /api/v1/dashboard/permissions/roles/{role}",
+        "PUT /api/v1/dashboard/permissions/members/{userId}",
         "GET /api/v1/dashboard/staff",
         "POST /api/v1/dashboard/staff",
         "GET /api/v1/dashboard/staff/{id}",
