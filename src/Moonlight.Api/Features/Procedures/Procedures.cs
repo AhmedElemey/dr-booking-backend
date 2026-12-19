@@ -8,6 +8,7 @@ using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Team;
 using Moonlight.Api.Infrastructure;
 
@@ -25,7 +26,7 @@ public sealed record ProcedureInputDto(string? NameAr, string? NameEn, decimal? 
 /// The clinic's own price list: one price per treatment for the whole clinic. The doctor reads it, the clinic admin
 /// changes it (Ahmed, Dec 19, 2026), and every change is written down in the clinic's audit trail.
 /// </summary>
-public sealed class ProcedureService(MoonlightDbContext db, CurrentUser current, DashboardScope scope, TimeProvider clock)
+public sealed class ProcedureService(MoonlightDbContext db, CurrentUser current, DashboardScope scope, PermissionService permissions, TimeProvider clock)
 {
     public async Task<List<ProcedureDto>> ListAsync(CancellationToken ct)
     {
@@ -41,7 +42,7 @@ public sealed class ProcedureService(MoonlightDbContext db, CurrentUser current,
 
     public async Task<ProcedureDto> CreateAsync(ProcedureInputDto request, CancellationToken ct)
     {
-        await EnsureAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.ProceduresEdit, ct);
         var clinicId = scope.ClinicId;
         var (nameAr, nameEn, price) = Validate(request, creating: true);
         var now = clock.GetUtcNow().UtcDateTime;
@@ -64,7 +65,7 @@ public sealed class ProcedureService(MoonlightDbContext db, CurrentUser current,
 
     public async Task<ProcedureDto> UpdateAsync(Guid id, ProcedureInputDto request, CancellationToken ct)
     {
-        await EnsureAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.ProceduresEdit, ct);
         var procedure = await db.ClinicProcedures.FirstOrDefaultAsync(p => p.Id == id && p.ClinicId == scope.ClinicId, ct)
             ?? throw ApiException.NotFound();
         var before = ToDto(procedure);
@@ -78,15 +79,6 @@ public sealed class ProcedureService(MoonlightDbContext db, CurrentUser current,
         db.ClinicAuditLog.Add(ClinicAudit.Record(procedure.ClinicId, current.Id, ClinicAudit.ProcedureEntity, procedure.Id, "updated", procedure.UpdatedAt, before, ToDto(procedure)));
         await db.SaveChangesAsync(ct);
         return ToDto(procedure);
-    }
-
-    private async Task EnsureAdminAsync(CancellationToken ct)
-    {
-        // The price list is the clinic's money: the owner (or an admin he named) changes it, a doctor only reads it.
-        if (!await db.IsClinicAdminAsync(current.Id, scope.ClinicId, ct))
-        {
-            throw new ApiException(ErrorCodes.Forbidden);
-        }
     }
 
     private static (string? NameAr, string? NameEn, decimal? Price) Validate(ProcedureInputDto request, bool creating)
@@ -119,13 +111,15 @@ public sealed class ProcedureService(MoonlightDbContext db, CurrentUser current,
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
 public class DashboardProceduresController(ProcedureService procedures) : ControllerBase
 {
-    /// <summary>The clinic's price list, in the order the clinic reads it: every treatment, active or not.</summary>
+    /// <summary>The clinic's price list, in the order the clinic reads it: every treatment, active or not. Needs <c>procedures.view</c>.</summary>
     [HttpGet("procedures")]
+    [RequirePermission(PermissionKeys.ProceduresView)]
     [ProducesResponseType(typeof(List<ProcedureDto>), StatusCodes.Status200OK)]
     public Task<List<ProcedureDto>> List(CancellationToken ct) => procedures.ListAsync(ct);
 
-    /// <summary>Add a treatment and its price. Clinic admin only (403 for a doctor and for reception).</summary>
+    /// <summary>Add a treatment and its price. Needs <c>procedures.edit</c>: the owner holds it, a doctor and reception do not until he grants it.</summary>
     [HttpPost("procedures")]
+    [RequirePermission(PermissionKeys.ProceduresEdit)]
     [ProducesResponseType(typeof(ProcedureDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
@@ -135,8 +129,9 @@ public class DashboardProceduresController(ProcedureService procedures) : Contro
         return Created($"/api/v1/dashboard/procedures/{created.Id}", created);
     }
 
-    /// <summary>Change a treatment's names, price or order, or take it off the list. Clinic admin only.</summary>
+    /// <summary>Change a treatment's names, price or order, or take it off the list. Needs <c>procedures.edit</c>.</summary>
     [HttpPut("procedures/{id:guid}")]
+    [RequirePermission(PermissionKeys.ProceduresEdit)]
     [ProducesResponseType(typeof(ProcedureDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
