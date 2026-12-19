@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Finance;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Infrastructure;
 
@@ -51,7 +52,13 @@ public sealed record LabOrderExpenseDto(Guid? CategoryId, DateOnly? SpentOn, str
 /// The work a clinic sends to a dental lab. The desk writes an order down, moves it to the lab, marks it back and fitted,
 /// or drops it. A doctor sees the orders of their own patients; the clinic's staff sees all of them.
 /// </summary>
-public sealed class LabOrderService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, Language lang, TimeProvider clock)
+public sealed class LabOrderService(
+    MoonlightDbContext db,
+    DashboardScope scope,
+    CurrentUser current,
+    Language lang,
+    ExpenseService expenses,
+    TimeProvider clock)
 {
     /// <summary>The category an order's cost lands in, the first time one records it.</summary>
     private const string LabsCategory = "معامل";
@@ -167,6 +174,8 @@ public sealed class LabOrderService(MoonlightDbContext db, DashboardScope scope,
             throw new ApiException(ErrorCodes.InvalidTransition, "This order's cost is already in the clinic's expenses.");
         }
 
+        // The five categories a clinic starts with come first, the way the expenses screen seeds them.
+        await expenses.EnsureCategoriesAsync(order.ClinicId, ct);
         var category = request.CategoryId is { } given
             ? await db.ClinicExpenseCategories.FirstOrDefaultAsync(c => c.Id == given && c.ClinicId == order.ClinicId, ct)
               ?? throw ApiException.NotFound()
@@ -180,6 +189,7 @@ public sealed class LabOrderService(MoonlightDbContext db, DashboardScope scope,
             AmountEgp = cost,
             SpentOn = request.SpentOn ?? ClinicTime.LocalDate(Now, zone),
             Note = string.IsNullOrWhiteSpace(request.Note) ? $"Lab order: {order.WorkType}" : request.Note.Trim(),
+            CreatedByUserId = current.Id,
             LabOrderId = order.Id,
             Status = ExpenseStatus.Recorded,
             CreatedAt = Now,

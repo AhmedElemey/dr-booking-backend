@@ -101,7 +101,13 @@ public class LabOrderTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(201, recorded.StatusCode);
         var expense = await World.WithDbAsync(d => d.ClinicExpenses.FirstAsync(x => x.LabOrderId == id));
         Assert.Equal(1200m, expense.AmountEgp);
-        var category = await World.WithDbAsync(d => d.ClinicExpenseCategories.FirstAsync(c => c.Id == expense.CategoryId));
+        Assert.Equal(ClinicAdmin.User!.Id, expense.CreatedByUserId);
+
+        // The five categories a clinic starts with are seeded first, and the labs row is the sixth.
+        var categories = await World.WithDbAsync(d => d.ClinicExpenseCategories.AsNoTracking()
+            .Where(c => c.ClinicId == Clinic.Id).ToListAsync());
+        Assert.Equal(6, categories.Count);
+        var category = Assert.Single(categories, c => c.Id == expense.CategoryId);
         Assert.Equal("معامل", category.Name);
         // The money is counted once: a second call is refused rather than writing another row.
         Assert.Equal(409, (await ClinicAdmin.PostAsync($"{Route}/{id}/expense", new { })).StatusCode);
