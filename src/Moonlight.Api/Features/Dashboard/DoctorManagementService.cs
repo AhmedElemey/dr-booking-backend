@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Insurance;
 using Moonlight.Api.Features.Team;
 using Moonlight.Api.Infrastructure;
@@ -9,7 +10,15 @@ using Moonlight.Api.Infrastructure.Storage;
 
 namespace Moonlight.Api.Features.Dashboard;
 
-public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, TimeProvider clock, IPhotoStorage storage, InsuranceService insurance, ILogger<DoctorManagementService> logger)
+public sealed class DoctorManagementService(
+    MoonlightDbContext db,
+    DashboardScope scope,
+    CurrentUser current,
+    TimeProvider clock,
+    IPhotoStorage storage,
+    InsuranceService insurance,
+    ClinicFeatureOverrides overrides,
+    ILogger<DoctorManagementService> logger)
 {
     public const int MaxPhotoBytes = 2 * 1024 * 1024;
 
@@ -158,6 +167,20 @@ public sealed class DoctorManagementService(MoonlightDbContext db, DashboardScop
             throw new ApiException(existing is null ? ErrorCodes.PhoneInUse : ErrorCodes.MembershipExists);
         }
 
+        // The same rule the console follows: a clinic's first doctor decides whether it has the dental chart, and a dentist
+        // opens it (Ahmed, Dec 19, 2026). A clinic that already had a doctor keeps what it has, and a switch the platform
+        // pinned is never reopened.
+        var firstDoctor = !await db.Doctors.AnyAsync(d => d.ClinicId == clinicId && d.Id != doctor.Id, ct);
+        var chart = await db.ClinicFeatureOverrides
+            .FirstOrDefaultAsync(o => o.ClinicId == clinicId && o.Key == FeatureKeys.DentalChart, ct);
+        if (firstDoctor && chart is not null && chart.Enabled != ReferenceData.IsDentalSpecialty(doctor.SpecialtyId))
+        {
+            chart.Enabled = ReferenceData.IsDentalSpecialty(doctor.SpecialtyId);
+            chart.UpdatedAt = clock.GetUtcNow().UtcDateTime;
+            await db.SaveChangesAsync(ct);
+        }
+
+        await overrides.RefreshAsync(ct);
         return await ToDtoAsync(doctor, ct);
     }
 
