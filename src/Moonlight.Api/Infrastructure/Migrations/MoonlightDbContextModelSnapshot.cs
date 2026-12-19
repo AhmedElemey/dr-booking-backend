@@ -626,6 +626,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Property<Guid?>("InventoryMovementId")
                         .HasColumnType("uuid")
                         .HasColumnName("inventory_movement_id");
+
                     b.Property<Guid?>("LabOrderId")
                         .HasColumnType("uuid")
                         .HasColumnName("lab_order_id");
@@ -696,6 +697,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_clinic_expenses_inventory_movement_id")
                         .HasFilter("inventory_movement_id IS NOT NULL");
+
                     b.HasIndex("LabOrderId")
                         .IsUnique()
                         .HasDatabaseName("ix_clinic_expenses_lab_order_id")
@@ -1590,7 +1592,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.InventoryMovement", b =>
-            modelBuilder.Entity("Moonlight.Api.Domain.LabOrder", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -1609,11 +1610,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Property<Guid>("ClinicId")
                         .HasColumnType("uuid")
                         .HasColumnName("clinic_id");
-
-                    b.Property<decimal?>("CostEgp")
-                        .HasPrecision(10, 2)
-                        .HasColumnType("numeric(10,2)")
-                        .HasColumnName("cost_egp");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1653,6 +1649,36 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasDatabaseName("ix_inventory_movements_item_id_created_at");
 
                     b.ToTable("inventory_movements", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.LabOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AppointmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appointment_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<decimal?>("CostEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("cost_egp");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
                     b.Property<Guid?>("DoctorId")
                         .HasColumnType("uuid")
                         .HasColumnName("doctor_id");
@@ -1712,6 +1738,33 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasDatabaseName("ix_lab_orders_clinic_id_status");
 
                     b.ToTable("lab_orders", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.LabOrder", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lab_orders_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_lab_orders_doctors_doctor_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", "Patient")
+                        .WithMany()
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lab_orders_users_patient_user_id");
+
+                    b.Navigation("Doctor");
+
+                    b.Navigation("Patient");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.MedicalRecordAccess", b =>
@@ -4319,7 +4372,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.InventoryItem", b =>
-            modelBuilder.Entity("Moonlight.Api.Domain.LabOrder", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.Clinic", null)
                         .WithMany()
@@ -4346,24 +4398,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_inventory_movements_inventory_items_item_id");
 
                     b.Navigation("Item");
-                        .HasConstraintName("fk_lab_orders_clinics_clinic_id");
-
-                    b.HasOne("Moonlight.Api.Domain.Doctor", "Doctor")
-                        .WithMany()
-                        .HasForeignKey("DoctorId")
-                        .OnDelete(DeleteBehavior.SetNull)
-                        .HasConstraintName("fk_lab_orders_doctors_doctor_id");
-
-                    b.HasOne("Moonlight.Api.Domain.User", "Patient")
-                        .WithMany()
-                        .HasForeignKey("PatientUserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_lab_orders_users_patient_user_id");
-
-                    b.Navigation("Doctor");
-
-                    b.Navigation("Patient");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.MedicalRecordAccess", b =>
