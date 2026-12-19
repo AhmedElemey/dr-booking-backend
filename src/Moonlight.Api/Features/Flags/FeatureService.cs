@@ -33,6 +33,8 @@ public static class FeatureKeys
 
     // What the clinic keeps on the shelf. Off unless the clinic asks for it.
     public const string Inventory = "inventory";
+    // Dental labs: the work a clinic sends out. Off unless the clinic asks for it.
+    public const string LabOrders = "labOrders";
 
     // The dental parts of the clinic, each switched on by its owner: the chart, the treatment plan and its installments
     // (Ahmed, Dec 19, 2026). A clinic that does not do dental work leaves them off.
@@ -102,6 +104,7 @@ public static class FeatureKeys
         CustomPermissions,
         DentalPlans,
         DentalInstallments,
+        LabOrders,
     ];
 }
 

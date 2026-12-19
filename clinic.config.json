@@ -40,6 +40,7 @@
     "inventory": false,
     "customPermissions": false,
     "dentalPlans": false,
-    "dentalInstallments": false
+    "dentalInstallments": false,
+    "labOrders": false
   }
 }
