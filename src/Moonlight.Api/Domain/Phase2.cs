@@ -614,6 +614,73 @@ public class ToothEntry
     public DateTime UpdatedAt { get; set; }
 }
 
+/// <summary>Where a lab order stands, from the desk writing it down to the crown coming back and going in.</summary>
+public enum LabOrderStatus
+{
+    /// <summary>Written down, not sent to the lab yet.</summary>
+    Draft,
+
+    /// <summary>At the lab.</summary>
+    Sent,
+
+    /// <summary>Back from the lab, not fitted yet.</summary>
+    Received,
+
+    /// <summary>Fitted in the patient's mouth. The end of the order.</summary>
+    Fitted,
+
+    /// <summary>Dropped: the patient changed their mind or the work was redone. Kept for the record.</summary>
+    Cancelled,
+}
+
+/// <summary>
+/// Work a clinic sends to a dental lab for one patient: what it is, which tooth, which lab, when it is due and what it
+/// costs. The lab is a name the clinic types, not a directory: the platform does not talk to labs.
+/// </summary>
+public class LabOrder
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid ClinicId { get; set; }
+
+    public Guid PatientUserId { get; set; }
+
+    public User? Patient { get; set; }
+
+    public Guid? FamilyMemberId { get; set; }
+
+    /// <summary>The doctor the work is for. Null when the desk wrote it down without one.</summary>
+    public Guid? DoctorId { get; set; }
+
+    public Doctor? Doctor { get; set; }
+
+    /// <summary>The visit it came out of, when it came out of one.</summary>
+    public Guid? AppointmentId { get; set; }
+
+    /// <summary>The tooth number, in the same numbering the chart uses. Null for work that is not on one tooth.</summary>
+    public int? Tooth { get; set; }
+
+    /// <summary>What the lab is making, in the clinic's own words (crown, bridge, denture...).</summary>
+    public required string WorkType { get; set; }
+
+    public string? LabName { get; set; }
+
+    public DateOnly? DueOn { get; set; }
+
+    public LabOrderStatus Status { get; set; } = LabOrderStatus.Draft;
+
+    /// <summary>What the lab charges, in EGP. Null when the price is not settled yet.</summary>
+    public decimal? CostEgp { get; set; }
+
+    public string? Note { get; set; }
+
+    public Guid CreatedByUserId { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    public DateTime UpdatedAt { get; set; }
+}
+
 /// <summary>Where a clinic's offer stands on the platform home screen. The coupon keeps working in booking whatever this says.</summary>
 public enum HomeOfferState
 {

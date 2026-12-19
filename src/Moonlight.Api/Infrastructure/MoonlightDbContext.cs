@@ -94,6 +94,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
 
     public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
+    public DbSet<LabOrder> LabOrders => Set<LabOrder>();
 
     public DbSet<FamilyMember> FamilyMembers => Set<FamilyMember>();
 
@@ -632,6 +633,20 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<FamilyMember>().WithMany().HasForeignKey(w => w.FamilyMemberId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<LabOrder>(e =>
+        {
+            e.Property(x => x.WorkType).HasMaxLength(120);
+            e.Property(x => x.LabName).HasMaxLength(120);
+            e.Property(x => x.Note).HasMaxLength(1000);
+            e.Property(x => x.CostEgp).HasPrecision(10, 2);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => new { x.ClinicId, x.Status });
+            e.HasIndex(x => x.PatientUserId);
+            e.HasOne(x => x.Patient).WithMany().HasForeignKey(x => x.PatientUserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Doctor).WithMany().HasForeignKey(x => x.DoctorId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(x => x.ClinicId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<FamilyMember>(e =>
         {
             e.Property(f => f.FullName).HasMaxLength(200);
@@ -875,6 +890,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<WaitingListEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<InventoryItem>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<InventoryMovement>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<LabOrder>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Coupon>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<HomeOffer>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<PatientRecordEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
