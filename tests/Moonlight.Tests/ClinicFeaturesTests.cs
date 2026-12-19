@@ -74,7 +74,8 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
         // Its first dentist opens it.
         var dentist = await platform.PostAsync($"/api/v1/admin/clinics/{newClinicId}/users", new
         {
-            phone = "+2010" + Random.Shared.Next(1000000, 9999999),
+            // An Egyptian mobile carries ten digits after +20, so the random tail is eight of them.
+            phone = "+2010" + Random.Shared.Next(10000000, 99999999),
             fullName = "دكتور أسنان",
             role = "Doctor",
             nameAr = "د. أسنان",
