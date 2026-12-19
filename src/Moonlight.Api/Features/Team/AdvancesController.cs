@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
-using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 
 namespace Moonlight.Api.Features.Team;
 
@@ -17,7 +17,7 @@ namespace Moonlight.Api.Features.Team;
 /// </summary>
 [ApiController]
 [Route("api/v1/dashboard/advances")]
-[Authorize(Policy = ClinicAdminPolicy.Name)]
+[Authorize(Roles = Roles.Dashboard)]
 [RequireFeature(FeatureKeys.TeamManagement)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
@@ -30,6 +30,8 @@ public class AdvancesController(AdvanceService advances) : ControllerBase
     /// <c>X-Total-Count</c> header.
     /// </summary>
     [HttpGet]
+
+    [RequirePermission(PermissionKeys.TeamView)]
     [ProducesResponseType(typeof(List<AdvanceDto>), StatusCodes.Status200OK)]
     public async Task<List<AdvanceDto>> List(
         Guid? staffMemberId,
@@ -47,6 +49,8 @@ public class AdvancesController(AdvanceService advances) : ControllerBase
 
     /// <summary>Hand someone an advance. The day it was given is when it counts as money out.</summary>
     [HttpPost]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(typeof(AdvanceDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -58,11 +62,15 @@ public class AdvancesController(AdvanceService advances) : ControllerBase
 
     /// <summary>What is left of each person's advances. Cancelled and fully paid ones do not appear.</summary>
     [HttpGet("balances")]
+
+    [RequirePermission(PermissionKeys.TeamView)]
     [ProducesResponseType(typeof(List<AdvanceBalanceDto>), StatusCodes.Status200OK)]
     public Task<List<AdvanceBalanceDto>> Balances(CancellationToken ct) => advances.BalancesAsync(ct);
 
     /// <summary>One advance, with what is left of it. An advance of another clinic is not found.</summary>
     [HttpGet("{id:guid}")]
+
+    [RequirePermission(PermissionKeys.TeamView)]
     [ProducesResponseType(typeof(AdvanceDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<AdvanceDto> Get(Guid id, CancellationToken ct) => advances.GetAsync(id, ct);
@@ -72,6 +80,8 @@ public class AdvancesController(AdvanceService advances) : ControllerBase
     /// takes the advance out of money out. An advance that instalments have already been taken off cannot be cancelled.
     /// </summary>
     [HttpPost("{id:guid}/cancel")]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(typeof(AdvanceDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]

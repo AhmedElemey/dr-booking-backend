@@ -1,0 +1,105 @@
+using Moonlight.Api.Common;
+using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
+
+namespace Moonlight.Tests;
+
+// Item 12, the backend of the team area: it answers to the clinic's matrix too. By default it is the admin's alone,
+// exactly as before; the owner can hand the lists to one member or open the whole area, and no route is left outside the
+// rule - which is what the sweep below is for.
+public class TeamPermissionTests(PostgresFixture db) : Phase2TestBase(db)
+{
+    private Task<Resp> SetMemberAsync(Guid userId, Dictionary<string, bool?> permissions) =>
+        ClinicAdmin.PutAsync($"/api/v1/dashboard/permissions/members/{userId}", new { permissions });
+
+    private async Task<Guid> StaffMemberAsync()
+    {
+        var created = await ClinicAdmin.PostAsync("/api/v1/dashboard/staff", new
+        {
+            fullName = "Nour Adel",
+            jobTitle = "Assistant",
+            hiredOn = DateOnly.FromDateTime(Now).ToString("yyyy-MM-dd"),
+            monthlySalaryEgp = 6000m,
+        });
+        Assert.Equal(201, created.StatusCode);
+        return created.Id;
+    }
+
+    // Every route of the team area, read and write, refuses reception and lets the admin in.
+    [Fact]
+    public async Task No_team_route_is_open_to_reception_by_default()
+    {
+        Enable(FeatureKeys.TeamManagement);
+        var staffId = await StaffMemberAsync();
+
+        var reads = new[]
+        {
+            "/api/v1/dashboard/staff",
+            "/api/v1/dashboard/staff/linkable",
+            "/api/v1/dashboard/advances",
+            "/api/v1/dashboard/advances/balances",
+            "/api/v1/dashboard/payslips",
+            "/api/v1/dashboard/attendance",
+            $"/api/v1/dashboard/attendance/schedule/{staffId}",
+        };
+
+        foreach (var route in reads)
+        {
+            Assert.Equal(403, (await Staff.GetAsync(route)).StatusCode);
+            Assert.Equal(200, (await ClinicAdmin.GetAsync(route)).StatusCode);
+        }
+
+        var writes = new (HttpMethod Method, string Route)[]
+        {
+            (HttpMethod.Post, "/api/v1/dashboard/staff"),
+            (HttpMethod.Post, "/api/v1/dashboard/advances"),
+            (HttpMethod.Post, "/api/v1/dashboard/payslips"),
+            (HttpMethod.Put, $"/api/v1/dashboard/attendance/schedule/{staffId}"),
+            (HttpMethod.Delete, $"/api/v1/dashboard/team/{Staff.User!.Id}"),
+        };
+
+        foreach (var (method, route) in writes)
+        {
+            var refused = await Staff.SendAsync(method, route, new { });
+            Assert.Equal(403, refused.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task The_owner_can_open_the_lists_for_one_member_without_the_writes()
+    {
+        Enable(FeatureKeys.TeamManagement, FeatureKeys.CustomPermissions);
+        Assert.Equal(403, (await Staff.GetAsync("/api/v1/dashboard/staff")).StatusCode);
+
+        Assert.Equal(200, (await SetMemberAsync(Staff.User!.Id, new() { [PermissionKeys.TeamView] = true })).StatusCode);
+
+        Assert.Equal(200, (await Staff.GetAsync("/api/v1/dashboard/staff")).StatusCode);
+        // team.view is the lists; adding and editing people is team.edit, which he was not given.
+        Assert.Equal(403, (await Staff.PostAsync("/api/v1/dashboard/staff", new { fullName = "X", jobTitle = "Y" })).StatusCode);
+
+        Assert.Equal(200, (await SetMemberAsync(Staff.User!.Id, new() { [PermissionKeys.TeamEdit] = true })).StatusCode);
+        Assert.Equal(201, (await Staff.PostAsync("/api/v1/dashboard/staff", new { fullName = "X", jobTitle = "Y" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Clearing_the_row_puts_the_member_back_on_his_role()
+    {
+        Enable(FeatureKeys.TeamManagement, FeatureKeys.CustomPermissions);
+        Assert.Equal(200, (await SetMemberAsync(Staff.User!.Id, new() { [PermissionKeys.TeamView] = true })).StatusCode);
+        Assert.Equal(200, (await Staff.GetAsync("/api/v1/dashboard/staff")).StatusCode);
+
+        Assert.Equal(200, (await SetMemberAsync(Staff.User!.Id, new() { [PermissionKeys.TeamView] = null })).StatusCode);
+        Assert.Equal(403, (await Staff.GetAsync("/api/v1/dashboard/staff")).StatusCode);
+    }
+
+    // The employee's own attendance is not the team screen: it stays open to him whatever the matrix says.
+    [Fact]
+    public async Task A_member_still_sees_his_own_attendance()
+    {
+        Enable(FeatureKeys.TeamManagement, FeatureKeys.CustomPermissions);
+        Assert.Equal(200, (await SetMemberAsync(Staff.User!.Id, new() { [PermissionKeys.TeamView] = false })).StatusCode);
+
+        Assert.Equal(200, (await Staff.GetAsync("/api/v1/me/attendance")).StatusCode);
+        Assert.Equal(403, (await Staff.GetAsync("/api/v1/dashboard/attendance")).StatusCode);
+    }
+}

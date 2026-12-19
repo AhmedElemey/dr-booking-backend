@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Team;
@@ -12,7 +13,7 @@ namespace Moonlight.Api.Features.Team;
 /// writes no expense row; it is a cash movement that the cash report reads on the day it was given. Instalments are
 /// written by payroll, so the balance here is what is left of the amount after the instalments already taken.
 /// </summary>
-public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, TimeProvider clock)
+public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, PermissionService permissions, TimeProvider clock)
 {
     private const decimal MaxAmountEgp = 9_999_999_999.99m;
 
@@ -24,7 +25,7 @@ public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, 
         PageRequest page,
         CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var clinicId = scope.ClinicId;
 
         var query = db.StaffAdvances.Where(a => a.ClinicId == clinicId);
@@ -60,7 +61,7 @@ public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, 
 
     public async Task<AdvanceDto> GetAsync(Guid id, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var advance = await RequireAdvanceAsync(id, ct);
         var dtos = await ToDtosAsync([advance], ct);
         return dtos[0];
@@ -68,7 +69,7 @@ public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, 
 
     public async Task<AdvanceDto> CreateAsync(CreateAdvanceDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var clinicId = scope.ClinicId;
         var today = await ClinicTodayAsync(ct);
 
@@ -121,7 +122,7 @@ public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, 
     /// </summary>
     public async Task<AdvanceDto> CancelAsync(Guid id, CancelAdvanceDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var advance = await RequireAdvanceAsync(id, ct);
         var staff = await RequireStaffAsync(advance.StaffMemberId, ct);
 
@@ -181,7 +182,7 @@ public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, 
     /// <summary>Everyone still owing the clinic, with what is left of their advances. Cancelled and fully paid ones do not appear.</summary>
     public async Task<List<AdvanceBalanceDto>> BalancesAsync(CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var clinicId = scope.ClinicId;
 
         var given = await db.StaffAdvances

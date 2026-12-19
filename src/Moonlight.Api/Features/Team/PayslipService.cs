@@ -4,6 +4,7 @@ using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Attendance;
 using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Team;
@@ -19,6 +20,7 @@ public sealed class PayslipService(
     MoonlightDbContext db,
     DashboardScope scope,
     CurrentUser current,
+    PermissionService permissions,
     TimeProvider clock,
     AttendanceService attendance,
     Features.Finance.ExpenseService expenses)
@@ -36,7 +38,7 @@ public sealed class PayslipService(
         PageRequest page,
         CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var clinicId = scope.ClinicId;
 
         var query = db.Payslips.Where(p => p.ClinicId == clinicId);
@@ -73,7 +75,7 @@ public sealed class PayslipService(
 
     public async Task<PayslipDto> GetAsync(Guid id, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var payslip = await RequirePayslipAsync(id, ct);
         var dtos = await ToDtosAsync([payslip], ct);
         return dtos[0];
@@ -85,7 +87,7 @@ public sealed class PayslipService(
     /// </summary>
     public async Task<PayslipDto> CreateAsync(CreatePayslipDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var clinicId = scope.ClinicId;
         var (todayYear, todayMonth) = await ClinicMonthAsync(ct);
 
@@ -150,7 +152,7 @@ public sealed class PayslipService(
     /// <summary>The note on a draft. The money on a draft moves through its lines, and only while it is a draft.</summary>
     public async Task<PayslipDto> UpdateAsync(Guid id, UpdatePayslipDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var payslip = await RequirePayslipAsync(id, ct);
         RequireDraft(payslip);
 
@@ -170,7 +172,7 @@ public sealed class PayslipService(
     /// <summary>A bonus or a deduction on a draft, with the reason. Lateness and absence never add a line by themselves.</summary>
     public async Task<PayslipDto> AddLineAsync(Guid id, AddPayslipLineDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var payslip = await RequirePayslipAsync(id, ct);
         RequireDraft(payslip);
 
@@ -213,7 +215,7 @@ public sealed class PayslipService(
     /// <summary>Cancel a line on a draft with a reason. The row stays and the month's sums ignore it.</summary>
     public async Task<PayslipDto> CancelLineAsync(Guid id, Guid lineId, CancelPayslipLineDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var payslip = await RequirePayslipAsync(id, ct);
         RequireDraft(payslip);
         new ValidationErrors().RequireText(request.Reason, "reason", 500).ThrowIfAny();
@@ -249,7 +251,7 @@ public sealed class PayslipService(
     /// </summary>
     public async Task<PayslipDto> FinalizeAsync(Guid id, FinalizePayslipDto? request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var payslip = await RequirePayslipAsync(id, ct);
 
         // One money decision at a time for this person. The staff row is the lock, so two finalizes of the same month, two
@@ -378,7 +380,7 @@ public sealed class PayslipService(
     /// </summary>
     public async Task<PayslipDto> MarkPaidAsync(Guid id, MarkPayslipPaidDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var payslip = await RequirePayslipAsync(id, ct);
 
         // The salaries category the automatic expense goes into, created with the clinic's other defaults if this is the
@@ -459,7 +461,7 @@ public sealed class PayslipService(
     /// </summary>
     public async Task<PayslipDto> ReopenAsync(Guid id, ReopenPayslipDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var payslip = await RequirePayslipAsync(id, ct);
         new ValidationErrors().RequireText(request.Reason, "reason", 500).ThrowIfAny();
 
@@ -561,7 +563,7 @@ public sealed class PayslipService(
     /// </summary>
     public async Task<PayslipSuggestionDto> SuggestAsync(Guid staffMemberId, int? year, int? month, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var (todayYear, todayMonth) = await ClinicMonthAsync(ct);
         var y = year ?? todayYear;
         var m = month ?? todayMonth;
@@ -601,7 +603,7 @@ public sealed class PayslipService(
     /// <summary>The printable payslip: a page the dashboard opens and prints (or saves as a PDF). Nothing is sent anywhere.</summary>
     public async Task<string> PrintAsync(Guid id, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        await permissions.RequireAsync(PermissionKeys.TeamView, ct);
         var payslip = await RequirePayslipAsync(id, ct);
         var dto = (await ToDtosAsync([payslip], ct))[0];
         var clinic = await scope.RequireClinicAsync(ct);
