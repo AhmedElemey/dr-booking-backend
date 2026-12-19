@@ -154,9 +154,25 @@ public class TreatmentPlanInstallment
     public List<TreatmentPlanPayment> Payments { get; set; } = [];
 }
 
+/// <summary>How the clinic took the money for a plan installment. Nothing is collected online (Ahmed, Dec 19, 2026).</summary>
+public enum PlanPaymentMethod
+{
+    Cash,
+    InstaPay,
+    Wallet,
+}
+
+/// <summary>Where a recorded plan payment stands. A cancelled one keeps its row and stops counting as money in.</summary>
+public enum PlanPaymentStatus
+{
+    Recorded,
+    Cancelled,
+}
+
 /// <summary>
-/// Money the clinic took against one installment of a plan. Cash and InstaPay are recorded at the desk; nothing is
-/// collected online, and the row names who recorded it and when.
+/// Money the clinic took against one installment of a plan: cash, InstaPay or a wallet, with an optional transfer number
+/// the desk copies off the receipt. Nothing is collected online, and the row names who recorded it and when. A mistake is
+/// cancelled with a reason — the row stays, so the money's history is never rewritten (Ahmed, Dec 19, 2026).
 /// </summary>
 public class TreatmentPlanPayment
 {
@@ -172,7 +188,10 @@ public class TreatmentPlanPayment
 
     public decimal AmountEgp { get; set; }
 
-    public PaymentMethod Method { get; set; } = PaymentMethod.Cash;
+    public PlanPaymentMethod Method { get; set; } = PlanPaymentMethod.Cash;
+
+    /// <summary>The transfer number the desk copied off the InstaPay or wallet receipt; null for cash.</summary>
+    public string? ReferenceNumber { get; set; }
 
     /// <summary>The clinic-local day the money was taken, which is the day it counts as collected.</summary>
     public DateOnly PaidOn { get; set; }
@@ -182,4 +201,12 @@ public class TreatmentPlanPayment
     public Guid RecordedByUserId { get; set; }
 
     public DateTime CreatedAt { get; set; }
+
+    public PlanPaymentStatus Status { get; set; } = PlanPaymentStatus.Recorded;
+
+    public DateTime? CancelledAt { get; set; }
+
+    public Guid? CancelledByUserId { get; set; }
+
+    public string? CancelReason { get; set; }
 }

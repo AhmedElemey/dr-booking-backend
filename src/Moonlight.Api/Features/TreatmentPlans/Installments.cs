@@ -14,7 +14,19 @@ using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.TreatmentPlans;
 
-public sealed record PlanPaymentDto(Guid Id, decimal AmountEgp, PaymentMethod Method, DateOnly PaidOn, string? Note, Guid RecordedByUserId, DateTime CreatedAt);
+public sealed record PlanPaymentDto(
+    Guid Id,
+    decimal AmountEgp,
+    PlanPaymentMethod Method,
+    string? ReferenceNumber,
+    DateOnly PaidOn,
+    string? Note,
+    PlanPaymentStatus Status,
+    Guid RecordedByUserId,
+    DateTime CreatedAt,
+    DateTime? CancelledAt,
+    Guid? CancelledByUserId,
+    string? CancelReason);
 
 public sealed record PlanInstallmentDto(
     Guid Id,
@@ -42,7 +54,10 @@ public sealed record InstallmentScheduleDto(IReadOnlyList<InstallmentInputDto>? 
 /// <summary>Split what is left of a plan into equal installments, starting on a day, one every so many days.</summary>
 public sealed record InstallmentSplitDto(int? Count, DateOnly? FirstDueOn, int? EveryDays);
 
-public sealed record PaymentInputDto(decimal? AmountEgp, PaymentMethod? Method, DateOnly? PaidOn, string? Note);
+public sealed record PaymentInputDto(decimal? AmountEgp, PlanPaymentMethod? Method, string? ReferenceNumber, DateOnly? PaidOn, string? Note);
+
+/// <summary>A payment cancelled by the clinic admin: the reason is part of the record, and the row stays.</summary>
+public sealed record CancelPaymentDto(string? Reason);
 
 /// <summary>
 /// The installments that pay for a treatment plan: what is due when, what has been paid against each one, and what is
@@ -218,6 +233,13 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
 
         var paidOn = request.PaidOn ?? DateOnly.FromDateTime(Now);
         RequireDate(paidOn);
+        var method = request.Method ?? PlanPaymentMethod.Cash;
+        var reference = Clean(request.ReferenceNumber);
+        if (reference is { Length: > 100 })
+        {
+            throw ApiException.Validation("referenceNumber", "referenceNumber must be at most 100 characters.");
+        }
+
         var now = Now;
         var payment = new TreatmentPlanPayment
         {
@@ -225,7 +247,8 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
             PlanId = plan.Id,
             InstallmentId = installment.Id,
             AmountEgp = amount,
-            Method = request.Method ?? PaymentMethod.Cash,
+            Method = method,
+            ReferenceNumber = reference,
             PaidOn = paidOn,
             Note = Clean(request.Note),
             RecordedByUserId = current.Id,
@@ -235,25 +258,53 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         db.TreatmentPlanPayments.Add(payment);
         installment.UpdatedAt = now;
         db.ClinicAuditLog.Add(ClinicAudit.Record(plan.ClinicId, current.Id, PaymentEntity, installment.Id, "recorded", now,
-            after: new { installmentId = installment.Id, amountEgp = amount, method = (request.Method ?? PaymentMethod.Cash).ToString(), paidOn = paidOn.ToString("yyyy-MM-dd") }));
+            after: new { installmentId = installment.Id, amountEgp = amount, method = method.ToString(), referenceNumber = reference, paidOn = paidOn.ToString("yyyy-MM-dd") }));
         Touch(plan, now, InstallmentEntity, "paid", installment.Id);
         await db.SaveChangesAsync(ct);
         return ToDto(plan);
     }
 
-    public async Task<PlanMoneyDto> UndoPaymentAsync(Guid planId, Guid installmentId, Guid paymentId, CancellationToken ct)
+    /// <summary>
+    /// Cancels a recorded payment. Only the clinic admin may, and only with a reason: the row stays, marked cancelled, so
+    /// the money's history is never rewritten and a cancelled payment stops counting as money in (Ahmed, Dec 19, 2026).
+    /// </summary>
+    public async Task<PlanMoneyDto> CancelPaymentAsync(Guid planId, Guid installmentId, Guid paymentId, CancelPaymentDto request, CancellationToken ct)
     {
         var plan = await LoadEditableAsync(planId, ct);
+        if (!await db.IsClinicAdminAsync(current.Id, plan.ClinicId, ct))
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+
         RequireOpen(plan);
         var installment = plan.Installments.FirstOrDefault(i => i.Id == installmentId) ?? throw ApiException.NotFound();
         var payment = installment.Payments.FirstOrDefault(p => p.Id == paymentId) ?? throw ApiException.NotFound();
-        installment.Payments.Remove(payment);
-        db.TreatmentPlanPayments.Remove(payment);
+        if (payment.Status == PlanPaymentStatus.Cancelled)
+        {
+            throw ApiException.Unprocessable("paymentId", "This payment is already cancelled.");
+        }
+
+        var reason = Clean(request.Reason);
+        if (reason is null)
+        {
+            throw ApiException.Validation("reason", "The reason is required.");
+        }
+
+        if (reason.Length > 500)
+        {
+            throw ApiException.Validation("reason", "The reason must be at most 500 characters.");
+        }
+
         var now = Now;
+        payment.Status = PlanPaymentStatus.Cancelled;
+        payment.CancelledAt = now;
+        payment.CancelledByUserId = current.Id;
+        payment.CancelReason = reason;
         installment.UpdatedAt = now;
-        db.ClinicAuditLog.Add(ClinicAudit.Record(plan.ClinicId, current.Id, PaymentEntity, installment.Id, "removed", now,
-            before: new { installmentId = installment.Id, amountEgp = payment.AmountEgp, paidOn = payment.PaidOn.ToString("yyyy-MM-dd") }));
-        Touch(plan, now, InstallmentEntity, "paymentRemoved", installment.Id);
+        db.ClinicAuditLog.Add(ClinicAudit.Record(plan.ClinicId, current.Id, PaymentEntity, installment.Id, "cancelled", now,
+            before: new { installmentId = installment.Id, amountEgp = payment.AmountEgp, method = payment.Method.ToString() },
+            reason: reason));
+        Touch(plan, now, InstallmentEntity, "paymentCancelled", installment.Id);
         await db.SaveChangesAsync(ct);
         return ToDto(plan);
     }
@@ -355,7 +406,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         Math.Round(plan.Stages.Sum(s => s.Items.Sum(i => Math.Round(i.PriceEgp * i.Quantity, 2, MidpointRounding.AwayFromZero))), 2, MidpointRounding.AwayFromZero);
 
     private static decimal PaidOf(TreatmentPlanInstallment installment) =>
-        Math.Round(installment.Payments.Sum(p => p.AmountEgp), 2, MidpointRounding.AwayFromZero);
+        Math.Round(installment.Payments.Where(p => p.Status == PlanPaymentStatus.Recorded).Sum(p => p.AmountEgp), 2, MidpointRounding.AwayFromZero);
 
     private static object AmountsOf(TreatmentPlan plan) => new { scheduledEgp = plan.Installments.Sum(i => i.AmountEgp) };
 
@@ -373,7 +424,8 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
                 PaidOf(i),
                 Math.Round(i.AmountEgp - PaidOf(i), 2, MidpointRounding.AwayFromZero),
                 i.Payments.OrderBy(p => p.PaidOn).ThenBy(p => p.CreatedAt)
-                    .Select(p => new PlanPaymentDto(p.Id, p.AmountEgp, p.Method, p.PaidOn, p.Note, p.RecordedByUserId, p.CreatedAt)).ToList()))
+                    .Select(p => new PlanPaymentDto(p.Id, p.AmountEgp, p.Method, p.ReferenceNumber, p.PaidOn, p.Note, p.Status,
+                        p.RecordedByUserId, p.CreatedAt, p.CancelledAt, p.CancelledByUserId, p.CancelReason)).ToList()))
             .ToList();
         var paid = Math.Round(installments.Sum(i => i.PaidEgp), 2, MidpointRounding.AwayFromZero);
         return new PlanMoneyDto(
@@ -441,7 +493,7 @@ public class DashboardPlanInstallmentsController(PlanInstallmentService installm
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status422UnprocessableEntity)]
     public Task<PlanMoneyDto> Delete(Guid id, Guid installmentId, CancellationToken ct) => installments.DeleteAsync(id, installmentId, ct);
 
-    /// <summary>Record money taken against one installment: cash or InstaPay, and who took it.</summary>
+    /// <summary>Record money taken against one installment: cash, InstaPay or a wallet, an optional transfer number, and who took it.</summary>
     [HttpPost("api/v1/dashboard/treatment-plans/{id:guid}/installments/{installmentId:guid}/payments")]
     [ProducesResponseType(typeof(PlanMoneyDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
@@ -450,10 +502,12 @@ public class DashboardPlanInstallmentsController(PlanInstallmentService installm
     public Task<PlanMoneyDto> Pay(Guid id, Guid installmentId, PaymentInputDto request, CancellationToken ct) =>
         installments.PayAsync(id, installmentId, request, ct);
 
-    /// <summary>Take back a payment recorded against an installment by mistake.</summary>
-    [HttpDelete("api/v1/dashboard/treatment-plans/{id:guid}/installments/{installmentId:guid}/payments/{paymentId:guid}")]
+    /// <summary>Cancel a recorded payment with a reason. Clinic admin only; the row stays, marked cancelled.</summary>
+    [HttpPost("api/v1/dashboard/treatment-plans/{id:guid}/installments/{installmentId:guid}/payments/{paymentId:guid}/cancel")]
     [ProducesResponseType(typeof(PlanMoneyDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
-    public Task<PlanMoneyDto> UndoPayment(Guid id, Guid installmentId, Guid paymentId, CancellationToken ct) =>
-        installments.UndoPaymentAsync(id, installmentId, paymentId, ct);
+    public Task<PlanMoneyDto> CancelPayment(Guid id, Guid installmentId, Guid paymentId, CancelPaymentDto request, CancellationToken ct) =>
+        installments.CancelPaymentAsync(id, installmentId, paymentId, request, ct);
 }

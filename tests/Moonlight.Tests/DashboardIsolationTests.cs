@@ -504,7 +504,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
                 PlanId = plan.Id,
                 InstallmentId = planInstallment.Id,
                 AmountEgp = 100m,
-                Method = PaymentMethod.Cash,
+                Method = PlanPaymentMethod.Cash,
                 PaidOn = DateOnly.FromDateTime(now),
                 RecordedByUserId = patientBUserId,
                 CreatedAt = now,
@@ -686,7 +686,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["PUT /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}"] = s => s.PutAsync($"/api/v1/dashboard/treatment-plans/{_planB}/installments/{_planInstallmentB}", new { amountEgp = 100 }),
             ["DELETE /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}"] = s => s.DeleteAsync($"/api/v1/dashboard/treatment-plans/{_planB}/installments/{_planInstallmentB}"),
             ["POST /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}/payments"] = s => s.PostAsync($"/api/v1/dashboard/treatment-plans/{_planB}/installments/{_planInstallmentB}/payments", new { amountEgp = 100 }),
-            ["DELETE /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}/payments/{paymentId}"] = s => s.DeleteAsync($"/api/v1/dashboard/treatment-plans/{_planB}/installments/{_planInstallmentB}/payments/{_planPaymentB}"),
+            ["POST /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}/payments/{paymentId}/cancel"] = s => s.PostAsync($"/api/v1/dashboard/treatment-plans/{_planB}/installments/{_planInstallmentB}/payments/{_planPaymentB}/cancel", new { reason = "x" }),
             ["GET /api/v1/dashboard/patients/{userId}/plan-balance"] = s => s.GetAsync($"{PatientB}/plan-balance"),
 
             // reviews
