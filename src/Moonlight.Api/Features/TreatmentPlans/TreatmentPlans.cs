@@ -430,6 +430,8 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
     // A plan belongs to the doctor who wrote it: the clinic admin changes any plan, another doctor and the desk read it.
     private async Task<TreatmentPlan> LoadEditableAsync(Guid id, CancellationToken ct)
     {
+        // The role is settled before the plan is looked up, so the desk is refused by role and another clinic stays a 404.
+        await RequirePlannerAsync(ct);
         var plan = await LoadAsync(id, ct);
         if (await db.IsClinicAdminAsync(current.Id, plan.ClinicId, ct))
         {
