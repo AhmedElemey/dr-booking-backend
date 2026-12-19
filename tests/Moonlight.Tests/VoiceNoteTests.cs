@@ -82,6 +82,40 @@ public class VoiceNoteTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(bytes, await download.Content.ReadAsByteArrayAsync());
     }
 
+    // The kind decides what may ride it (Ahmed, Dec 19, 2026): audio belongs on a voice note and nowhere else, and a voice
+    // note takes audio only.
+    [Fact]
+    public async Task Audio_on_any_other_kind_is_refused()
+    {
+        var (_, userId) = await PatientAsync();
+        var created = await DoctorSession.PostAsync(
+            $"/api/v1/dashboard/patients/{userId}/records",
+            new { kind = "Note", title = "ملاحظة", visibleToPatient = false });
+        Assert.Equal(201, created.StatusCode);
+
+        using var refused = await UploadAsync(created.Id, M4a(), "note.m4a");
+
+        Assert.Equal(400, (int)refused.StatusCode);
+        Assert.Contains(ErrorCodes.ValidationFailed, await refused.Content.ReadAsStringAsync());
+        var stored = await World.WithDbAsync(d => d.PatientRecordEntries.AsNoTracking().FirstAsync(r => r.Id == created.Id));
+        Assert.Null(stored.AttachmentFile);
+    }
+
+    [Fact]
+    public async Task A_document_on_a_voice_note_is_refused()
+    {
+        var (_, userId) = await PatientAsync();
+        var entry = await VoiceNoteEntryAsync(userId);
+        var pdf = new byte[] { 0x25, 0x50, 0x44, 0x46, 0x2D, 0x31, 0x2E, 0x37, 0x0A, 0x25, 0xE2, 0xE3, 0xCF, 0xD3, 0x0A, 0x0A };
+
+        using var refused = await UploadAsync(entry, pdf, "note.pdf");
+
+        Assert.Equal(400, (int)refused.StatusCode);
+        Assert.Contains(ErrorCodes.ValidationFailed, await refused.Content.ReadAsStringAsync());
+        var stored = await World.WithDbAsync(d => d.PatientRecordEntries.AsNoTracking().FirstAsync(r => r.Id == entry));
+        Assert.Null(stored.AttachmentFile);
+    }
+
     // A player has to be able to seek inside the note; iOS plays nothing it can not range over.
     [Fact]
     public async Task The_note_is_served_with_range_support()

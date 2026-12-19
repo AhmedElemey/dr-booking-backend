@@ -343,6 +343,7 @@ public sealed partial class RecordsService(
         var read = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, ct);
         var extension = Detect(header.AsSpan(0, read))
             ?? throw ApiException.Validation("file", "Only pdf, jpg, png, m4a, mp4, mp3, webm and ogg files are accepted.");
+        RequireFileForKind(entry.Kind, extension);
         stream.Position = 0;
 
         var previous = entry.AttachmentFile;
@@ -666,6 +667,28 @@ public sealed partial class RecordsService(
 
     // Sniffs the file signature rather than trusting the client's content type. The audio containers are recognised
     // the same way: the first bytes say what the file is, whatever name the phone or the browser gave it.
+    // The kind decides what may ride it (Ahmed, Dec 19, 2026): audio belongs on a voice note and nowhere else, and a voice
+    // note takes audio only. Every other kind takes the documents, so an imaging entry can only end up with a jpg, a png
+    // or a pdf.
+    private static void RequireFileForKind(RecordKind kind, string extension)
+    {
+        var audio = extension is "m4a" or "mp3" or "webm" or "ogg";
+        if (kind == RecordKind.VoiceNote)
+        {
+            if (!audio)
+            {
+                throw ApiException.Validation("file", "A voice note takes an audio file only: m4a, mp3, webm or ogg.");
+            }
+
+            return;
+        }
+
+        if (audio)
+        {
+            throw ApiException.Validation("file", "Audio belongs on a voice note. This entry takes a pdf, jpg or png.");
+        }
+    }
+
     private static string? Detect(ReadOnlySpan<byte> h)
     {
         if (h.Length >= 4 && h[0] == 0x25 && h[1] == 0x50 && h[2] == 0x44 && h[3] == 0x46)
