@@ -147,6 +147,16 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasDefaultValue("InPerson")
                         .HasColumnName("mode");
 
+                    b.Property<string>("NoShowNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("no_show_note");
+
+                    b.Property<string>("NoShowReason")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("no_show_reason");
+
                     b.Property<string>("PatientNote")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)")

@@ -218,6 +218,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(a => a.CancelledBy).HasConversion<string>().HasMaxLength(20);
             e.Property(a => a.CancelReason).HasMaxLength(500);
             e.Property(a => a.PatientNote).HasMaxLength(1000);
+            e.Property(a => a.NoShowReason).HasConversion<string>().HasMaxLength(20);
+            e.Property(a => a.NoShowNote).HasMaxLength(500);
             e.Property(a => a.RowVersion).IsRowVersion();
             e.HasIndex(a => a.SlotId)
                 .IsUnique()
