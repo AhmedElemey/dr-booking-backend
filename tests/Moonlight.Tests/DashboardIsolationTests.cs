@@ -46,6 +46,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/payments",
         "GET /api/v1/dashboard/procedures",
         "GET /api/v1/dashboard/inventory/items",
+        "GET /api/v1/dashboard/permissions/me",
         "GET /api/v1/dashboard/patients",
         "GET /api/v1/dashboard/patients/balances",
         "GET /api/v1/dashboard/messages",
@@ -69,6 +70,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "PUT /api/v1/dashboard/clinic/cover",
         "DELETE /api/v1/dashboard/clinic/cover",
         "GET /api/v1/dashboard/reports/revenue",
+        "GET /api/v1/dashboard/permissions",
+        "PUT /api/v1/dashboard/permissions/roles/{role}",
         "GET /api/v1/dashboard/staff",
         "POST /api/v1/dashboard/staff",
         "GET /api/v1/dashboard/staff/linkable",
@@ -111,6 +114,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     [
         "PUT /api/v1/dashboard/procedures/{id}",
         "POST /api/v1/dashboard/expenses",
+        "PUT /api/v1/dashboard/permissions/members/{userId}",
         "POST /api/v1/dashboard/expenses/{id}/void",
         "POST /api/v1/dashboard/payments/{id}/method",
         "POST /api/v1/dashboard/inventory/items/{id}/purchase",
@@ -650,6 +654,12 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["POST /api/v1/dashboard/expenses/categories"] = s => s.PostAsync("/api/v1/dashboard/expenses/categories", new { name = $"clinic A {run}" }),
             ["POST /api/v1/dashboard/expenses/{id}/void"] = s => s.PostAsync($"/api/v1/dashboard/expenses/{_expenseB}/void", new { reason = "clinic A was here" }),
 
+            // permissions: the matrix is the clinic's, and the caller's own list carries no clinic B id at all
+            ["GET /api/v1/dashboard/permissions"] = s => s.GetAsync("/api/v1/dashboard/permissions"),
+            ["GET /api/v1/dashboard/permissions/me"] = s => s.GetAsync("/api/v1/dashboard/permissions/me"),
+            ["PUT /api/v1/dashboard/permissions/roles/{role}"] = s => s.PutAsync("/api/v1/dashboard/permissions/roles/ClinicStaff", new { permissions = new Dictionary<string, bool> { ["patients.view"] = true } }),
+            ["PUT /api/v1/dashboard/permissions/members/{userId}"] = s => s.PutAsync($"/api/v1/dashboard/permissions/members/{_patientB.User!.Id}", new { permissions = new Dictionary<string, bool?> { ["patients.view"] = true } }),
+
             // attendance
             ["GET /api/v1/dashboard/attendance"] = s => s.GetAsync($"/api/v1/dashboard/attendance?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
             ["POST /api/v1/dashboard/attendance/check-in"] = s => s.PostAsync("/api/v1/dashboard/attendance/check-in", new { staffMemberId = _staffB }),
@@ -921,6 +931,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private static readonly HashSet<string> DoctorRejectedByRole =
     [
         "POST /api/v1/dashboard/expenses",
+        "GET /api/v1/dashboard/permissions",
+        "GET /api/v1/dashboard/reports/revenue",
+        "GET /api/v1/dashboard/patients/{userId}/access-log",
+        "PUT /api/v1/dashboard/permissions/roles/{role}",
+        "PUT /api/v1/dashboard/permissions/members/{userId}",
         "POST /api/v1/dashboard/expenses/categories",
         "POST /api/v1/dashboard/expenses/{id}/void",
         "DELETE /api/v1/dashboard/coupons/{id}",
@@ -1022,8 +1037,14 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             // A route can be closed to a plain doctor by a role list or by one of the admin policies, which read the
             // membership instead of the role. Both count as refused.
             var policyLists = authorizeData.Select(a => a.Policy).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+            // A route can also be closed to a plain doctor by the clinic's permission matrix: the gate is the dashboard
+            // role plus a permission the doctor does not hold by default, and the server refuses him at runtime.
+            var refusedByPermission = endpoint.Metadata
+                .GetOrderedMetadata<Moonlight.Api.Features.Permissions.RequirePermissionAttribute>()
+                .Any(a => !Moonlight.Api.Features.Permissions.PermissionCatalog.DefaultFor(UserRole.Doctor, a.Permission));
             var doctorAllowed = roleLists.All(r => r!.Split(',').Select(x => x.Trim()).Contains(Roles.Doctor))
-                && !policyLists.Any(p => AdminPolicies.Contains(p!));
+                && !policyLists.Any(p => AdminPolicies.Contains(p!))
+                && !refusedByPermission;
             if (doctorAllowed)
             {
                 continue;

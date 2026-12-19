@@ -37,6 +37,15 @@ public static class ClinicAudit
     /// <summary>One line of the clinic's price list: a treatment and what the clinic charges for it.</summary>
     public const string ProcedureEntity = "clinicProcedure";
 
+    /// <summary>What a role of the clinic is allowed to do. The row is the clinic's matrix, so the entity id is the clinic.</summary>
+    public const string RolePermissionEntity = "rolePermission";
+
+    /// <summary>What one member was given on his own, on top of his role. The entity id is the member's user id.</summary>
+    public const string MemberPermissionEntity = "memberPermission";
+
+    /// <summary>A permission was set or cleared. The before and after carry the role (or the member) and the key.</summary>
+    public const string PermissionChangedAction = "permission.changed";
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static ClinicAuditEntry Record(

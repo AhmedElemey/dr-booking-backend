@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
-using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 
 namespace Moonlight.Api.Features.Team;
 
@@ -16,7 +16,7 @@ namespace Moonlight.Api.Features.Team;
 /// </summary>
 [ApiController]
 [Route("api/v1/dashboard/team")]
-[Authorize(Policy = ClinicAdminPolicy.Name)]
+[Authorize(Roles = Roles.Dashboard)]
 [RequireFeature(FeatureKeys.TeamManagement)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
@@ -28,6 +28,8 @@ public class TeamController(StaffService staff) : ControllerBase
     /// doctor who still has patients booked is refused with the count until those appointments are cancelled or moved.
     /// </summary>
     [HttpDelete("{userId:guid}")]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]

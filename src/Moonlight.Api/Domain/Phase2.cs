@@ -306,6 +306,10 @@ public enum RecordKind
 
     // A signed consent form. Once its signed image is attached the entry is locked: it can not be edited, deleted or replaced.
     Consent,
+
+    // A voice note recorded during the visit. Its audio rides the same private file storage as the other attachments;
+    // the kind exists so the record can show a player instead of a download link (Ahmed, Dec 19, 2026).
+    VoiceNote,
 }
 
 public class PatientRecordEntry

@@ -14,6 +14,7 @@ using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Family;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 using Moonlight.Api.Infrastructure.Storage;
 
@@ -85,6 +86,7 @@ public sealed partial class RecordsService(
     AppointmentMapper mapper,
     Language lang,
     FeatureService features,
+    PermissionService permissions,
     IRecordFileStorage storage,
     IOptions<StorageOptions> storageOptions,
     ILogger<RecordsService> log,
@@ -249,7 +251,7 @@ public sealed partial class RecordsService(
 
     public async Task<RecordDto> CreateRecordAsync(Guid userId, RecordInputDto request, CancellationToken ct)
     {
-        RequireDoctor();
+        await RequireRecordWriteAsync(ct);
         ValidateRecord(request);
         await RequirePatientAsync(userId, ct);
         var signedByGuardian = false;
@@ -301,7 +303,7 @@ public sealed partial class RecordsService(
 
     public async Task<RecordDto> UpdateRecordAsync(Guid id, RecordInputDto request, CancellationToken ct)
     {
-        RequireDoctor();
+        await RequireRecordWriteAsync(ct);
         ValidateRecord(request);
         var entry = await LoadEditableAsync(id, ct);
         EnsureNotLocked(entry);
@@ -317,7 +319,7 @@ public sealed partial class RecordsService(
 
     public async Task DeleteRecordAsync(Guid id, CancellationToken ct)
     {
-        RequireDoctor();
+        await RequireRecordWriteAsync(ct);
         var entry = await LoadEditableAsync(id, ct);
         EnsureNotLocked(entry);
         var file = entry.AttachmentFile;
@@ -332,12 +334,12 @@ public sealed partial class RecordsService(
 
     public async Task<string> UploadAttachmentAsync(Guid id, IFormFile? file, CancellationToken ct)
     {
-        RequireDoctor();
+        await RequireRecordWriteAsync(ct);
         var entry = await LoadEditableAsync(id, ct);
         EnsureNotLocked(entry);
         if (file is null || file.Length == 0)
         {
-            throw ApiException.Validation("file", "A pdf, jpg or png file is required.");
+            throw ApiException.Validation("file", "A pdf, jpg, png or audio file is required.");
         }
 
         if (file.Length > MaxAttachmentBytes)
@@ -346,9 +348,11 @@ public sealed partial class RecordsService(
         }
 
         await using var stream = file.OpenReadStream();
-        var header = new byte[8];
+        var header = new byte[16];
         var read = await stream.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, ct);
-        var extension = Detect(header.AsSpan(0, read)) ?? throw ApiException.Validation("file", "Only pdf, jpg and png files are accepted.");
+        var extension = Detect(header.AsSpan(0, read))
+            ?? throw ApiException.Validation("file", "Only pdf, jpg, png, m4a, mp4, mp3, webm and ogg files are accepted.");
+        RequireFileForKind(entry.Kind, extension);
         stream.Position = 0;
 
         var previous = entry.AttachmentFile;
@@ -414,11 +418,7 @@ public sealed partial class RecordsService(
     // caller's clinic already has in scope.
     public async Task<PagedResult<MedicalRecordAccessDto>> ListAccessAsync(Guid userId, PageRequest page, CancellationToken ct)
     {
-        var isAdmin = await db.IsClinicAdminAsync(current.Id, scope.ClinicId, ct);
-        if (!isAdmin)
-        {
-            throw new ApiException(ErrorCodes.Forbidden);
-        }
+        await permissions.RequireAsync(PermissionKeys.AccessLogView, ct);
 
         await RequirePatientAsync(userId, ct);
         var clinicId = scope.ClinicId;
@@ -488,11 +488,18 @@ public sealed partial class RecordsService(
     // Relative unless a public base URL is configured: the request's Host header is never trusted.
     private string Absolute(string path) => storageOptions.Value.PublicBaseUrl.TrimEnd('/') + path;
 
+    // The type the file is served back as: a player needs audio/… to play it, and the browser records the note in
+    // whichever container it likes (webm on Chrome, m4a on an iPhone), so the extension decides here.
     private static string ContentTypeOf(string extension) => extension switch
     {
         "pdf" => "application/pdf",
         "jpg" => "image/jpeg",
-        _ => "image/png",
+        "png" => "image/png",
+        "m4a" => "audio/mp4",
+        "mp3" => "audio/mpeg",
+        "webm" => "audio/webm",
+        "ogg" => "audio/ogg",
+        _ => MediaTypeNames.Application.Octet,
     };
 
     // ---- Patient ---------------------------------------------------------------------------------------------------
@@ -570,13 +577,10 @@ public sealed partial class RecordsService(
     // The author or clinic staff may change an entry; other doctors may read it only.
     // Writing the record itself is the doctor's work. Reception and the clinic admin can read a patient's record and
     // its access log; the entries, their edits, their deletions and their files are written by a doctor.
-    private void RequireDoctor()
-    {
-        if (!scope.IsDoctor)
-        {
-            throw new ApiException(ErrorCodes.Forbidden);
-        }
-    }
+    // Writing the medical file is the doctor's work, and the clinic's owner can hand it to someone else through his
+    // permission matrix. The server asks that matrix rather than the role, so the dashboard's screens are not the rule.
+    private async Task RequireRecordWriteAsync(CancellationToken ct) =>
+        await permissions.RequireAsync(PermissionKeys.RecordsWrite, ct);
 
     private async Task<PatientRecordEntry> LoadEditableAsync(Guid id, CancellationToken ct)
     {
@@ -632,7 +636,7 @@ public sealed partial class RecordsService(
 
     private static void ValidateRecord(RecordInputDto request) =>
         new ValidationErrors()
-            .Require(request.Kind is not null, "kind", "kind must be Note, Diagnosis, Prescription, Attachment or Consent.")
+            .Require(request.Kind is not null, "kind", "kind must be Note, Diagnosis, Prescription, Attachment, Consent or VoiceNote.")
             .RequireText(request.Title, "title", 200)
             .RequireText(request.Body, "body", 8000, required: false)
             .ThrowIfAny();
@@ -664,7 +668,30 @@ public sealed partial class RecordsService(
         }
     }
 
-    // Sniffs the file signature rather than trusting the client's content type.
+    // Sniffs the file signature rather than trusting the client's content type. The audio containers are recognised
+    // the same way: the first bytes say what the file is, whatever name the phone or the browser gave it.
+    // The kind decides what may ride it (Ahmed, Dec 19, 2026): audio belongs on a voice note and nowhere else, and a voice
+    // note takes audio only. Every other kind takes the documents, so an imaging entry can only end up with a jpg, a png
+    // or a pdf.
+    private static void RequireFileForKind(RecordKind kind, string extension)
+    {
+        var audio = extension is "m4a" or "mp3" or "webm" or "ogg";
+        if (kind == RecordKind.VoiceNote)
+        {
+            if (!audio)
+            {
+                throw ApiException.Validation("file", "A voice note takes an audio file only: m4a, mp3, webm or ogg.");
+            }
+
+            return;
+        }
+
+        if (audio)
+        {
+            throw ApiException.Validation("file", "Audio belongs on a voice note. This entry takes a pdf, jpg or png.");
+        }
+    }
+
     private static string? Detect(ReadOnlySpan<byte> h)
     {
         if (h.Length >= 4 && h[0] == 0x25 && h[1] == 0x50 && h[2] == 0x44 && h[3] == 0x46)
@@ -677,9 +704,36 @@ public sealed partial class RecordsService(
             return "jpg";
         }
 
-        return h.Length >= 8 && h[0] == 0x89 && h[1] == 0x50 && h[2] == 0x4E && h[3] == 0x47 && h[4] == 0x0D && h[5] == 0x0A && h[6] == 0x1A && h[7] == 0x0A
-            ? "png"
-            : null;
+        if (h.Length >= 8 && h[0] == 0x89 && h[1] == 0x50 && h[2] == 0x4E && h[3] == 0x47 && h[4] == 0x0D && h[5] == 0x0A && h[6] == 0x1A && h[7] == 0x0A)
+        {
+            return "png";
+        }
+
+        // An ISO base media file: the ftyp box sits at offset 4. An iPhone records a voice note as m4a here, and a
+        // browser that hands back mp4 lands in the same box, so both are stored as m4a and served as audio/mp4.
+        if (h.Length >= 8 && h[4] == (byte)'f' && h[5] == (byte)'t' && h[6] == (byte)'y' && h[7] == (byte)'p')
+        {
+            return "m4a";
+        }
+
+        if (h.Length >= 4 && h[0] == (byte)'O' && h[1] == (byte)'g' && h[2] == (byte)'g' && h[3] == (byte)'S')
+        {
+            return "ogg";
+        }
+
+        // EBML, the container WebM and Matroska share; Chrome's MediaRecorder writes it.
+        if (h.Length >= 4 && h[0] == 0x1A && h[1] == 0x45 && h[2] == 0xDF && h[3] == 0xA3)
+        {
+            return "webm";
+        }
+
+        if (h.Length >= 3 && h[0] == (byte)'I' && h[1] == (byte)'D' && h[2] == (byte)'3')
+        {
+            return "mp3";
+        }
+
+        // A bare MPEG audio frame: eleven sync bits, which is how an mp3 without an ID3 tag starts.
+        return h.Length >= 2 && h[0] == 0xFF && (h[1] & 0xE0) == 0xE0 ? "mp3" : null;
     }
 }
 
@@ -696,6 +750,7 @@ public class DashboardPatientsController(RecordsService records) : ControllerBas
     /// <c>doctorId</c> narrows it to the patients booked with, or seen by, that doctor.
     /// </summary>
     [HttpGet("api/v1/dashboard/patients")]
+    [RequirePermission(PermissionKeys.PatientsView)]
     [ProducesResponseType(typeof(List<PatientListItemDto>), StatusCodes.Status200OK)]
     public async Task<List<PatientListItemDto>> List(string? search, Guid? doctorId, int? page, int? pageSize, CancellationToken ct)
     {
@@ -706,12 +761,14 @@ public class DashboardPatientsController(RecordsService records) : ControllerBas
 
     /// <summary>Patient overview: family members, medical info, appointments and record entries. <c>familyMemberId</c> scopes it to one family member.</summary>
     [HttpGet("api/v1/dashboard/patients/{userId:guid}")]
+    [RequirePermission(PermissionKeys.PatientsView)]
     [ProducesResponseType(typeof(PatientDetailDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<PatientDetailDto> Get(Guid userId, Guid? familyMemberId, CancellationToken ct) => records.GetPatientAsync(userId, familyMemberId, ct);
 
     /// <summary>Create or replace the medical info of the patient (or of the family member in the body).</summary>
     [HttpPut("api/v1/dashboard/patients/{userId:guid}/medical-info")]
+    [RequirePermission(PermissionKeys.MedicalInfoEdit)]
     [ProducesResponseType(typeof(MedicalInfoDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -719,6 +776,7 @@ public class DashboardPatientsController(RecordsService records) : ControllerBas
 
     /// <summary>Add a record entry (note, diagnosis, prescription, attachment). Hidden from the patient unless <c>visibleToPatient</c>.</summary>
     [HttpPost("api/v1/dashboard/patients/{userId:guid}/records")]
+    [RequirePermission(PermissionKeys.RecordsWrite)]
     [ProducesResponseType(typeof(RecordDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -730,6 +788,7 @@ public class DashboardPatientsController(RecordsService records) : ControllerBas
 
     /// <summary>Edit an entry (its author, or staff).</summary>
     [HttpPut("api/v1/dashboard/records/{id:guid}")]
+    [RequirePermission(PermissionKeys.RecordsWrite)]
     [ProducesResponseType(typeof(RecordDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -737,6 +796,7 @@ public class DashboardPatientsController(RecordsService records) : ControllerBas
 
     /// <summary>Delete an entry (its author, or staff).</summary>
     [HttpDelete("api/v1/dashboard/records/{id:guid}")]
+    [RequirePermission(PermissionKeys.RecordsWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DeleteRecord(Guid id, CancellationToken ct)
@@ -745,8 +805,9 @@ public class DashboardPatientsController(RecordsService records) : ControllerBas
         return NoContent();
     }
 
-    /// <summary>Attach a file (multipart field <c>file</c>; pdf, jpg or png, at most 10 MB) to an entry.</summary>
+    /// <summary>Attach a file (multipart field <c>file</c>; pdf, jpg, png, m4a, mp4, mp3, webm or ogg, at most 10 MB) to an entry.</summary>
     [HttpPut("api/v1/dashboard/records/{id:guid}/attachment")]
+    [RequirePermission(PermissionKeys.RecordsWrite)]
     [Consumes("multipart/form-data")]
     [ProducesResponseType(typeof(AttachmentUrlDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
@@ -756,13 +817,15 @@ public class DashboardPatientsController(RecordsService records) : ControllerBas
 
     /// <summary>Download the attachment (needs the bearer token; staff, or a doctor who has the patient in scope). The previous file is deleted when it is replaced.</summary>
     [HttpGet("api/v1/dashboard/records/{id:guid}/attachment")]
-    [Produces("application/pdf", "image/jpeg", "image/png")]
+    [RequirePermission(PermissionKeys.PatientsView)]
+    [Produces("application/pdf", "image/jpeg", "image/png", "audio/mp4", "audio/mpeg", "audio/webm", "audio/ogg")]
     [ProducesResponseType(typeof(FileResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DownloadAttachment(Guid id, CancellationToken ct) => AttachmentResponse.Create(this, await records.OpenDashboardAttachmentAsync(id, ct));
 
     /// <summary>Who opened or changed a patient's medical record, newest first, one page at a time. Clinic admins only.</summary>
     [HttpGet("api/v1/dashboard/patients/{userId:guid}/access-log")]
+    [RequirePermission(PermissionKeys.AccessLogView)]
     [ProducesResponseType(typeof(List<MedicalRecordAccessDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
@@ -791,7 +854,7 @@ public class MyRecordsController(RecordsService records) : ControllerBase
 
     /// <summary>Download the attachment of an entry the clinic shared with me (needs the bearer token).</summary>
     [HttpGet("{id:guid}/attachment")]
-    [Produces("application/pdf", "image/jpeg", "image/png")]
+    [Produces("application/pdf", "image/jpeg", "image/png", "audio/mp4", "audio/mpeg", "audio/webm", "audio/ogg")]
     [ProducesResponseType(typeof(FileResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> DownloadAttachment(Guid id, CancellationToken ct) => AttachmentResponse.Create(this, await records.OpenMineAttachmentAsync(id, ct));
@@ -803,6 +866,7 @@ internal static class AttachmentResponse
     {
         controller.Response.Headers.CacheControl = "private, no-store";
         controller.Response.Headers.XContentTypeOptions = "nosniff";
-        return controller.File(file.Content, file.ContentType);
+        // Range processing: an audio player seeks inside the note, and iOS plays nothing it can not range over.
+        return controller.File(file.Content, file.ContentType, enableRangeProcessing: true);
     }
 }

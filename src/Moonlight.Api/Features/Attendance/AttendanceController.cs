@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
-using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 
 namespace Moonlight.Api.Features.Attendance;
 
@@ -16,7 +16,7 @@ namespace Moonlight.Api.Features.Attendance;
 /// </summary>
 [ApiController]
 [Route("api/v1/dashboard/attendance")]
-[Authorize(Policy = ClinicAdminPolicy.Name)]
+[Authorize(Roles = Roles.Dashboard)]
 [RequireFeature(FeatureKeys.TeamManagement)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
@@ -28,6 +28,8 @@ public class AttendanceController(AttendanceService attendance) : ControllerBase
     /// One person when <paramref name="staffMemberId"/> is given. Absence is counted only for days before today.
     /// </summary>
     [HttpGet]
+
+    [RequirePermission(PermissionKeys.TeamView)]
     [ProducesResponseType(typeof(List<StaffAttendanceDto>), StatusCodes.Status200OK)]
     public Task<List<StaffAttendanceDto>> Report(DateOnly? from, DateOnly? to, Guid? staffMemberId, CancellationToken ct) =>
         attendance.ReportForClinicAsync(from, to, staffMemberId, ct);
@@ -38,6 +40,8 @@ public class AttendanceController(AttendanceService attendance) : ControllerBase
     /// correction for a day that was not recorded when it happened, and it is written to the clinic audit.
     /// </summary>
     [HttpPost("check-in")]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(typeof(AttendanceEntryDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> CheckIn(StaffCheckDto request, CancellationToken ct)
@@ -52,6 +56,8 @@ public class AttendanceController(AttendanceService attendance) : ControllerBase
     /// correction, and it is written to the clinic audit.
     /// </summary>
     [HttpPost("check-out")]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(typeof(AttendanceEntryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
     public Task<AttendanceEntryDto> CheckOut(StaffCheckDto request, CancellationToken ct) =>
@@ -59,6 +65,8 @@ public class AttendanceController(AttendanceService attendance) : ControllerBase
 
     /// <summary>The schedule in force today for this person.</summary>
     [HttpGet("schedule/{staffMemberId:guid}")]
+
+    [RequirePermission(PermissionKeys.TeamView)]
     [ProducesResponseType(typeof(WorkScheduleDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<WorkScheduleDto> GetSchedule(Guid staffMemberId, CancellationToken ct) =>
@@ -66,6 +74,8 @@ public class AttendanceController(AttendanceService attendance) : ControllerBase
 
     /// <summary>Set the fixed schedule from a date, with the lateness grace and the working days.</summary>
     [HttpPut("schedule/{staffMemberId:guid}")]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(typeof(WorkScheduleDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public Task<WorkScheduleDto> SetSchedule(Guid staffMemberId, SetWorkScheduleDto request, CancellationToken ct) =>

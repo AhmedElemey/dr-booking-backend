@@ -73,6 +73,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<ClinicAuditEntry> ClinicAuditLog => Set<ClinicAuditEntry>();
 
+    public DbSet<ClinicRolePermission> ClinicRolePermissions => Set<ClinicRolePermission>();
+
+    public DbSet<MembershipPermission> MembershipPermissions => Set<MembershipPermission>();
+
     public DbSet<ClinicExpenseCategory> ClinicExpenseCategories => Set<ClinicExpenseCategory>();
 
     public DbSet<ClinicExpense> ClinicExpenses => Set<ClinicExpense>();
@@ -497,6 +501,22 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<Clinic>().WithMany().HasForeignKey(x => x.ClinicId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<ClinicRolePermission>(e =>
+        {
+            e.Property(p => p.Permission).HasMaxLength(60);
+            e.Property(p => p.Role).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(p => new { p.ClinicId, p.Role, p.Permission }).IsUnique();
+            e.HasOne<Clinic>().WithMany().HasForeignKey(p => p.ClinicId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MembershipPermission>(e =>
+        {
+            e.Property(p => p.Permission).HasMaxLength(60);
+            e.HasIndex(p => new { p.MembershipId, p.Permission }).IsUnique();
+            e.HasOne(p => p.Membership).WithMany().HasForeignKey(p => p.MembershipId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(p => p.ClinicId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<ClinicExpense>(e =>
         {
             e.Property(x => x.AmountEgp).HasPrecision(12, 2);
@@ -823,5 +843,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<ClinicAuditEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicExpenseCategory>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicExpense>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<ClinicRolePermission>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<MembershipPermission>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
     }
 }

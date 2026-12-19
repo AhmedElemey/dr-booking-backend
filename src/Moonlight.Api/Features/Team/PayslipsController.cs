@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
-using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 
 namespace Moonlight.Api.Features.Team;
 
@@ -17,7 +17,7 @@ namespace Moonlight.Api.Features.Team;
 /// </summary>
 [ApiController]
 [Route("api/v1/dashboard/payslips")]
-[Authorize(Policy = ClinicAdminPolicy.Name)]
+[Authorize(Roles = Roles.Dashboard)]
 [RequireFeature(FeatureKeys.TeamManagement)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
@@ -29,6 +29,8 @@ public class PayslipsController(PayslipService payslips) : ControllerBase
     /// with <paramref name="year"/> and <paramref name="month"/>. The total is in the <c>X-Total-Count</c> header.
     /// </summary>
     [HttpGet]
+
+    [RequirePermission(PermissionKeys.TeamView)]
     [ProducesResponseType(typeof(List<PayslipDto>), StatusCodes.Status200OK)]
     public async Task<List<PayslipDto>> List(
         Guid? staffMemberId,
@@ -46,6 +48,8 @@ public class PayslipsController(PayslipService payslips) : ControllerBase
 
     /// <summary>Open the month's draft. The base is the salary in force at the end of that month. One payslip per person per month.</summary>
     [HttpPost]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(typeof(PayslipDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -61,6 +65,8 @@ public class PayslipsController(PayslipService payslips) : ControllerBase
     /// deduction one day's pay per absent day would mean. A suggestion only.
     /// </summary>
     [HttpGet("suggestion")]
+
+    [RequirePermission(PermissionKeys.TeamView)]
     [ProducesResponseType(typeof(PayslipSuggestionDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<PayslipSuggestionDto> Suggest(Guid staffMemberId, int? year, int? month, CancellationToken ct) =>
@@ -68,12 +74,16 @@ public class PayslipsController(PayslipService payslips) : ControllerBase
 
     /// <summary>One payslip with its lines and the instalments it took. A payslip of another clinic is not found.</summary>
     [HttpGet("{id:guid}")]
+
+    [RequirePermission(PermissionKeys.TeamView)]
     [ProducesResponseType(typeof(PayslipDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<PayslipDto> Get(Guid id, CancellationToken ct) => payslips.GetAsync(id, ct);
 
     /// <summary>The note on a draft. A finalized payslip is reopened before it can change.</summary>
     [HttpPut("{id:guid}")]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(typeof(PayslipDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
@@ -82,6 +92,8 @@ public class PayslipsController(PayslipService payslips) : ControllerBase
 
     /// <summary>A bonus or a deduction on a draft, with the reason. Nothing is added automatically.</summary>
     [HttpPost("{id:guid}/lines")]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(typeof(PayslipDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -94,6 +106,8 @@ public class PayslipsController(PayslipService payslips) : ControllerBase
 
     /// <summary>Cancel a line on a draft with a reason. The row stays and the month's sums ignore it.</summary>
     [HttpPost("{id:guid}/lines/{lineId:guid}/cancel")]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(typeof(PayslipDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -106,6 +120,8 @@ public class PayslipsController(PayslipService payslips) : ControllerBase
     /// goes below zero, the rest stays owed for the next month), and write it to the clinic audit.
     /// </summary>
     [HttpPost("{id:guid}/finalize")]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(typeof(PayslipDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -115,6 +131,8 @@ public class PayslipsController(PayslipService payslips) : ControllerBase
 
     /// <summary>Record that the money left: the day and the way, cash or transfer. Nothing is paid from here.</summary>
     [HttpPost("{id:guid}/mark-paid")]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(typeof(PayslipDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -127,6 +145,8 @@ public class PayslipsController(PayslipService payslips) : ControllerBase
     /// payslip goes back to a draft. The reason goes into the clinic audit.
     /// </summary>
     [HttpPost("{id:guid}/reopen")]
+
+    [RequirePermission(PermissionKeys.TeamEdit)]
     [ProducesResponseType(typeof(PayslipDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -139,6 +159,8 @@ public class PayslipsController(PayslipService payslips) : ControllerBase
     /// over WhatsApp or by any other message.
     /// </summary>
     [HttpGet("{id:guid}/print")]
+
+    [RequirePermission(PermissionKeys.TeamView)]
     [Produces("text/html")]
     [ProducesResponseType(typeof(string), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]

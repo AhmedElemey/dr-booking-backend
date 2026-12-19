@@ -868,6 +868,52 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
                     b.ToTable("clinic_procedures", (string)null);
                 });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicRolePermission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Allowed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allowed");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<string>("Permission")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("permission");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("role");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_role_permissions");
+
+                    b.HasIndex("ClinicId", "Role", "Permission")
+                        .IsUnique()
+                        .HasDatabaseName("ix_clinic_role_permissions_clinic_id_role_permission");
+
+                    b.ToTable("clinic_role_permissions", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicStaff", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1694,6 +1740,52 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasDatabaseName("ix_memberships_user_id_clinic_id");
 
                     b.ToTable("memberships", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.MembershipPermission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Allowed")
+                        .HasColumnType("boolean")
+                        .HasColumnName("allowed");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<Guid>("MembershipId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("membership_id");
+
+                    b.Property<string>("Permission")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("permission");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UpdatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by_user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_membership_permissions");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_membership_permissions_clinic_id");
+
+                    b.HasIndex("MembershipId", "Permission")
+                        .IsUnique()
+                        .HasDatabaseName("ix_membership_permissions_membership_id_permission");
+
+                    b.ToTable("membership_permissions", (string)null);
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.OtpCode", b =>
@@ -3252,6 +3344,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("note");
 
+                    b.Property<Guid>("PatientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_user_id");
+
                     b.Property<decimal?>("PriceEgp")
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)")
@@ -3260,10 +3356,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Property<Guid?>("ProcedureId")
                         .HasColumnType("uuid")
                         .HasColumnName("procedure_id");
-
-                    b.Property<Guid>("PatientUserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("patient_user_id");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -3761,6 +3853,16 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_clinic_holidays_clinics_clinic_id");
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicRolePermission", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_role_permissions_clinics_clinic_id");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicStaff", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.Clinic", "Clinic")
@@ -4001,6 +4103,25 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Navigation("Clinic");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.MembershipPermission", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_membership_permissions_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Membership", "Membership")
+                        .WithMany()
+                        .HasForeignKey("MembershipId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_membership_permissions_memberships_membership_id");
+
+                    b.Navigation("Membership");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.PatientMedicalInfo", b =>

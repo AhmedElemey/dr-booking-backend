@@ -221,6 +221,7 @@ public static class ServiceRegistration
         services.AddScoped<AppointmentMapper>();
         services.AddScoped<AppointmentService>();
         services.AddScoped<DashboardScope>();
+        services.AddScoped<Moonlight.Api.Features.Permissions.PermissionService>();
         services.AddScoped<DoctorManagementService>();
         services.AddScoped<SlotService>();
         services.AddScoped<ClinicManagementService>();
