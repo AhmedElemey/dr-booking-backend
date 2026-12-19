@@ -47,6 +47,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/procedures",
         "GET /api/v1/dashboard/inventory/items",
         "GET /api/v1/dashboard/permissions/me",
+        "GET /api/v1/dashboard/lab-orders",
         "GET /api/v1/dashboard/patients",
         "GET /api/v1/dashboard/patients/balances",
         "GET /api/v1/dashboard/messages",
