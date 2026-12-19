@@ -31,8 +31,14 @@ public class CustomPermissionTests(PostgresFixture db) : Phase2TestBase(db)
         Enable(FeatureKeys.PatientRecords);
         var patient = await World.NewPatientAsync();
         await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
-        return patient.User!.Id;
+        _patient = patient.User!.Id;
+        return _patient;
     }
+
+    private Task<Resp> AccessLogAsync(Session session) =>
+        session.GetAsync($"/api/v1/dashboard/patients/{_patient}/access-log");
+
+    private Guid _patient;
 
     private Task<Resp> WriteEntryAsync(Session session, Guid userId) =>
         session.PostAsync(
@@ -113,15 +119,54 @@ public class CustomPermissionTests(PostgresFixture db) : Phase2TestBase(db)
         var patient = await PatientAsync();
         Enable(FeatureKeys.CustomPermissions);
 
+        // The access log is nobody's by default, and one member's row is what opens it for him.
         var second = await World.LoginAsync(await World.NewStaffAsync(Clinic));
-        Assert.Equal(403, (await WriteEntryAsync(second, patient)).StatusCode);
+        Assert.Equal(403, (await AccessLogAsync(second)).StatusCode);
 
-        var set = await SetMemberAsync(ClinicAdmin, second.User!.Id, new() { [PermissionKeys.RecordsWrite] = true });
+        var set = await SetMemberAsync(ClinicAdmin, second.User!.Id, new() { [PermissionKeys.AccessLogView] = true });
         Assert.Equal(200, set.StatusCode);
 
-        Assert.Equal(201, (await WriteEntryAsync(second, patient)).StatusCode);
+        Assert.Equal(200, (await AccessLogAsync(second)).StatusCode);
         // The other reception member follows the role, not his colleague's row.
-        Assert.Equal(403, (await WriteEntryAsync(Staff, patient)).StatusCode);
+        Assert.Equal(403, (await AccessLogAsync(Staff)).StatusCode);
+    }
+
+    // Ahmed, Dec 19, 2026: writing in the medical file is a doctor's key. The owner gives it to a doctor, never to
+    // reception, on the member row or on the role row.
+    [Fact]
+    public async Task Writing_in_the_medical_file_is_never_given_to_reception()
+    {
+        var patient = await PatientAsync();
+        Enable(FeatureKeys.CustomPermissions);
+
+        var second = await World.LoginAsync(await World.NewStaffAsync(Clinic));
+        var onMember = await SetMemberAsync(ClinicAdmin, second.User!.Id, new() { [PermissionKeys.RecordsWrite] = true });
+        Assert.Equal(422, onMember.StatusCode);
+        Assert.Equal(403, (await WriteEntryAsync(second, patient)).StatusCode);
+
+        var onRole = await SetRoleAsync(ClinicAdmin, "ClinicStaff", new() { [PermissionKeys.RecordsWrite] = true });
+        Assert.Equal(422, onRole.StatusCode);
+
+        // A doctor's row is the doctor's own work, so the same key there is accepted and lands.
+        var set = await SetMemberAsync(ClinicAdmin, Doctor.UserId, new() { [PermissionKeys.RecordsWrite] = true });
+        Assert.Equal(200, set.StatusCode);
+        Assert.Equal(201, (await WriteEntryAsync(DoctorSession, patient)).StatusCode);
+    }
+
+    // Ahmed, Dec 19, 2026: the admin is his floor plus his role's own permissions, so the doctor who owns the clinic
+    // writes in the medical file like any other doctor.
+    [Fact]
+    public async Task The_doctor_who_owns_the_clinic_writes_in_the_medical_file()
+    {
+        var patient = await PatientAsync();
+        Enable(FeatureKeys.CustomPermissions);
+        await SetAdminAsync(Doctor.UserId, true);
+
+        var keys = Keys(await DoctorSession.GetAsync("/api/v1/dashboard/permissions/me"));
+        Assert.Contains(PermissionKeys.RecordsWrite, keys);
+        Assert.Contains(PermissionKeys.TeamView, keys);
+
+        Assert.Equal(201, (await WriteEntryAsync(DoctorSession, patient)).StatusCode);
     }
 
     [Fact]

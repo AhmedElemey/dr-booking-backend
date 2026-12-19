@@ -74,26 +74,18 @@ public sealed class PermissionService(MoonlightDbContext db, CurrentUser current
             .FirstOrDefaultAsync(m => m.UserId == userId && m.ClinicId == clinicId, ct)
             ?? throw new ApiException(ErrorCodes.Forbidden);
 
-        // The floor: the clinic's owner keeps every right. Custom permissions narrow what the others may do; they never
-        // take the admin's own rights away, and that holds for the doctor who owns his clinic as much as for an admin
-        // staff account (Ahmed, Dec 19, 2026). The floor is today's admin rights, not every key in the catalog: writing
-        // in the medical file stays the doctor's work (Ahmed, Dec 13, 2026).
-        if (membership.IsClinicAdmin)
-        {
-            return new HashSet<string>(PermissionCatalog.AdminFloor(), StringComparer.Ordinal);
-        }
-
-        if (!features.IsEnabled(FeatureKeys.CustomPermissions, clinicId))
-        {
-            return new HashSet<string>(PermissionCatalog.DefaultsFor(membership.Role), StringComparer.Ordinal);
-        }
-
-        var roleRows = await db.ClinicRolePermissions.AsNoTracking()
-            .Where(r => r.ClinicId == clinicId && r.Role == membership.Role)
-            .ToDictionaryAsync(r => r.Permission, r => r.Allowed, ct);
-        var memberRows = await db.MembershipPermissions.AsNoTracking()
-            .Where(m => m.MembershipId == membership.Id)
-            .ToDictionaryAsync(m => m.Permission, m => m.Allowed, ct);
+        var enabled = features.IsEnabled(FeatureKeys.CustomPermissions, clinicId);
+        var roleRows = enabled
+            ? await db.ClinicRolePermissions.AsNoTracking()
+                .Where(r => r.ClinicId == clinicId && r.Role == membership.Role)
+                .ToDictionaryAsync(r => r.Permission, r => r.Allowed, ct)
+            : new Dictionary<string, bool>();
+        // An admin's own rows are never written, and never read: what he holds comes from his role and from the floor.
+        var memberRows = enabled && !membership.IsClinicAdmin
+            ? await db.MembershipPermissions.AsNoTracking()
+                .Where(m => m.MembershipId == membership.Id)
+                .ToDictionaryAsync(m => m.Permission, m => m.Allowed, ct)
+            : new Dictionary<string, bool>();
 
         var effective = new HashSet<string>(StringComparer.Ordinal);
         foreach (var definition in PermissionCatalog.All)
@@ -107,6 +99,15 @@ public sealed class PermissionService(MoonlightDbContext db, CurrentUser current
             {
                 effective.Add(definition.Key);
             }
+        }
+
+        // The floor, on top of what his role gives him: the clinic's owner keeps every right, and a doctor who owns his
+        // clinic keeps his doctor's own rights too, so he still writes in the medical file (Ahmed, Dec 19, 2026). Custom
+        // permissions narrow what the others may do; they never take the admin's rights away. The floor is today's admin
+        // rights, not every key in the catalog (Ahmed, Dec 13, 2026).
+        if (membership.IsClinicAdmin)
+        {
+            effective.UnionWith(PermissionCatalog.AdminFloor());
         }
 
         return effective;
@@ -164,9 +165,10 @@ public sealed class PermissionService(MoonlightDbContext db, CurrentUser current
         var clinicId = current.ClinicId ?? throw new ApiException(ErrorCodes.Forbidden);
         var parsed = ParseRole(role);
         var incoming = request.Permissions ?? new Dictionary<string, bool>();
-        foreach (var key in incoming.Keys)
+        foreach (var (key, allowed) in incoming)
         {
             RequireKnown(key);
+            RequireGrantable(parsed, key, allowed);
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
@@ -242,6 +244,11 @@ public sealed class PermissionService(MoonlightDbContext db, CurrentUser current
             .Include(m => m.User)
             .FirstOrDefaultAsync(m => m.UserId == userId && m.ClinicId == clinicId, ct)
             ?? throw ApiException.NotFound();
+
+        foreach (var (key, allowed) in incoming)
+        {
+            RequireGrantable(membership.Role, key, allowed);
+        }
 
         var now = clock.GetUtcNow().UtcDateTime;
         var rows = await db.MembershipPermissions
@@ -334,6 +341,22 @@ public sealed class PermissionService(MoonlightDbContext db, CurrentUser current
         if (!PermissionCatalog.IsKnown(key))
         {
             throw ApiException.Unprocessable("permissions", $"Unknown permission '{key}'.");
+        }
+    }
+
+    // A doctor-only key is the doctor's own work: the owner may give it to a doctor and to nobody else, and taking it
+    // away is always allowed (Ahmed, Dec 19, 2026).
+    private static void RequireGrantable(UserRole role, string key, bool? allowed)
+    {
+        if (allowed is not true)
+        {
+            return;
+        }
+
+        var definition = PermissionCatalog.Find(key);
+        if (definition is { DoctorOnly: true } && role != UserRole.Doctor)
+        {
+            throw ApiException.Unprocessable("permissions", $"'{key}' can only be given to a doctor.");
         }
     }
 }

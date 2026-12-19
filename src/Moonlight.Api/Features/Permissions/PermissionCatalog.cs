@@ -16,7 +16,9 @@ public sealed record PermissionDefinition(
     string DescriptionEn,
     bool DoctorDefault,
     bool StaffDefault,
-    bool AdminHas = true);
+    bool AdminHas = true,
+    // A key only a doctor's own account may hold: it is the doctor's work, so the owner cannot hand it to reception.
+    bool DoctorOnly = false);
 
 /// <summary>The permission keys. A key is a stable string: the database, the API and the dashboard all use this spelling.</summary>
 public static class PermissionKeys
@@ -57,8 +59,10 @@ public static class PermissionCatalog
         new(PermissionKeys.RecordsWrite, "records", "كتابة سجل طبي", "Write record entries",
             "إضافة سجل في الملف الطبي وتعديله وحذفه وإرفاق ملف به.", "Add, edit and delete a medical record entry and attach a file to it.", true, false,
             // Writing in the medical file is the doctor's work and the clinic admin was never allowed it (Ahmed, Dec 13,
-            // 2026), so this is the one key the admin floor does not carry. The owner can still grant it to a member.
-            AdminHas: false),
+            // 2026), so this is the one key the admin floor does not carry. The owner grants it to a doctor and to nobody
+            // else (Ahmed, Dec 19, 2026): reception never writes in the medical file.
+            AdminHas: false,
+            DoctorOnly: true),
         new(PermissionKeys.AccessLogView, "records", "سجل الوصول للملفات", "Read the access log",
             "عرض مين فتح الملف الطبي وامتى.", "See who opened the medical file, and when.", false, false),
         new(PermissionKeys.ChartView, "chart", "عرض مخطط الأسنان", "View the dental chart",
