@@ -752,6 +752,58 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("clinic_holidays", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicProcedure", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_ar");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name_en");
+
+                    b.Property<decimal>("PriceEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("price_egp");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_procedures");
+
+                    b.HasIndex("ClinicId", "IsActive")
+                        .HasDatabaseName("ix_clinic_procedures_clinic_id_is_active");
+
+                    b.ToTable("clinic_procedures", (string)null);
+                });
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicStaff", b =>
                 {
                     b.Property<Guid>("Id")

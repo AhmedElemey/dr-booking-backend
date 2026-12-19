@@ -31,6 +31,9 @@ public static class ClinicAudit
     /// <summary>A category the clinic added for itself.</summary>
     public const string ExpenseCategoryEntity = "clinicExpenseCategory";
 
+    /// <summary>One line of the clinic's price list: a treatment and what the clinic charges for it.</summary>
+    public const string ProcedureEntity = "clinicProcedure";
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static ClinicAuditEntry Record(
