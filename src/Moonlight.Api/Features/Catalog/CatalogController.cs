@@ -19,6 +19,11 @@ public class CatalogController(CatalogService catalog) : ControllerBase
     [ProducesResponseType(typeof(List<SpecialtyDto>), StatusCodes.Status200OK)]
     public Task<List<SpecialtyDto>> Specialties(CancellationToken ct) => catalog.SpecialtiesAsync(ct);
 
+    /// <summary>The governorates and cities of the platform's place list (localized by Accept-Language): what a patient picks in their profile.</summary>
+    [HttpGet("places")]
+    [ProducesResponseType(typeof(List<PlaceGovernorateDto>), StatusCodes.Status200OK)]
+    public Task<List<PlaceGovernorateDto>> Places(CancellationToken ct) => catalog.PlacesAsync(ct);
+
     /// <summary>Distinct cities of active clinics that have published doctors.</summary>
     [HttpGet("cities")]
     [ProducesResponseType(typeof(List<string>), StatusCodes.Status200OK)]

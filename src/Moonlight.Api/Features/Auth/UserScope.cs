@@ -67,6 +67,6 @@ public static class UserScope
     public static async Task<UserDto> ToDtoAsync(this MoonlightDbContext db, User user, CancellationToken ct)
     {
         var (clinicId, doctorId, isClinicAdmin) = await db.LoadScopeAsync(user, ct);
-        return new UserDto(user.Id, user.Phone, user.FullName, user.Role, user.PreferredLanguage, clinicId, doctorId, isClinicAdmin, user.WhatsAppOptIn, user.MarketingOptIn);
+        return new UserDto(user.Id, user.Phone, user.FullName, user.Role, user.PreferredLanguage, clinicId, doctorId, isClinicAdmin, user.WhatsAppOptIn, user.MarketingOptIn, user.GovernorateId, user.CityId);
     }
 }

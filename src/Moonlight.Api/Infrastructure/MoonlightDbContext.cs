@@ -122,6 +122,11 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             // Unique where it is set: the console signs in by email, and a second account with the same one would be
             // ambiguous. Patients and staff without an email are unaffected.
             e.HasIndex(u => u.Email).IsUnique();
+            // A patient's own place: a governorate or a city with patients in it is switched off, never deleted.
+            e.HasIndex(u => u.GovernorateId);
+            e.HasIndex(u => u.CityId);
+            e.HasOne<Governorate>().WithMany().HasForeignKey(u => u.GovernorateId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<City>().WithMany().HasForeignKey(u => u.CityId).OnDelete(DeleteBehavior.Restrict);
             e.ToTable(t => t.HasCheckConstraint("ck_users_preferred_language", "preferred_language IN ('ar', 'en')"));
         });
 

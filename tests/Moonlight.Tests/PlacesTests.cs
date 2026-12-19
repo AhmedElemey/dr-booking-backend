@@ -133,4 +133,48 @@ public class PlacesTests(PlacesFixture fixture) : IClassFixture<PlacesFixture>
         });
         Assert.Equal(400, refused.StatusCode);
     }
+
+    [Fact]
+    public async Task The_public_place_list_is_the_platform_list_in_the_callers_language()
+    {
+        var anonymous = World.Anonymous();
+
+        var arabic = await anonymous.GetAsync("/api/v1/places", "ar");
+        Assert.Equal(200, arabic.StatusCode);
+        var governorates = arabic.Body.EnumerateArray().ToList();
+        Assert.Equal(27, governorates.Count);
+        var dakahlia = governorates.First(governorate => governorate.GetProperty("name").GetString() == "الدقهلية");
+        Assert.Contains(dakahlia.GetProperty("cities").EnumerateArray(), city => city.GetProperty("name").GetString() == "المنصورة");
+
+        var english = await anonymous.GetAsync("/api/v1/places", "en");
+        var mansoura = english.Body.EnumerateArray()
+            .First(governorate => governorate.GetProperty("name").GetString() == "Dakahlia")
+            .GetProperty("cities").EnumerateArray()
+            .First(city => city.GetProperty("name").GetString() == "Mansoura");
+        Assert.NotEqual(Guid.Empty, mansoura.GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public async Task A_patient_sets_their_place_and_it_stays_on_their_account()
+    {
+        var patient = await World.NewPatientAsync();
+        var places = await patient.GetAsync("/api/v1/places", "en");
+        var dakahlia = places.Body.EnumerateArray().First(governorate => governorate.GetProperty("name").GetString() == "Dakahlia");
+        var governorateId = dakahlia.GetProperty("id").GetGuid();
+        var cityId = dakahlia.GetProperty("cities").EnumerateArray()
+            .First(city => city.GetProperty("name").GetString() == "Mansoura").GetProperty("id").GetGuid();
+
+        var saved = await patient.PutAsync("/api/v1/me", new { governorateId, cityId });
+        Assert.Equal(200, saved.StatusCode);
+        Assert.Equal(cityId, saved.Body.GetProperty("cityId").GetGuid());
+
+        var reloaded = await patient.GetAsync("/api/v1/me");
+        Assert.Equal(governorateId, reloaded.Body.GetProperty("governorateId").GetGuid());
+        Assert.Equal(cityId, reloaded.Body.GetProperty("cityId").GetGuid());
+
+        // A patient who moves away can take the place back off.
+        var cleared = await patient.PutAsync("/api/v1/me", new { clearPlace = true });
+        Assert.Equal(200, cleared.StatusCode);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, cleared.Body.GetProperty("cityId").ValueKind);
+    }
 }

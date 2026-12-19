@@ -88,3 +88,9 @@ public sealed record ClinicPageDto(
     string? LogoUrl,
     string? CoverImageUrl,
     int Doctors);
+
+/// <summary>One city or markaz, named in the language the caller is reading.</summary>
+public sealed record PlaceCityDto(Guid Id, string Name);
+
+/// <summary>One governorate with its cities: what a patient picks from in their profile.</summary>
+public sealed record PlaceGovernorateDto(Guid Id, string Name, IReadOnlyList<PlaceCityDto> Cities);

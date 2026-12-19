@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Auth;
+using Moonlight.Api.Features.Places;
 using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Infrastructure;
 
@@ -15,7 +16,18 @@ using Npgsql;
 
 namespace Moonlight.Api.Features.Me;
 
-public sealed record UpdateMeDto(string? FullName, string? PreferredLanguage, bool? WhatsAppOptIn = null, bool? MarketingOptIn = null);
+/// <summary>
+/// The caller's own fields. The place is optional: a patient who names a city gets its governorate with it, and
+/// <c>clearPlace</c> takes both back off, so a patient who moves away is not stuck in the old town.
+/// </summary>
+public sealed record UpdateMeDto(
+    string? FullName,
+    string? PreferredLanguage,
+    bool? WhatsAppOptIn = null,
+    bool? MarketingOptIn = null,
+    Guid? GovernorateId = null,
+    Guid? CityId = null,
+    bool? ClearPlace = null);
 
 public sealed record DeviceTokenDto(string? Token, DevicePlatform? Platform);
 
@@ -26,7 +38,7 @@ public sealed record DeviceTokenIdDto(Guid Id);
 [Authorize]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
-public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvider clock, IOptions<NotificationsOptions> notifications, CouponService coupons) : ControllerBase
+public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvider clock, IOptions<NotificationsOptions> notifications, CouponService coupons, PlacesService places) : ControllerBase
 {
     /// <summary>The current user, with doctorId / clinicId for doctors and staff.</summary>
     [HttpGet]
@@ -52,9 +64,29 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
             errors.Require(request.PreferredLanguage is "ar" or "en", "preferredLanguage", "preferredLanguage must be 'ar' or 'en'.");
         }
 
+        // The patient's place comes from the platform's list, so the site and the app can show the clinics near them.
+        var place = request.GovernorateId is null && request.CityId is null
+            ? null
+            : await places.ResolveAsync(request.GovernorateId, request.CityId, null, null, ct);
+        errors.Require(
+            place is not null || (request.GovernorateId is null && request.CityId is null),
+            "cityId",
+            "Choose a governorate and city from the platform's list.");
+
         errors.ThrowIfAny();
 
         var user = await LoadUserAsync(ct);
+        if (request.ClearPlace == true)
+        {
+            user.GovernorateId = null;
+            user.CityId = null;
+        }
+        else if (place is not null)
+        {
+            user.GovernorateId = place.Governorate.Id;
+            user.CityId = place.City.Id;
+        }
+
         user.FullName = request.FullName?.Trim() ?? user.FullName;
         user.PreferredLanguage = request.PreferredLanguage ?? user.PreferredLanguage;
         user.WhatsAppOptIn = request.WhatsAppOptIn ?? user.WhatsAppOptIn;
