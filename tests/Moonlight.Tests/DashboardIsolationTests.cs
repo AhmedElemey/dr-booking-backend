@@ -921,6 +921,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // blanket "403 is fine for a doctor": every other route must reach the clinic check and answer 404.
     private static readonly HashSet<string> DoctorRejectedByRole =
     [
+        // The price list is the owner's write, and a doctor holds neither permission by default.
+        "POST /api/v1/dashboard/procedures",
+        "PUT /api/v1/dashboard/procedures/{id}",
         "POST /api/v1/dashboard/expenses",
         "GET /api/v1/dashboard/permissions",
         "GET /api/v1/dashboard/reports/revenue",
