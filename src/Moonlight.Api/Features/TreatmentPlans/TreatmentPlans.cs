@@ -226,6 +226,9 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
         };
         AddItems(stage, request.Items, await ProceduresForAsync([request], ct), now);
         plan.Stages.Add(stage);
+        // A row added to a loaded graph carries its own id already, so it is named as new here or EF would try to update
+        // a row that was never inserted.
+        db.TreatmentPlanStages.Add(stage);
         Touch(plan, now, "stageAdded", stage.Id);
         await db.SaveChangesAsync(ct);
         return (await ToDtosAsync([plan], ct))[0];
@@ -278,7 +281,11 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
         var stage = plan.Stages.FirstOrDefault(s => s.Id == stageId) ?? throw ApiException.NotFound();
         var procedures = await ProceduresForAsync([new PlanStageInputDto(null, null, null, [request])], ct);
         var now = Now;
-        AddItems(stage, [request], procedures, now);
+        foreach (var item in AddItems(stage, [request], procedures, now))
+        {
+            db.TreatmentPlanItems.Add(item);
+        }
+
         stage.UpdatedAt = now;
         Touch(plan, now, "itemAdded", stage.Id);
         await db.SaveChangesAsync(ct);
@@ -335,11 +342,12 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
 
     // ---- helpers ---------------------------------------------------------------------------------------------------
 
-    private void AddItems(TreatmentPlanStage stage, IReadOnlyList<PlanItemInputDto>? items, IReadOnlyDictionary<Guid, ClinicProcedure> procedures, DateTime now)
+    private List<TreatmentPlanItem> AddItems(TreatmentPlanStage stage, IReadOnlyList<PlanItemInputDto>? items, IReadOnlyDictionary<Guid, ClinicProcedure> procedures, DateTime now)
     {
+        var created = new List<TreatmentPlanItem>();
         if (items is null)
         {
-            return;
+            return created;
         }
 
         foreach (var input in items)
@@ -360,7 +368,7 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
                 throw ApiException.Validation("procedureId", "This treatment is not on the clinic's price list.");
             }
 
-            stage.Items.Add(new TreatmentPlanItem
+            var item = new TreatmentPlanItem
             {
                 ClinicId = stage.ClinicId,
                 PlanId = stage.PlanId,
@@ -375,8 +383,12 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
                 Note = Clean(input.Note),
                 CreatedAt = now,
                 UpdatedAt = now,
-            });
+            };
+            stage.Items.Add(item);
+            created.Add(item);
         }
+
+        return created;
     }
 
     private async Task<Dictionary<Guid, ClinicProcedure>> ProceduresForAsync(IReadOnlyList<PlanStageInputDto> stages, CancellationToken ct)
