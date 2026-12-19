@@ -102,6 +102,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
     {
         await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var staff = await RequireStaffAsync(id, ct);
+        await RequireMayTouchAsync(staff, ct);
         var today = await ClinicTodayAsync(ct);
         var before = Snapshot(staff);
 
@@ -197,6 +198,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
     {
         await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var staff = await RequireStaffAsync(id, ct);
+        await RequireMayTouchAsync(staff, ct);
         var today = await ClinicTodayAsync(ct);
         var endedOn = request.EndedOn ?? today;
 
@@ -230,6 +232,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
     {
         await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var staff = await RequireStaffAsync(id, ct);
+        await RequireMayTouchAsync(staff, ct);
 
         var before = Snapshot(staff);
         var now = clock.GetUtcNow().UtcDateTime;
@@ -246,6 +249,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
     {
         await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var staff = await RequireStaffAsync(id, ct);
+        await RequireMayTouchAsync(staff, ct);
         var clinicId = staff.ClinicId;
 
         if (request.MembershipId is not { } membershipId)
@@ -288,6 +292,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
     {
         await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var staff = await RequireStaffAsync(id, ct);
+        await RequireMayTouchAsync(staff, ct);
 
         var before = Snapshot(staff);
         var now = clock.GetUtcNow().UtcDateTime;
@@ -309,6 +314,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
         await permissions.RequireAsync(PermissionKeys.TeamEdit, ct);
         var membership = await db.Memberships.FirstOrDefaultAsync(m => m.UserId == userId && m.ClinicId == scope.ClinicId, ct)
             ?? throw ApiException.NotFound();
+        await RequireMayTouchAsync(membership, ct);
         await RemoveMembershipCoreAsync(membership, "userId", ct);
     }
 
@@ -327,6 +333,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
 
         var membership = await db.Memberships.FirstOrDefaultAsync(m => m.Id == membershipId && m.ClinicId == staff.ClinicId, ct)
             ?? throw ApiException.NotFound();
+        await RequireMayTouchAsync(membership, ct);
         await RemoveMembershipCoreAsync(membership, "id", ct);
     }
 
@@ -467,6 +474,34 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
             .OrderByDescending(a => a.CreatedAt).ThenBy(a => a.Id)
             .Select(a => new AuditEntryDto(a.Id, a.ActorUserId, a.Action, a.Reason, a.BeforeJson, a.AfterJson, a.CreatedAt))
             .ToListAsync(ct);
+    }
+
+    // An admin's record is the owner's. Changing it, ending it, linking or unlinking it, or removing the membership it
+    // points at, needs the admin flag itself and not team.edit (Ahmed, Dec 19, 2026): a member the owner trusted with the
+    // team screen must not be able to touch the owner's own row. Everyone else's record is team.edit's.
+    private async Task RequireMayTouchAsync(StaffMember staff, CancellationToken ct)
+    {
+        if (staff.MembershipId is not { } membershipId)
+        {
+            return;
+        }
+
+        var isAdminRecord = await db.Memberships.AsNoTracking()
+            .AnyAsync(m => m.Id == membershipId && m.ClinicId == staff.ClinicId && m.IsClinicAdmin, ct);
+        if (isAdminRecord && !scope.IsClinicAdmin)
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+    }
+
+    private Task RequireMayTouchAsync(Membership membership, CancellationToken ct)
+    {
+        if (membership.IsClinicAdmin && !scope.IsClinicAdmin)
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+
+        return Task.CompletedTask;
     }
 
     // A record of another clinic is not found, never forbidden: the id must not tell anyone it exists.

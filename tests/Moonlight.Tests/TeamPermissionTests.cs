@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+
 using Moonlight.Api.Common;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Permissions;
@@ -67,6 +69,41 @@ public class TeamPermissionTests(PostgresFixture db) : Phase2TestBase(db)
             var refused = await Staff.SendAsync(method, route, new { });
             Assert.Equal(403, refused.StatusCode);
         }
+    }
+
+    // Ahmed, Dec 19, 2026: the owner's own record is not team.edit's. A member trusted with the team screen may edit
+    // everyone else, and answers 403 on the record that carries the admin flag.
+    [Fact]
+    public async Task The_admins_own_record_needs_the_admin_flag_not_team_edit()
+    {
+        Enable(FeatureKeys.TeamManagement, FeatureKeys.CustomPermissions);
+        var staffId = await StaffMemberAsync();
+
+        // A staff record that carries the admin's membership: the owner's row on the team screen.
+        var adminMembershipId = await World.WithDbAsync(d => d.Memberships
+            .Where(m => m.UserId == ClinicAdmin.User!.Id && m.ClinicId == Clinic.Id)
+            .Select(m => m.Id)
+            .FirstAsync());
+        Assert.Equal(200, (await ClinicAdmin.PutAsync($"/api/v1/dashboard/staff/{staffId}/link", new { membershipId = adminMembershipId })).StatusCode);
+
+        // Reception gets the whole team area, writes included.
+        Assert.Equal(200, (await SetMemberAsync(Staff.User!.Id, new()
+        {
+            [PermissionKeys.TeamView] = true,
+            [PermissionKeys.TeamEdit] = true,
+        })).StatusCode);
+        Assert.Equal(201, (await Staff.PostAsync("/api/v1/dashboard/staff", new { fullName = "X", jobTitle = "Y" })).StatusCode);
+
+        Assert.Equal(403, (await Staff.PutAsync($"/api/v1/dashboard/staff/{staffId}", new { fullName = "Renamed" })).StatusCode);
+        Assert.Equal(403, (await Staff.PostAsync($"/api/v1/dashboard/staff/{staffId}/end", new { })).StatusCode);
+        Assert.Equal(403, (await Staff.DeleteAsync($"/api/v1/dashboard/staff/{staffId}/membership")).StatusCode);
+        Assert.Equal(403, (await Staff.DeleteAsync($"/api/v1/dashboard/staff/{staffId}/link")).StatusCode);
+
+        // The owner's own hand is enough, and the record is untouched by the refusals above.
+        Assert.Equal(200, (await ClinicAdmin.PutAsync($"/api/v1/dashboard/staff/{staffId}", new { fullName = "Renamed" })).StatusCode);
+        var row = await ClinicAdmin.GetAsync($"/api/v1/dashboard/staff/{staffId}");
+        Assert.Equal(200, row.StatusCode);
+        Assert.Equal("Renamed", row["fullName"].GetString());
     }
 
     [Fact]
