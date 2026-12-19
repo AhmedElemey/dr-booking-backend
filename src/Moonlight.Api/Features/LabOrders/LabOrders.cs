@@ -152,11 +152,33 @@ public sealed class LabOrderService(
             throw new ApiException(ErrorCodes.InvalidTransition, "A cancelled lab order stays cancelled.");
         }
 
+        // Fitted is the end of the order: the work is in the patient's mouth, so nothing moves it again.
+        if (order.Status == LabOrderStatus.Fitted && status != LabOrderStatus.Fitted)
+        {
+            throw new ApiException(ErrorCodes.InvalidTransition, "A fitted lab order stays fitted.");
+        }
+
+        // The order only moves forward: Draft, Sent, Received, Fitted. A step back would rewrite the work's history.
+        if (Rank(status) < Rank(order.Status))
+        {
+            throw new ApiException(ErrorCodes.InvalidTransition, "A lab order only moves forward.");
+        }
+
         order.Status = status;
         order.UpdatedAt = Now;
         await db.SaveChangesAsync(ct);
         return await LoadAsync(order.Id, ct);
     }
+
+    // Where a status sits in the order's life. Cancelled is not a step on the way, it is handled on its own above.
+    private static int Rank(LabOrderStatus status) => status switch
+    {
+        LabOrderStatus.Draft => 0,
+        LabOrderStatus.Sent => 1,
+        LabOrderStatus.Received => 2,
+        LabOrderStatus.Fitted => 3,
+        _ => int.MaxValue,
+    };
 
     /// <summary>
     /// Put the order's cost in the clinic's books: one expense in the labs category, tied to the order so a retried
