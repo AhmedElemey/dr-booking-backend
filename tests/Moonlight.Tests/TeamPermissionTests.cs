@@ -31,6 +31,9 @@ public class TeamPermissionTests(PostgresFixture db) : Phase2TestBase(db)
     {
         Enable(FeatureKeys.TeamManagement);
         var staffId = await StaffMemberAsync();
+        // A staff member with no schedule row answers 404 on the schedule read, which is a fact about the record and not
+        // about the permission: give him one so the read is a real read.
+        Assert.Equal(200, (await ClinicAdmin.PutAsync($"/api/v1/dashboard/attendance/schedule/{staffId}", new { startsAt = "09:00", endsAt = "17:00" })).StatusCode);
 
         var reads = new[]
         {
