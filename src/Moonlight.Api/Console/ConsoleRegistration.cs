@@ -3,6 +3,7 @@ using Moonlight.Api.Console.Features.Audit;
 using Moonlight.Api.Console.Features.Catalog;
 using Moonlight.Api.Console.Features.Clinics;
 using Moonlight.Api.Console.Features.Offers;
+using Moonlight.Api.Console.Features.Places;
 using Moonlight.Api.Console.Features.Platform;
 using Moonlight.Api.Console.Features.Promotions;
 
@@ -33,6 +34,7 @@ public static class ConsoleRegistration
         api.MapConsoleSecurity();
         api.MapCatalog();
         api.MapClinics();
+        api.MapPlaces();
         api.MapOffers();
         api.MapOfferBanners();
         api.MapPlatformCoupons();

@@ -14,6 +14,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<Clinic> Clinics => Set<Clinic>();
 
+    public DbSet<Governorate> Governorates => Set<Governorate>();
+
+    public DbSet<City> Cities => Set<City>();
+
     public DbSet<ClinicStaff> ClinicStaff => Set<ClinicStaff>();
 
     public DbSet<Membership> Memberships => Set<Membership>();
@@ -138,6 +142,29 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(c => c.City).HasMaxLength(100);
             e.Property(c => c.Phone).HasMaxLength(30);
             e.Property(c => c.Timezone).HasMaxLength(64);
+            // The place list is the clinic's canonical address; a governorate or a city that still has clinics in it is
+            // never deleted, only switched off, so these two restrict instead of cascading.
+            e.HasIndex(c => c.GovernorateId);
+            e.HasIndex(c => c.CityId);
+            e.HasOne<Governorate>().WithMany().HasForeignKey(c => c.GovernorateId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<City>().WithMany().HasForeignKey(c => c.CityId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Governorate>(e =>
+        {
+            e.HasIndex(g => g.Code).IsUnique();
+            e.Property(g => g.Code).HasMaxLength(40);
+            e.Property(g => g.NameAr).HasMaxLength(100);
+            e.Property(g => g.NameEn).HasMaxLength(100);
+        });
+
+        modelBuilder.Entity<City>(e =>
+        {
+            // One town name per governorate: the point of the list is that the same town cannot be typed two ways.
+            e.HasIndex(c => new { c.GovernorateId, c.NameEn }).IsUnique();
+            e.Property(c => c.NameAr).HasMaxLength(100);
+            e.Property(c => c.NameEn).HasMaxLength(100);
+            e.HasOne<Governorate>().WithMany().HasForeignKey(c => c.GovernorateId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ClinicFeatureOverride>(e =>
