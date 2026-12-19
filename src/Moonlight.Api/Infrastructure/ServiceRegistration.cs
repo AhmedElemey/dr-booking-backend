@@ -237,6 +237,7 @@ public static class ServiceRegistration
         services.AddScoped<InsuranceService>();
         services.AddScoped<RecordsService>();
         services.AddScoped<ChartService>();
+        services.AddScoped<Moonlight.Api.Features.TreatmentPlans.TreatmentPlanService>();
         services.AddScoped<ReviewService>();
         // The console's routes are minimal APIs, and minimal APIs do not read the MVC JSON settings above. Without this
         // their enums travel as numbers (0/1/2) while every client compares against the names, so the console's own

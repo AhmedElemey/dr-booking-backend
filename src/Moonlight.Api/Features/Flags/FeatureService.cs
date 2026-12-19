@@ -34,6 +34,11 @@ public static class FeatureKeys
     // What the clinic keeps on the shelf. Off unless the clinic asks for it.
     public const string Inventory = "inventory";
 
+    // The dental parts of the clinic, each switched on by its owner: the chart, the treatment plan and its installments
+    // (Ahmed, Dec 19, 2026). A clinic that does not do dental work leaves them off.
+    public const string DentalPlans = "dentalPlans";
+    public const string DentalInstallments = "dentalInstallments";
+
     // The clinic's own money: expenses and the money-out view. A clinic's books are its own, so this is not a platform key.
     public const string ClinicFinance = "clinicFinance";
 
@@ -95,6 +100,8 @@ public static class FeatureKeys
         ClinicFinance,
         Inventory,
         CustomPermissions,
+        DentalPlans,
+        DentalInstallments,
     ];
 }
 
