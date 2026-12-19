@@ -40,6 +40,8 @@ public static class FeatureKeys
     // (Ahmed, Dec 19, 2026). A clinic that does not do dental work leaves them off.
     public const string DentalPlans = "dentalPlans";
     public const string DentalInstallments = "dentalInstallments";
+    // The dental chart is the clinic's own part of patientRecords: the clinic opens and closes it for itself.
+    public const string DentalChart = "dentalChart";
 
     // The clinic's own money: expenses and the money-out view. A clinic's books are its own, so this is not a platform key.
     public const string ClinicFinance = "clinicFinance";
@@ -105,6 +107,7 @@ public static class FeatureKeys
         DentalPlans,
         DentalInstallments,
         LabOrders,
+        DentalChart,
     ];
 }
 
@@ -152,9 +155,12 @@ public sealed class FeatureService
     /// </summary>
     public bool IsEnabled(string key)
     {
-        if (_overrides is not null && (_clinic.Value ?? _overrides.SoleClinicId) is { } clinicId && _overrides.Get(clinicId, key) is { } over)
+        if (_overrides is not null && (_clinic.Value ?? _overrides.SoleClinicId) is { } clinicId)
         {
-            return over;
+            if (_overrides.Get(clinicId, key) is { } over)
+            {
+                return over;
+            }
         }
 
         return IsGlobalEnabled(key);

@@ -34,6 +34,7 @@ public sealed class ClinicFeatureOverrides(IServiceScopeFactory scopes)
     /// <summary>The id of the only clinic in the deployment, or null when there are none or several (refreshed every minute).</summary>
     public Guid? SoleClinicId => _state.SoleClinicId;
 
+
     /// <summary>Replaces the cached overrides of one clinic after the admin API persisted them.</summary>
     public void SetLocal(Guid clinicId, IReadOnlyDictionary<string, bool> map)
     {

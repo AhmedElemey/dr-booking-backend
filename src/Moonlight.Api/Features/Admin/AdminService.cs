@@ -280,6 +280,18 @@ public sealed class AdminService(
             cityId = clinic.CityId,
         });
         await db.SaveChangesAsync(ct);
+
+        // A new clinic starts without the dental chart and its first dentist opens it (Ahmed, Dec 19, 2026). The clinics
+        // that already exist have no row here and keep the chart they have today, which is the deployment default.
+        db.ClinicFeatureOverrides.Add(new ClinicFeatureOverride
+        {
+            ClinicId = clinic.Id,
+            Key = FeatureKeys.DentalChart,
+            Enabled = false,
+            UpdatedAt = clock.GetUtcNow().UtcDateTime,
+        });
+        await db.SaveChangesAsync(ct);
+
         // The cached "only clinic of the deployment" changes with the first clinic.
         await overrides.RefreshAsync(ct);
         // A clinic is created with no doctors, so it is not a dental clinic yet.
@@ -479,6 +491,23 @@ public sealed class AdminService(
             throw new ApiException(ErrorCodes.PhoneInUse);
         }
 
+        // The clinic's first doctor decides what kind of clinic it is: a new clinic starts without the dental chart, and
+        // a dentist opens it. A clinic that already had a doctor keeps whatever it has (Ahmed, Dec 19, 2026).
+        if (doctor is not null)
+        {
+            var firstDoctor = !await db.Doctors.AnyAsync(d => d.ClinicId == clinic.Id && d.Id != doctor.Id, ct);
+            var chart = await db.ClinicFeatureOverrides
+                .FirstOrDefaultAsync(o => o.ClinicId == clinic.Id && o.Key == FeatureKeys.DentalChart, ct);
+            if (firstDoctor && chart is not null && chart.Enabled != ReferenceData.IsDentalSpecialty(doctor.SpecialtyId))
+            {
+                chart.Enabled = ReferenceData.IsDentalSpecialty(doctor.SpecialtyId);
+                chart.UpdatedAt = clock.GetUtcNow().UtcDateTime;
+                await db.SaveChangesAsync(ct);
+            }
+
+            await overrides.RefreshAsync(ct);
+        }
+
         return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, request.IsAdmin == true, doctor?.SpecialtyId);
     }
 
@@ -540,6 +569,23 @@ public sealed class AdminService(
         catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
             throw new ApiException(ErrorCodes.MembershipExists);
+        }
+
+        // The clinic's first doctor decides what kind of clinic it is: a new clinic starts without the dental chart, and
+        // a dentist opens it. A clinic that already had a doctor keeps whatever it has (Ahmed, Dec 19, 2026).
+        if (doctor is not null)
+        {
+            var firstDoctor = !await db.Doctors.AnyAsync(d => d.ClinicId == clinic.Id && d.Id != doctor.Id, ct);
+            var chart = await db.ClinicFeatureOverrides
+                .FirstOrDefaultAsync(o => o.ClinicId == clinic.Id && o.Key == FeatureKeys.DentalChart, ct);
+            if (firstDoctor && chart is not null && chart.Enabled != ReferenceData.IsDentalSpecialty(doctor.SpecialtyId))
+            {
+                chart.Enabled = ReferenceData.IsDentalSpecialty(doctor.SpecialtyId);
+                chart.UpdatedAt = clock.GetUtcNow().UtcDateTime;
+                await db.SaveChangesAsync(ct);
+            }
+
+            await overrides.RefreshAsync(ct);
         }
 
         return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, request.IsAdmin == true, doctor?.SpecialtyId);
