@@ -147,7 +147,7 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
 
         var appointmentIds = scope.Appointments().Select(a => a.Id);
         var paymentsQuery = db.Payments.AsNoTracking().Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
-            .Where(p => appointmentIds.Contains(p.AppointmentId));
+            .Where(p => appointmentIds.Contains(p.AppointmentId!.Value));
         if (doctorId is { } d)
         {
             paymentsQuery = paymentsQuery.Where(p => p.Appointment!.Slot!.DoctorId == d);

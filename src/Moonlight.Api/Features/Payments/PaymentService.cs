@@ -159,7 +159,7 @@ public sealed class PaymentService(
         var userId = current.Id;
         var payment = await db.Payments.AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == id && p.Appointment!.PatientUserId == userId, ct) ?? throw ApiException.NotFound();
-        return new PaymentDto(payment.Id, payment.AppointmentId, payment.AmountEgp, payment.Status);
+        return new PaymentDto(payment.Id, payment.AppointmentId!.Value, payment.AmountEgp, payment.Status);
     }
 
     // ---- Webhook ------------------------------------------------------------------------------------------------
@@ -206,7 +206,7 @@ public sealed class PaymentService(
                 return new WebhookResultDto(false);
             }
 
-            await ApplySuccessAsync(payment.Id, payment.AppointmentId, webhook.TransactionId, ct);
+            await ApplySuccessAsync(payment.Id, payment.AppointmentId!.Value, webhook.TransactionId, ct);
         }
         else
         {
@@ -288,7 +288,7 @@ public sealed class PaymentService(
         var query = db.Payments.AsNoTracking()
             .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
             .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
-            .Where(p => appointmentIds.Contains(p.AppointmentId));
+            .Where(p => appointmentIds.Contains(p.AppointmentId!.Value));
         if (doctorId is { } d)
         {
             query = query.Where(p => p.Appointment!.Slot!.DoctorId == d);
@@ -393,7 +393,7 @@ public sealed class PaymentService(
         var payment = await db.Payments
             .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
             .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
-            .FirstOrDefaultAsync(p => p.Id == paymentId && appointmentIds.Contains(p.AppointmentId), ct) ?? throw ApiException.NotFound();
+            .FirstOrDefaultAsync(p => p.Id == paymentId && appointmentIds.Contains(p.AppointmentId!.Value), ct) ?? throw ApiException.NotFound();
 
         await EnsureMayRefundAsync(ct);
 
@@ -608,7 +608,7 @@ public sealed class PaymentService(
         var payment = await db.Payments
             .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
             .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
-            .FirstOrDefaultAsync(p => p.Id == paymentId && appointmentIds.Contains(p.AppointmentId), ct) ?? throw ApiException.NotFound();
+            .FirstOrDefaultAsync(p => p.Id == paymentId && appointmentIds.Contains(p.AppointmentId!.Value), ct) ?? throw ApiException.NotFound();
 
         if (payment.Method == PaymentMethod.Online)
         {
@@ -658,7 +658,7 @@ public sealed class PaymentService(
         var doctor = appointment.Slot!.Doctor!;
         return new DashboardPaymentDto(
             p.Id,
-            p.AppointmentId,
+            p.AppointmentId!.Value,
             p.AmountEgp,
             p.Status,
             p.Method,

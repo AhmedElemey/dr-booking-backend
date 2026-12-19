@@ -2066,7 +2066,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("amount_egp");
 
-                    b.Property<Guid>("AppointmentId")
+                    b.Property<Guid?>("AppointmentId")
                         .HasColumnType("uuid")
                         .HasColumnName("appointment_id");
 
@@ -2077,6 +2077,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<decimal>("CreditEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("credit_egp");
 
                     b.Property<string>("Kind")
                         .IsRequired()
@@ -2093,6 +2098,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Property<DateTime?>("PaidAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("paid_at");
+
+                    b.Property<Guid?>("PatientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_user_id");
 
                     b.Property<string>("Provider")
                         .IsRequired()
@@ -2149,12 +2158,65 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasIndex(new[] { "AppointmentId" }, "ix_payments_appointment_id")
                         .HasDatabaseName("ix_payments_appointment_id");
 
+                    b.HasIndex(new[] { "PatientUserId" }, "ix_payments_patient_user_id")
+                        .HasDatabaseName("ix_payments_patient_user_id");
+
                     b.HasIndex(new[] { "AppointmentId" }, "ux_payments_live_checkout")
                         .IsUnique()
                         .HasDatabaseName("ux_payments_live_checkout")
                         .HasFilter("status = 'Pending'");
 
                     b.ToTable("payments", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.PaymentAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("amount_egp");
+
+                    b.Property<Guid?>("AppointmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appointment_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("InstallmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("installment_id");
+
+                    b.Property<Guid>("PaymentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_payment_allocations");
+
+                    b.HasIndex("AppointmentId")
+                        .HasDatabaseName("ix_payment_allocations_appointment_id");
+
+                    b.HasIndex(new[] { "ClinicId" }, "ix_payment_allocations_clinic_id")
+                        .HasDatabaseName("ix_payment_allocations_clinic_id");
+
+                    b.HasIndex(new[] { "InstallmentId" }, "ix_payment_allocations_installment_id")
+                        .HasDatabaseName("ix_payment_allocations_installment_id");
+
+                    b.HasIndex(new[] { "PaymentId" }, "ix_payment_allocations_payment_id")
+                        .HasDatabaseName("ix_payment_allocations_payment_id");
+
+                    b.ToTable("payment_allocations", (string)null);
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.PaymentRefund", b =>
@@ -4513,7 +4575,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .WithMany("Payments")
                         .HasForeignKey("AppointmentId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
                         .HasConstraintName("fk_payments_appointments_appointment_id");
 
                     b.HasOne("Moonlight.Api.Domain.Clinic", null)
@@ -4524,6 +4585,41 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_payments_clinics_clinic_id");
 
                     b.Navigation("Appointment");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.PaymentAllocation", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Appointment", "Appointment")
+                        .WithMany()
+                        .HasForeignKey("AppointmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_payment_allocations_appointments_appointment_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_payment_allocations_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.TreatmentPlanInstallment", "Installment")
+                        .WithMany()
+                        .HasForeignKey("InstallmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_payment_allocations_treatment_plan_installments_installment");
+
+                    b.HasOne("Moonlight.Api.Domain.Payment", "Payment")
+                        .WithMany()
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_payment_allocations_payments_payment_id");
+
+                    b.Navigation("Appointment");
+
+                    b.Navigation("Installment");
+
+                    b.Navigation("Payment");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.PaymentRefund", b =>

@@ -105,6 +105,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<Payment> Payments => Set<Payment>();
 
+    public DbSet<PaymentAllocation> PaymentAllocations => Set<PaymentAllocation>();
+
     public DbSet<InsuranceProvider> InsuranceProviders => Set<InsuranceProvider>();
 
     public DbSet<DoctorInsuranceProvider> DoctorInsuranceProviders => Set<DoctorInsuranceProvider>();
@@ -693,7 +695,21 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasIndex(p => new { p.Provider, p.ProviderRef });
             e.HasIndex(p => p.CreatedAt);
             e.HasIndex(p => p.ClinicId);
+            e.Property(p => p.CreditEgp).HasPrecision(10, 2);
+            e.HasIndex(p => p.PatientUserId, "ix_payments_patient_user_id").HasDatabaseName("ix_payments_patient_user_id");
             e.HasOne<Clinic>().WithMany().HasForeignKey(p => p.ClinicId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PaymentAllocation>(e =>
+        {
+            e.Property(a => a.AmountEgp).HasPrecision(10, 2);
+            e.HasIndex(a => a.PaymentId, "ix_payment_allocations_payment_id").HasDatabaseName("ix_payment_allocations_payment_id");
+            e.HasIndex(a => a.InstallmentId, "ix_payment_allocations_installment_id").HasDatabaseName("ix_payment_allocations_installment_id");
+            e.HasIndex(a => a.ClinicId, "ix_payment_allocations_clinic_id").HasDatabaseName("ix_payment_allocations_clinic_id");
+            e.HasOne(a => a.Payment).WithMany().HasForeignKey(a => a.PaymentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(a => a.Appointment).WithMany().HasForeignKey(a => a.AppointmentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(a => a.Installment).WithMany().HasForeignKey(a => a.InstallmentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(a => a.ClinicId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<InsuranceProvider>(e =>
@@ -895,6 +911,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<TreatmentPlanInstallment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<TreatmentPlanPayment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Payment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<PaymentAllocation>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Review>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WaitingListEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<InventoryItem>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);

@@ -210,11 +210,24 @@ public class Payment
     // The clinic this row belongs to: the query filter reads it, so no query can see another clinic's rows.
     public Guid ClinicId { get; set; }
 
-    public Guid AppointmentId { get; set; }
+    // Null when the money was taken against a treatment plan or kept as the patient's credit rather than for one visit.
+    public Guid? AppointmentId { get; set; }
 
     public Appointment? Appointment { get; set; }
 
+    /// <summary>
+    /// Whose money this is, set on every desk payment so a payment that covers a plan or leaves credit still belongs to
+    /// somebody. Rows written before this column fall back to their appointment's patient.
+    /// </summary>
+    public Guid? PatientUserId { get; set; }
+
     public decimal AmountEgp { get; set; }
+
+    /// <summary>
+    /// The part of the amount the desk could not put against anything the patient owed: it stays with the clinic as the
+    /// patient's credit and is spent by the next charge (Ahmed, Dec 19, 2026).
+    /// </summary>
+    public decimal CreditEgp { get; set; }
 
     public PaymentStatus Status { get; set; } = PaymentStatus.Pending;
 
@@ -244,6 +257,35 @@ public class Payment
     public DateTime? PaidAt { get; set; }
 
     public DateTime? RefundedAt { get; set; }
+}
+
+/// <summary>
+/// What one payment was put against: an appointment, a treatment-plan installment, or neither when the money is the
+/// patient's credit. The payment row carries the amount; these rows carry the split, so a payment of 1,000 that clears a
+/// 300 visit and a 700 installment is one payment and two rows here (Ahmed, Dec 19, 2026).
+/// </summary>
+public class PaymentAllocation
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    // The clinic this row belongs to: the query filter reads it, so no query can see another clinic's rows.
+    public Guid ClinicId { get; set; }
+
+    public Guid PaymentId { get; set; }
+
+    public Payment? Payment { get; set; }
+
+    public Guid? AppointmentId { get; set; }
+
+    public Appointment? Appointment { get; set; }
+
+    public Guid? InstallmentId { get; set; }
+
+    public TreatmentPlanInstallment? Installment { get; set; }
+
+    public decimal AmountEgp { get; set; }
+
+    public DateTime CreatedAt { get; set; }
 }
 
 public enum InsuranceStatus
