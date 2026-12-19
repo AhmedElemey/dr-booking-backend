@@ -173,7 +173,7 @@ public sealed class DoctorManagementService(
         var firstDoctor = !await db.Doctors.AnyAsync(d => d.ClinicId == clinicId && d.Id != doctor.Id, ct);
         var chart = await db.ClinicFeatureOverrides
             .FirstOrDefaultAsync(o => o.ClinicId == clinicId && o.Key == FeatureKeys.DentalChart, ct);
-        if (firstDoctor && chart is not null && chart.Enabled != ReferenceData.IsDentalSpecialty(doctor.SpecialtyId))
+        if (firstDoctor && chart is not null && !chart.Pinned && chart.Enabled != ReferenceData.IsDentalSpecialty(doctor.SpecialtyId))
         {
             chart.Enabled = ReferenceData.IsDentalSpecialty(doctor.SpecialtyId);
             chart.UpdatedAt = clock.GetUtcNow().UtcDateTime;
