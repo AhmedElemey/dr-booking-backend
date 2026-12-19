@@ -209,8 +209,8 @@ public class PatientPaymentAllocationTests(PostgresFixture db) : Phase2TestBase(
         Assert.Contains(split, x => x.Visit == first && x.Amount == 300m);
         Assert.Contains(split, x => x.Visit == second && x.Amount == 300m);
 
-        // The older payment now holds 100 of credit, the new one 50: 600 charged, 1050 taken.
-        Assert.Equal(100m, row.GetProperty("creditEgp").GetDecimal());
+        // The 1000 covered a 300 visit and left 700; the second visit takes 300 of that, so 400 stays as credit.
+        Assert.Equal(400m, row.GetProperty("creditEgp").GetDecimal());
         var balances = await ClinicAdmin.GetAsync("/api/v1/dashboard/patients/balances");
         var balance = Assert.Single(balances.Body.EnumerateArray(), r => r.GetProperty("userId").GetGuid() == userId);
         Assert.Equal(600m, balance.GetProperty("totalEgp").GetDecimal());
