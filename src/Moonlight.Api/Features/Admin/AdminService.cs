@@ -148,12 +148,15 @@ public sealed class AdminService(
                         ClinicId = clinicId,
                         Key = key,
                         Enabled = value.Value,
+                        // The platform set it, so the clinic's own settings screen cannot change it back.
+                        Pinned = true,
                         UpdatedAt = clock.GetUtcNow().UtcDateTime,
                     });
                 }
                 else
                 {
                     row.Enabled = value.Value;
+                    row.Pinned = true;
                     row.UpdatedAt = clock.GetUtcNow().UtcDateTime;
                 }
 

@@ -2,6 +2,8 @@ using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore;
 
+using Moonlight.Api.Features.Flags;
+
 namespace Moonlight.Tests;
 
 // Item 11 of the clinic plan: the clinic owner opens and closes the dental parts for his own clinic, and the platform keeps
@@ -71,6 +73,75 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(403, response.StatusCode);
         Assert.False(await World.WithDbAsync(d => d.ClinicFeatureOverrides.AnyAsync()));
+    }
+
+    // The dental chart itself follows the clinic's switch, not only patientRecords: the clinic closes it and the chart
+    // endpoints answer 403, and the clinic opens it and the same call goes through.
+    [Fact]
+    public async Task The_chart_answers_403_while_the_clinic_has_it_off_and_opens_from_the_clinics_own_switch()
+    {
+        Enable(FeatureKeys.PatientRecords);
+        var patient = await World.NewPatientAsync();
+        await patient.PutAsync("/api/v1/me", new { fullName = "Hala Samir" });
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
+        var userId = patient.User!.Id;
+        var chart = $"/api/v1/dashboard/patients/{userId}/chart";
+
+        Assert.Equal(200, (await Staff.GetAsync(chart)).StatusCode);
+
+        var closed = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = false } });
+        Assert.Equal(200, closed.StatusCode);
+        Assert.False(Assert.Single(closed.Body.EnumerateArray()).GetProperty("enabled").GetBoolean());
+
+        var refused = await Staff.GetAsync(chart);
+        Assert.Equal(403, refused.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", refused.Code);
+        Assert.Equal(FeatureKeys.DentalChart, refused["feature"].GetString());
+        Assert.Equal(403, (await Staff.PostAsync(chart, new { tooth = 36, condition = "Caries" })).StatusCode);
+
+        await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
+
+        var entry = await Staff.PostAsync(chart, new { tooth = 36, condition = "Caries" });
+        Assert.Equal(201, entry.StatusCode);
+        Assert.Equal(1, (await Staff.GetAsync(chart))["entries"].GetArrayLength());
+    }
+
+    // The console's close is the platform's, not the clinic's: the clinic reads it, cannot reopen it, and the chart stays
+    // closed until the platform lets go.
+    [Fact]
+    public async Task The_platform_closes_the_chart_and_the_clinic_cannot_reopen_it()
+    {
+        Enable(FeatureKeys.PatientRecords);
+        var patient = await World.NewPatientAsync();
+        await patient.PutAsync("/api/v1/me", new { fullName = "Hala Samir" });
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
+        var chart = $"/api/v1/dashboard/patients/{patient.User!.Id}/chart";
+        var admin = await World.LoginAsync(await World.NewAdminAsync());
+
+        var closed = await admin.PutAsync($"/api/v1/admin/clinics/{Clinic.Id}/features", new
+        {
+            features = new Dictionary<string, bool?> { ["dentalChart"] = false },
+        });
+        Assert.Equal(200, closed.StatusCode);
+
+        var seen = await ClinicAdmin.GetAsync(Route);
+        var shown = Assert.Single(seen.Body.EnumerateArray());
+        Assert.False(shown.GetProperty("enabled").GetBoolean());
+        Assert.True(shown.GetProperty("pinned").GetBoolean());
+
+        var reopen = await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
+        Assert.Equal(409, reopen.StatusCode);
+        Assert.Equal("FEATURE_LOCKED", reopen.Code);
+        Assert.Equal(403, (await Staff.GetAsync(chart)).StatusCode);
+
+        // The platform lets go, and the clinic's own switch answers again.
+        await admin.PutAsync($"/api/v1/admin/clinics/{Clinic.Id}/features", new
+        {
+            features = new Dictionary<string, bool?> { ["dentalChart"] = null },
+        });
+
+        Assert.Equal(200, (await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } })).StatusCode);
+        Assert.Equal(200, (await Staff.GetAsync(chart)).StatusCode);
     }
 
     [Fact]

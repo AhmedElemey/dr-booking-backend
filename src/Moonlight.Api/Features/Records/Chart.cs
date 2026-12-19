@@ -223,12 +223,14 @@ public class DashboardChartController(ChartService chart) : ControllerBase
 {
     /// <summary>The patient's dental chart (or the family member's, with <c>familyMemberId</c>): every tooth entry, newest first.</summary>
     [HttpGet("api/v1/dashboard/patients/{userId:guid}/chart")]
+    [RequireFeature(FeatureKeys.DentalChart)]
     [ProducesResponseType(typeof(ChartDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<ChartDto> Get(Guid userId, Guid? familyMemberId, CancellationToken ct) => chart.GetAsync(userId, familyMemberId, ct);
 
     /// <summary>Add a finding or treatment to a tooth (FDI number, optional surfaces M/O/D/B/L/I).</summary>
     [HttpPost("api/v1/dashboard/patients/{userId:guid}/chart")]
+    [RequireFeature(FeatureKeys.DentalChart)]
     [ProducesResponseType(typeof(ToothEntryDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -240,6 +242,7 @@ public class DashboardChartController(ChartService chart) : ControllerBase
 
     /// <summary>Edit a tooth entry (its author, or staff).</summary>
     [HttpPut("api/v1/dashboard/chart/{id:guid}")]
+    [RequireFeature(FeatureKeys.DentalChart)]
     [ProducesResponseType(typeof(ToothEntryDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -247,6 +250,7 @@ public class DashboardChartController(ChartService chart) : ControllerBase
 
     /// <summary>Delete a tooth entry (its author, or staff).</summary>
     [HttpDelete("api/v1/dashboard/chart/{id:guid}")]
+    [RequireFeature(FeatureKeys.DentalChart)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
