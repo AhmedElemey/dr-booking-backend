@@ -77,6 +77,18 @@ public class CustomPermissionTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(PermissionCatalog.All.Count, admin.Length);
     }
 
+    // The switch locks the API before any permission is asked (Ahmed, Dec 14, 2026, D-11): an endpoint of a feature that
+    // is off answers FEATURE_DISABLED even to a member the matrix refuses, so the caller is told the right reason.
+    [Fact]
+    public async Task A_feature_that_is_off_answers_before_the_permission()
+    {
+        // patientRecords is off in the template config and reception holds no row either way, so the switch is what
+        // must answer.
+        var refused = await Staff.GetAsync("/api/v1/dashboard/patients");
+        Assert.Equal(403, refused.StatusCode);
+        Assert.Equal(ErrorCodes.FeatureDisabled, refused.Code);
+    }
+
     [Fact]
     public async Task A_role_row_narrows_the_role_and_leaves_the_admin_alone()
     {

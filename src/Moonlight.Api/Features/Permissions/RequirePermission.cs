@@ -20,20 +20,27 @@ public sealed class RequirePermissionAttribute(string permission) : Attribute, I
         new RequirePermissionFilter(Permission, serviceProvider.GetRequiredService<PermissionService>());
 }
 
-public sealed class RequirePermissionFilter(string permission, PermissionService permissions) : IAsyncAuthorizationFilter
+/// <summary>
+/// An action filter, not an authorization filter, and ordered after the feature switch's own filter: a feature that is
+/// off answers FEATURE_DISABLED before any permission is asked, which is the rule the switches have followed since
+/// Dec 14, 2026 - the switch locks the API, not only the screens. Asking the permission first would answer FORBIDDEN for
+/// an endpoint that is switched off, and tell the caller the wrong thing about why they were refused.
+/// </summary>
+public sealed class RequirePermissionFilter(string permission, PermissionService permissions) : IAsyncActionFilter, IOrderedFilter
 {
-    public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
+    /// <summary>After the feature switch (order 0) and after the model-state filter that answers a malformed body.</summary>
+    public int Order => 100;
+
+    public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         // The role gate answers a caller with no token or the wrong role before this filter runs; what is left here is
         // the clinic's own matrix.
-        if (context.HttpContext.User.Identity?.IsAuthenticated != true)
-        {
-            return;
-        }
-
-        if (!await permissions.HasAsync(permission, context.HttpContext.RequestAborted))
+        if (context.HttpContext.User.Identity?.IsAuthenticated == true
+            && !await permissions.HasAsync(permission, context.HttpContext.RequestAborted))
         {
             throw new ApiException(ErrorCodes.Forbidden);
         }
+
+        await next();
     }
 }
