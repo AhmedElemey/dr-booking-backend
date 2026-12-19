@@ -31,6 +31,9 @@ public static class FeatureKeys
     public const string PublicPrices = "publicPrices";
     public const string TeamManagement = "teamManagement";
 
+    // What the clinic keeps on the shelf. Off unless the clinic asks for it.
+    public const string Inventory = "inventory";
+
     // The clinic's own money: expenses and the money-out view. A clinic's books are its own, so this is not a platform key.
     public const string ClinicFinance = "clinicFinance";
 
@@ -86,6 +89,7 @@ public static class FeatureKeys
         PublicPrices,
         TeamManagement,
         ClinicFinance,
+        Inventory,
     ];
 }
 

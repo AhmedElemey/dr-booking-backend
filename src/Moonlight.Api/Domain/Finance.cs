@@ -31,6 +31,82 @@ public class ClinicExpenseCategory
     public DateTime CreatedAt { get; set; }
 }
 
+/// <summary>Which way stock moved: received from a supplier, used on a patient, or counted again.</summary>
+public enum InventoryMovementKind
+{
+    /// <summary>Arrived at the clinic.</summary>
+    In,
+
+    /// <summary>Used up, on a patient or otherwise.</summary>
+    Out,
+
+    /// <summary>A stock count that corrects the quantity to what is really on the shelf.</summary>
+    Adjustment,
+}
+
+/// <summary>
+/// Something the clinic keeps on the shelf: materials, consumables, whatever it wants to count. The clinic writes its own
+/// names and units; nothing here is a catalogue the platform supplies.
+/// </summary>
+public class InventoryItem
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid ClinicId { get; set; }
+
+    /// <summary>What the clinic calls it, as it typed it.</summary>
+    public required string Name { get; set; }
+
+    /// <summary>The unit it counts in: box, piece, syringe, whatever the clinic says.</summary>
+    public string? Unit { get; set; }
+
+    /// <summary>How much is on the shelf now, kept in step with the movements.</summary>
+    public decimal Quantity { get; set; }
+
+    /// <summary>Below this the item shows up as needing a purchase. Zero means the clinic set no threshold.</summary>
+    public decimal MinQuantity { get; set; }
+
+    public bool IsActive { get; set; } = true;
+
+    public Guid CreatedByUserId { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+
+    public DateTime UpdatedAt { get; set; }
+}
+
+/// <summary>
+/// One movement of one item. Money and stock change together only when a purchase records the expense, which is a separate
+/// row the clinic's books read. Nothing here is deleted; a mistake is corrected by another movement.
+/// </summary>
+public class InventoryMovement
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+
+    public Guid ClinicId { get; set; }
+
+    public Guid ItemId { get; set; }
+
+    public InventoryItem? Item { get; set; }
+
+    public InventoryMovementKind Kind { get; set; }
+
+    /// <summary>How much moved, always positive: the kind says which way.</summary>
+    public decimal Quantity { get; set; }
+
+    /// <summary>What the shelf held after this movement, so a later count can be checked against the trail.</summary>
+    public decimal BalanceAfter { get; set; }
+
+    /// <summary>The visit the material was used on, when the desk says so.</summary>
+    public Guid? AppointmentId { get; set; }
+
+    public string? Note { get; set; }
+
+    public Guid CreatedByUserId { get; set; }
+
+    public DateTime CreatedAt { get; set; }
+}
+
 /// <summary>
 /// Money the clinic spent, on a day, in one of its categories. A row payroll writes when a payslip is marked paid is the
 /// automatic salaries expense: <see cref="PayslipId"/> says which month it belongs to, and the money-out view leaves it

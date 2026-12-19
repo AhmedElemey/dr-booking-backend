@@ -229,6 +229,7 @@ public static class ServiceRegistration
         services.AddScoped<HolidayService>();
         services.AddScoped<TemplateService>();
         services.AddScoped<WaitingListService>();
+        services.AddScoped<Moonlight.Api.Features.Inventory.InventoryService>();
         services.AddScoped<FamilyService>();
         services.AddScoped<PaymentService>();
         services.AddScoped<PatientBalanceService>();
