@@ -448,6 +448,7 @@ public sealed partial class RecordsService(
         RecordKind.Consent => MedicalRecordResource.Consent,
         RecordKind.Prescription => MedicalRecordResource.Prescription,
         RecordKind.Attachment => MedicalRecordResource.Attachment,
+        RecordKind.Xray => MedicalRecordResource.Attachment,
         _ => MedicalRecordResource.Entry,
     };
 
