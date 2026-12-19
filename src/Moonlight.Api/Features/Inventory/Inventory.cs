@@ -9,6 +9,7 @@ using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Finance;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Inventory;
@@ -52,6 +53,7 @@ public sealed class InventoryService(
     MoonlightDbContext db,
     DashboardScope scope,
     CurrentUser current,
+    PermissionService permissions,
     ExpenseService expenses,
     TimeProvider clock)
 {
@@ -121,6 +123,11 @@ public sealed class InventoryService(
 
     public async Task<InventoryItemDto> MoveAsync(Guid id, NewInventoryMovementDto request, CancellationToken ct)
     {
+        // The quantity on the shelf is read and then written, so one transaction holds the item row from the lock to
+        // the commit: two movements at the same moment cannot both pass the "is there enough" check, the second waits
+        // and then reads what the first one wrote. A lock outside a transaction is released at once (Ahmed, Dec 19, 2026).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockItemAsync(id, ct);
         var item = await FindAsync(id, ct);
         if (request.Quantity <= 0)
         {
@@ -149,6 +156,7 @@ public sealed class InventoryService(
         item.UpdatedAt = Now;
         db.InventoryMovements.Add(Movement(item, request.Kind, moved, balance, request.AppointmentId, request.Note));
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return ToDto(item);
     }
 
@@ -159,7 +167,13 @@ public sealed class InventoryService(
     /// </summary>
     public async Task<InventoryItemDto> PurchaseAsync(Guid id, PurchaseInventoryDto request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
+        // A purchase spends the clinic's money, so it asks the expenses key: the admin holds it by default, and the owner
+        // can give it to a member without giving away the whole team screen.
+        await permissions.RequireAsync(PermissionKeys.ExpensesEdit, ct);
+        // The purchase adds to the shelf and writes the expense in one go: both land or neither does, with the item row
+        // held until the commit (Ahmed, Dec 19, 2026).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockItemAsync(id, ct);
         if (request.Quantity <= 0)
         {
             throw ApiException.Validation("quantity", "A purchase brings in more than zero.");
@@ -212,6 +226,7 @@ public sealed class InventoryService(
         });
 
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return ToDto(item);
     }
 
@@ -225,6 +240,10 @@ public sealed class InventoryService(
             .Select(m => new InventoryMovementDto(m.Id, m.Kind, m.Quantity, m.BalanceAfter, m.AppointmentId, m.Note, m.CreatedByUserId, m.CreatedAt))
             .ToListAsync(ct);
     }
+
+    // The row lock behind every change of quantity: a movement and a purchase take it before reading what is on the shelf.
+    private Task LockItemAsync(Guid id, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM inventory_items WHERE id = {id} FOR UPDATE", ct);
 
     private async Task<InventoryItem> FindAsync(Guid id, CancellationToken ct) =>
         await db.InventoryItems.FirstOrDefaultAsync(i => i.Id == id, ct) ?? throw ApiException.NotFound();
@@ -274,12 +293,14 @@ public class DashboardInventoryController(InventoryService inventory) : Controll
 {
     /// <summary>The clinic's shelf, by name. <c>lowOnly=true</c> keeps what is at or below its threshold.</summary>
     [HttpGet("items")]
+    [RequirePermission(PermissionKeys.InventoryView)]
     [ProducesResponseType(typeof(List<InventoryItemDto>), StatusCodes.Status200OK)]
     public Task<List<InventoryItemDto>> Items(string? search, bool? lowOnly, CancellationToken ct) =>
         inventory.ListItemsAsync(search, lowOnly ?? false, ct);
 
     /// <summary>Add an item, with what is on the shelf today as its opening count.</summary>
     [HttpPost("items")]
+    [RequirePermission(PermissionKeys.InventoryEdit)]
     [ProducesResponseType(typeof(InventoryItemDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create(NewInventoryItemDto request, CancellationToken ct)
@@ -290,6 +311,7 @@ public class DashboardInventoryController(InventoryService inventory) : Controll
 
     /// <summary>Rename an item, change its unit or its low-stock threshold, or retire it.</summary>
     [HttpPut("items/{id:guid}")]
+    [RequirePermission(PermissionKeys.InventoryEdit)]
     [ProducesResponseType(typeof(InventoryItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -298,6 +320,7 @@ public class DashboardInventoryController(InventoryService inventory) : Controll
 
     /// <summary>Receive stock, use it up, or correct the count. Taking out more than is there is refused.</summary>
     [HttpPost("items/{id:guid}/movements")]
+    [RequirePermission(PermissionKeys.InventoryEdit)]
     [ProducesResponseType(typeof(InventoryItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -310,6 +333,7 @@ public class DashboardInventoryController(InventoryService inventory) : Controll
     /// it cannot be recorded twice. Clinic admin only, like every other money write.
     /// </summary>
     [HttpPost("items/{id:guid}/purchase")]
+    [RequirePermission(PermissionKeys.ExpensesEdit)]
     [ProducesResponseType(typeof(InventoryItemDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
@@ -319,6 +343,7 @@ public class DashboardInventoryController(InventoryService inventory) : Controll
 
     /// <summary>The item's trail, newest first.</summary>
     [HttpGet("items/{id:guid}/movements")]
+    [RequirePermission(PermissionKeys.InventoryView)]
     [ProducesResponseType(typeof(List<InventoryMovementDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<List<InventoryMovementDto>> Movements(Guid id, CancellationToken ct) => inventory.MovementsAsync(id, ct);

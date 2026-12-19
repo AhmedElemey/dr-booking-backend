@@ -222,6 +222,12 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
 
     public async Task<PlanMoneyDto> PayAsync(Guid planId, Guid installmentId, PaymentInputDto request, CancellationToken ct)
     {
+        // Two desks taking money against the same installment at the same moment must not both read the same "left".
+        // One transaction holds the plan row from the lock to the commit, so the second request waits and then reads
+        // what the first one wrote; a lock outside a transaction is released the moment the statement ends and
+        // protects nothing (Ahmed, Dec 19, 2026).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockPlanAsync(planId, ct);
         var plan = await LoadAsync(planId, ct);
         RequireOpen(plan);
         var installment = plan.Installments.FirstOrDefault(i => i.Id == installmentId) ?? throw ApiException.NotFound();
@@ -262,6 +268,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
             after: new { installmentId = installment.Id, amountEgp = amount, method = method.ToString(), referenceNumber = reference, paidOn = paidOn.ToString("yyyy-MM-dd") }));
         Touch(plan, now, InstallmentEntity, "paid", installment.Id);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return ToDto(plan);
     }
 
@@ -271,6 +278,10 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
     /// </summary>
     public async Task<PlanMoneyDto> CancelPaymentAsync(Guid planId, Guid installmentId, Guid paymentId, CancelPaymentDto request, CancellationToken ct)
     {
+        // The same hold as recording a payment: cancelling reads what is paid against the installment, so it takes the
+        // plan row for the length of the transaction (Ahmed, Dec 19, 2026).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockPlanAsync(planId, ct);
         var plan = await LoadAsync(planId, ct);
         if (!await db.IsClinicAdminAsync(current.Id, plan.ClinicId, ct))
         {
@@ -307,6 +318,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
             reason: reason));
         Touch(plan, now, InstallmentEntity, "paymentCancelled", installment.Id);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return ToDto(plan);
     }
 
@@ -378,6 +390,10 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
     }
 
     /// <summary>The plan's money as any of the clinic's people read it: the desk records payments too.</summary>
+    // The row lock that makes the money serial: every path that reads what is left of an installment takes it first.
+    private Task LockPlanAsync(Guid planId, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM treatment_plans WHERE id = {planId} FOR UPDATE", ct);
+
     private async Task<TreatmentPlan> LoadAsync(Guid planId, CancellationToken ct)
     {
         var clinicId = scope.ClinicId;

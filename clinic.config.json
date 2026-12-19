@@ -37,11 +37,11 @@
     "publicPrices": true,
     "teamManagement": false,
     "clinicFinance": false,
-    "inventory": false,
     "customPermissions": false,
+    "labOrders": false,
+    "inventory": false,
     "dentalPlans": false,
     "dentalInstallments": false,
-    "labOrders": false,
     "dentalChart": true
   }
 }

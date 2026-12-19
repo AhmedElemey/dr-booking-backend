@@ -40,6 +40,10 @@ public static class PermissionKeys
     public const string TeamEdit = "team.edit";
     public const string ProceduresView = "procedures.view";
     public const string ProceduresEdit = "procedures.edit";
+    public const string LabView = "lab.view";
+    public const string LabEdit = "lab.edit";
+    public const string InventoryView = "inventory.view";
+    public const string InventoryEdit = "inventory.edit";
 }
 
 /// <summary>
@@ -91,6 +95,16 @@ public static class PermissionCatalog
             "فتح قائمة أسعار الإجراءات.", "Open the procedure price list.", true, true),
         new(PermissionKeys.ProceduresEdit, "procedures", "تعديل أسعار الإجراءات", "Edit procedure prices",
             "إضافة إجراء وتعديل سعره وتعطيله.", "Add a procedure, change its price and switch it off.", false, false),
+        // The lab's work and the shelf are the clinic's own records, open to everyone in it today, so both roles keep
+        // them by default. Their money (recording an order's cost, a purchase) stays with expenses.edit below.
+        new(PermissionKeys.LabView, "lab", "عرض طلبات المعمل", "View lab orders",
+            "فتح طلبات المعامل وحالة كل طلب.", "Open the lab orders and where each one stands.", true, true),
+        new(PermissionKeys.LabEdit, "lab", "إدارة طلبات المعمل", "Manage lab orders",
+            "كتابة طلب معمل وتعديله وتغيير حالته.", "Write a lab order, change it and move it along.", true, true),
+        new(PermissionKeys.InventoryView, "inventory", "عرض المخزون", "View the stock",
+            "فتح المخزون وحركته.", "Open the stock and its movements.", true, true),
+        new(PermissionKeys.InventoryEdit, "inventory", "إدارة المخزون", "Manage the stock",
+            "إضافة صنف وتعديله وصرف منه وتسجيل حركة.", "Add an item, change it, take from it and record a movement.", true, true),
     ];
 
     public static IReadOnlyList<PermissionDefinition> All => Entries;
