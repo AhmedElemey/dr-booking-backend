@@ -31,6 +31,11 @@ public static class FeatureKeys
     public const string PublicPrices = "publicPrices";
     public const string TeamManagement = "teamManagement";
 
+    // The dental parts of the clinic, each switched on by its owner: the chart, the treatment plan and its installments
+    // (Ahmed, Dec 19, 2026). A clinic that does not do dental work leaves them off.
+    public const string DentalPlans = "dentalPlans";
+    public const string DentalInstallments = "dentalInstallments";
+
     // The clinic's own money: expenses and the money-out view. A clinic's books are its own, so this is not a platform key.
     public const string ClinicFinance = "clinicFinance";
 
@@ -86,6 +91,8 @@ public static class FeatureKeys
         PublicPrices,
         TeamManagement,
         ClinicFinance,
+        DentalPlans,
+        DentalInstallments,
     ];
 }
 

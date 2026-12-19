@@ -30,6 +30,12 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<ClinicProcedure> ClinicProcedures => Set<ClinicProcedure>();
 
+    public DbSet<TreatmentPlan> TreatmentPlans => Set<TreatmentPlan>();
+
+    public DbSet<TreatmentPlanStage> TreatmentPlanStages => Set<TreatmentPlanStage>();
+
+    public DbSet<TreatmentPlanItem> TreatmentPlanItems => Set<TreatmentPlanItem>();
+
     public DbSet<AppointmentStatusCorrection> AppointmentStatusCorrections => Set<AppointmentStatusCorrection>();
 
     public DbSet<PaymentRefund> PaymentRefunds => Set<PaymentRefund>();
@@ -220,6 +226,41 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(p => p.NameEn).HasMaxLength(ClinicProcedure.MaxNameLength);
             e.Property(p => p.PriceEgp).HasPrecision(10, 2);
             e.HasIndex(p => new { p.ClinicId, p.IsActive });
+        });
+
+        modelBuilder.Entity<TreatmentPlan>(e =>
+        {
+            e.Property(p => p.Title).HasMaxLength(TreatmentPlan.MaxTitleLength);
+            e.Property(p => p.Note).HasMaxLength(TreatmentPlan.MaxNoteLength);
+            e.Property(p => p.Status).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(p => new { p.PatientUserId, p.ClinicId, p.CreatedAt });
+            e.HasIndex(p => new { p.ClinicId, p.Status });
+            e.HasOne<User>().WithMany().HasForeignKey(p => p.PatientUserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(p => p.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<FamilyMember>().WithMany().HasForeignKey(p => p.FamilyMemberId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Doctor>().WithMany().HasForeignKey(p => p.DoctorId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<TreatmentPlanStage>(e =>
+        {
+            e.Property(s => s.Title).HasMaxLength(TreatmentPlanStage.MaxTitleLength);
+            e.Property(s => s.Note).HasMaxLength(TreatmentPlan.MaxNoteLength);
+            e.HasIndex(s => new { s.PlanId, s.SortOrder });
+            e.HasOne(s => s.Plan).WithMany(p => p.Stages).HasForeignKey(s => s.PlanId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TreatmentPlanItem>(e =>
+        {
+            e.Property(i => i.NameAr).HasMaxLength(ClinicProcedure.MaxNameLength);
+            e.Property(i => i.NameEn).HasMaxLength(ClinicProcedure.MaxNameLength);
+            e.Property(i => i.PriceEgp).HasPrecision(10, 2);
+            e.Property(i => i.Surfaces).HasMaxLength(6);
+            e.Property(i => i.Note).HasMaxLength(1000);
+            e.HasIndex(i => new { i.StageId, i.Tooth });
+            e.HasOne(i => i.Stage).WithMany(s => s.Items).HasForeignKey(i => i.StageId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<ClinicProcedure>().WithMany().HasForeignKey(i => i.ProcedureId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("ck_treatment_plan_items_tooth", "tooth IS NULL OR tooth BETWEEN 11 AND 85"));
+            e.ToTable(t => t.HasCheckConstraint("ck_treatment_plan_items_quantity", "quantity BETWEEN 1 AND 50"));
         });
 
         modelBuilder.Entity<Appointment>(e =>
@@ -743,6 +784,9 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<Slot>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Appointment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicProcedure>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<TreatmentPlan>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<TreatmentPlanStage>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<TreatmentPlanItem>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Payment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Review>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WaitingListEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);

@@ -38,6 +38,7 @@ public enum MedicalRecordResource
     Chart,
     Prescription,
     Consent,
+    TreatmentPlan,
 }
 
 public enum MedicalRecordAction
