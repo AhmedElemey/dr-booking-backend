@@ -5,7 +5,7 @@
   "description": "Identity and default feature switches of one clinic. Identical in the backend, website, mobile and console repositories.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["slug", "name", "tagline", "colors", "logo", "supportPhone", "website", "mobile", "features"],
+  "required": ["slug", "name", "tagline", "colors", "logo", "supportPhone", "website", "mobile", "features", "labOrders"],
   "$defs": {
     "localized": {
       "type": "object",
@@ -53,7 +53,7 @@
     "features": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "clinicFinance", "inventory", "customPermissions", "dentalPlans", "dentalInstallments"],
+      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "clinicFinance", "inventory", "customPermissions", "dentalPlans", "dentalInstallments", "labOrders"],
       "properties": {
         "mobileApp": { "type": "boolean" },
         "website": { "type": "boolean" },
@@ -86,6 +86,8 @@
         "customPermissions": { "type": "boolean" },
         "dentalPlans": { "type": "boolean" },
         "dentalInstallments": { "type": "boolean" }
+,
+        "labOrders": { "type": "boolean" }
       }
     }
   }
