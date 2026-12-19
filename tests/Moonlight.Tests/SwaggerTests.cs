@@ -105,6 +105,7 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "GET /api/v1/payments/return",
         "GET /api/v1/payments/mock-checkout/{paymentId}",
         "GET /api/v1/dashboard/payments",
+        "POST /api/v1/dashboard/payments/{id}/method",
         "POST /api/v1/dashboard/appointments/{id}/mark-paid",
         "POST /api/v1/dashboard/payments/{id}/refund",
         "GET /api/v1/insurance-providers",
