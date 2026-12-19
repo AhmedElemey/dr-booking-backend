@@ -8,6 +8,7 @@ using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Infrastructure;
 
@@ -311,6 +312,7 @@ public class DashboardPatientPaymentsController(PatientPaymentService payments) 
     /// installment named in the request first and the rest oldest first. Anything left over stays as patient credit.
     /// </summary>
     [HttpPost("patients/{userId:guid}/payments")]
+    [RequirePermission(PermissionKeys.PaymentsRecord)]
     [ProducesResponseType(typeof(PatientPaymentDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
