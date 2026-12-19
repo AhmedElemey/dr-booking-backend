@@ -34,6 +34,9 @@ public static class ClinicAudit
     /// <summary>Money recorded at the desk: correcting which way it came in is a books change to look back at.</summary>
     public const string PaymentEntity = "payment";
 
+    /// <summary>One line of the clinic's price list: a treatment and what the clinic charges for it.</summary>
+    public const string ProcedureEntity = "clinicProcedure";
+
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static ClinicAuditEntry Record(

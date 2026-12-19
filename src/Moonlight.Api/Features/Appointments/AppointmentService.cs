@@ -339,8 +339,25 @@ public sealed class AppointmentService(
     public Task<DashboardAppointmentDto> CompleteAsync(Guid id, CancellationToken ct) =>
         CloseOutAsync(id, AppointmentStatus.Completed, [AppointmentStatus.Confirmed, AppointmentStatus.CheckedIn, AppointmentStatus.InProgress], ct);
 
-    public Task<DashboardAppointmentDto> NoShowAsync(Guid id, CancellationToken ct) =>
-        CloseOutAsync(id, AppointmentStatus.NoShow, [AppointmentStatus.Confirmed, AppointmentStatus.CheckedIn], ct);
+    /// <summary>
+    /// Closes a visit as a no-show, keeping the desk's reason when it sends one: a picklist code plus the desk's own
+    /// words. The reason is optional, so a client that sends nothing still closes the visit as it did before.
+    /// </summary>
+    public Task<DashboardAppointmentDto> NoShowAsync(Guid id, NoShowRequestDto? request, CancellationToken ct)
+    {
+        var reason = ParseNoShowReason(request?.Reason);
+        var note = CleanNoShowNote(request?.Note);
+        return CloseOutAsync(
+            id,
+            AppointmentStatus.NoShow,
+            [AppointmentStatus.Confirmed, AppointmentStatus.CheckedIn],
+            ct,
+            appointment =>
+            {
+                appointment.NoShowReason = reason;
+                appointment.NoShowNote = note;
+            });
+    }
 
     // ---- Live queue (feature liveQueue) ---------------------------------------------------------------------------
 
@@ -523,7 +540,12 @@ public sealed class AppointmentService(
 
     // ---- Core ---------------------------------------------------------------------------------------------------
 
-    private async Task<DashboardAppointmentDto> CloseOutAsync(Guid id, AppointmentStatus target, AppointmentStatus[] from, CancellationToken ct)
+    private async Task<DashboardAppointmentDto> CloseOutAsync(
+        Guid id,
+        AppointmentStatus target,
+        AppointmentStatus[] from,
+        CancellationToken ct,
+        Action<Appointment>? apply = null)
     {
         var appointment = await LoadScopedAsync(id, ct);
         if (!from.Contains(appointment.Status))
@@ -551,6 +573,9 @@ public sealed class AppointmentService(
             appointment.StartedAt ??= Now;
             appointment.CompletedAt = Now;
         }
+
+        // A no-show carries the desk's reason; every other close-out leaves the two columns alone.
+        apply?.Invoke(appointment);
 
         await SaveTransitionAsync(ct);
         return await GetDashboardAsync(id, ct);
@@ -987,4 +1012,27 @@ public sealed class AppointmentService(
 
     private static void ValidateReason(string? reason) =>
         new ValidationErrors().RequireText(reason, "reason", 500, required: false).ThrowIfAny();
+
+    // The picklist answer, by name. Anything the platform does not know is refused instead of stored, so the reports
+    // can group by it; an empty answer is a no-show with no reason and stays allowed.
+    private static NoShowReason? ParseNoShowReason(string? reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return null;
+        }
+
+        if (!Enum.TryParse<NoShowReason>(reason.Trim(), ignoreCase: true, out var parsed) || !Enum.IsDefined(parsed))
+        {
+            throw ApiException.Validation("reason", "The reason must be one of: " + string.Join(", ", Enum.GetNames<NoShowReason>()));
+        }
+
+        return parsed;
+    }
+
+    private static string? CleanNoShowNote(string? note)
+    {
+        new ValidationErrors().RequireText(note, "note", 500, required: false).ThrowIfAny();
+        return string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+    }
 }

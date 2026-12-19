@@ -36,6 +36,15 @@ jobs:
       - run: dotnet tool restore
       - run: dotnet format --verify-no-changes --no-restore
       - run: dotnet build -warnaserror --no-restore
+      # A model change without its migration builds and tests green: the schema only diverges when a later migration is
+      # scaffolded on top, and a hand-written migration can carry a snapshot that no longer matches the model. Six
+      # branches are adding migrations in parallel, so the check runs here rather than in review.
+      - name: No pending model changes
+        run: dotnet ef migrations has-pending-model-changes --project src/Moonlight.Api --no-build
+        env:
+          ASPNETCORE_ENVIRONMENT: Production
+          ConnectionStrings__Default: Host=localhost;Database=unused;Username=unused;Password=unused
+          Jwt__Key: pending-model-check-only-key-not-a-secret-0000
       # The slow end-to-end rate-limit test runs in the "Rate limit hour window" workflow instead: it needs five real
       # minutes of spacing, which does not belong on every pull request.
       - run: dotnet test --no-build --filter "Category!=Slow"

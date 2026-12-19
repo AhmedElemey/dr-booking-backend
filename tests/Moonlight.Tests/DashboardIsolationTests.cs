@@ -44,6 +44,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/appointments/deletion-notices",
         "GET /api/v1/dashboard/appointments/queue",
         "GET /api/v1/dashboard/payments",
+        "GET /api/v1/dashboard/procedures",
         "GET /api/v1/dashboard/patients",
         "GET /api/v1/dashboard/patients/balances",
         "GET /api/v1/dashboard/messages",
@@ -80,6 +81,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         // A coupon or a recall campaign is created in the caller's own clinic, so the admin gets 201 and the
         // others are refused by role (Ahmed, Dec 13, 2026).
         "POST /api/v1/dashboard/coupons",
+        "POST /api/v1/dashboard/procedures",
         "POST /api/v1/dashboard/recall-campaigns",
         // A doctor is added to the caller's own clinic, so the admin gets 201 and the others are refused by role
         // (item 14, Dec 17, 2026).
@@ -106,6 +108,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // The staff routes that take an id: the clinic admin gets 404 for clinic B's id, everyone else is refused by role.
     private static readonly HashSet<string> ClinicAdminOnlyByIdRoutes =
     [
+        "PUT /api/v1/dashboard/procedures/{id}",
         "POST /api/v1/dashboard/expenses",
         "POST /api/v1/dashboard/expenses/{id}/void",
         "POST /api/v1/dashboard/payments/{id}/method",
@@ -177,6 +180,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private Guid _appointmentB;
     private Guid _paymentB;
     private Guid _couponB;
+
+    private Guid _procedureB;
     private Guid _holidayB;
 
     // A fixed date, well clear of the imported Egyptian holidays and of the clock. The holidays POST below runs once per
@@ -400,6 +405,17 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
                 Date = DateOnly.FromDateTime(now).AddDays(3),
                 CreatedAt = now,
             };
+            var procedure = new ClinicProcedure
+            {
+                ClinicId = _clinicB.Id,
+                NameAr = "حشو",
+                NameEn = "Filling B",
+                PriceEgp = 400m,
+                IsActive = true,
+                SortOrder = 0,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
             var provider = new InsuranceProvider { NameAr = "تأمين", NameEn = "Insurer" };
 
             d.ClinicAuditLog.Add(ClinicAudit.Record(_clinicB.Id, patientBUserId, DeletedPatientHistory.NoticeEntity, _appointmentB, DeletedPatientHistory.NoticeAction, now));
@@ -412,6 +428,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             d.Reviews.Add(review);
             d.RecallCampaigns.Add(campaign);
             d.WaitingListEntries.Add(waiting);
+            d.ClinicProcedures.Add(procedure);
             d.InsuranceProviders.Add(provider);
             await d.SaveChangesAsync();
 
@@ -425,6 +442,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             _campaignB = campaign.Id;
             _waitingB = waiting.Id;
             _providerId = provider.Id;
+            _procedureB = procedure.Id;
             return 0;
         });
     }
@@ -563,6 +581,12 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/coupons/{id}"] = s => s.GetAsync($"/api/v1/dashboard/coupons/{_couponB}"),
             // The clinic's own offers: a list, so the proof is that none of clinic B's rows come back.
             ["GET /api/v1/dashboard/offers"] = s => s.GetAsync("/api/v1/dashboard/offers"),
+            // The clinic's price list: a list, so the proof is that none of clinic B's treatments come back.
+            ["GET /api/v1/dashboard/procedures"] = s => s.GetAsync("/api/v1/dashboard/procedures"),
+            ["POST /api/v1/dashboard/procedures"] = s =>
+                s.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "كشف", nameEn = "Check-up", priceEgp = 200 }),
+            // Clinic B's treatment id from clinic A: a 404, never a 400 and never a write.
+            ["PUT /api/v1/dashboard/procedures/{id}"] = s => s.PutAsync($"/api/v1/dashboard/procedures/{_procedureB}", new { priceEgp = 1 }),
             // Asking for the home screen on a coupon of another clinic is a 404, never a 400.
             ["POST /api/v1/dashboard/offers/{couponId}/request-home"] = s =>
                 s.PostAsync($"/api/v1/dashboard/offers/{_couponB}/request-home", new { }),
