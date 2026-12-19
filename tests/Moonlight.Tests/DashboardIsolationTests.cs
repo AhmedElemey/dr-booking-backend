@@ -66,6 +66,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "PUT /api/v1/dashboard/clinic/cover",
         "DELETE /api/v1/dashboard/clinic/cover",
         "GET /api/v1/dashboard/reports/revenue",
+        "GET /api/v1/dashboard/clinic/features",
+        "PUT /api/v1/dashboard/clinic/features",
         "GET /api/v1/dashboard/staff",
         "POST /api/v1/dashboard/staff",
         "GET /api/v1/dashboard/staff/linkable",
@@ -533,6 +535,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["DELETE /api/v1/dashboard/insurance-providers/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/insurance-providers/{_providerId}"),
 
             // patients, records, chart
+            ["GET /api/v1/dashboard/clinic/features"] = s => s.GetAsync("/api/v1/dashboard/clinic/features"),
+            ["PUT /api/v1/dashboard/clinic/features"] = s => s.PutAsync("/api/v1/dashboard/clinic/features", new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } }),
             ["GET /api/v1/dashboard/patients"] = s => s.GetAsync("/api/v1/dashboard/patients"),
             ["GET /api/v1/dashboard/patients/{userId}"] = s => s.GetAsync(PatientB),
             ["GET /api/v1/dashboard/patients/{userId}/access-log"] = s => s.GetAsync($"{PatientB}/access-log"),

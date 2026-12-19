@@ -31,6 +31,9 @@ public static class FeatureKeys
     public const string PublicPrices = "publicPrices";
     public const string TeamManagement = "teamManagement";
 
+    // The dental chart is the clinic's own part of patientRecords: the clinic opens and closes it for itself.
+    public const string DentalChart = "dentalChart";
+
     // The clinic's own money: expenses and the money-out view. A clinic's books are its own, so this is not a platform key.
     public const string ClinicFinance = "clinicFinance";
 
@@ -86,6 +89,7 @@ public static class FeatureKeys
         PublicPrices,
         TeamManagement,
         ClinicFinance,
+        DentalChart,
     ];
 }
 
