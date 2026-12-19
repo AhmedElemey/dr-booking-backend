@@ -21,7 +21,8 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             .Include(a => a.FamilyMember)
             .Include(a => a.InsuranceProvider)
             .Include(a => a.Review)
-            .Include(a => a.Payments);
+            .Include(a => a.Payments)
+            .Include(a => a.Allocations).ThenInclude(x => x.Payment);
 
     public AppointmentDto ToPatientDto(Appointment a, int? queuePosition = null)
     {
@@ -121,6 +122,13 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
         {
             // Only a deposit is paid: the balance is settled at the clinic.
             return live.All(p => p.Kind == PaymentKind.Deposit) ? AppointmentPaymentStatus.DepositPaid : AppointmentPaymentStatus.Paid;
+        }
+
+        // A visit the desk covered through a patient payment has no payment row of its own; the split is what paid it.
+        var allocated = a.Allocations.Where(x => x.Payment is { Status: PaymentStatus.Paid or PaymentStatus.Refunding }).Sum(x => x.AmountEgp);
+        if (allocated > 0 && allocated >= Math.Max(0, PriceOf(a) - a.DiscountEgp))
+        {
+            return AppointmentPaymentStatus.Paid;
         }
 
         if (a.Payments.Any(p => p.Status == PaymentStatus.Pending))

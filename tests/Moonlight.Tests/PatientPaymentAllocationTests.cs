@@ -68,8 +68,9 @@ public class PatientPaymentAllocationTests(PostgresFixture db) : Phase2TestBase(
         Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
         var (patient, userId) = await PatientAsync();
         var first = await VisitAsync(patient, TimeSpan.FromDays(2));
-        var second = await VisitAsync(patient, TimeSpan.FromDays(12));
+        // The installment is due between the two visits, so the two days decide the order.
         var installment = await InstallmentAsync(userId, 700m, ClinicTime.LocalDate(Now, Cairo).AddDays(7));
+        var second = await VisitAsync(patient, TimeSpan.FromDays(12));
 
         var paid = await PayAsync(userId, new { amountEgp = 800m, method = "Cash" });
 
@@ -180,6 +181,54 @@ public class PatientPaymentAllocationTests(PostgresFixture db) : Phase2TestBase(
         var plan = Assert.Single(balance.Body.EnumerateArray());
         Assert.Equal(700m, plan.GetProperty("paidEgp").GetDecimal());
         Assert.Equal(0m, plan.GetProperty("remainingEgp").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Credit_left_by_an_earlier_payment_is_spent_by_the_next_due_and_shows_in_the_split()
+    {
+        var (patient, userId) = await PatientAsync();
+        var first = await VisitAsync(patient, TimeSpan.FromDays(2));
+
+        var paid = await PayAsync(userId, new { amountEgp = 1000m, method = "Cash" });
+        Assert.Equal(201, paid.StatusCode);
+        Assert.Equal(700m, paid["creditEgp"].GetDecimal());
+        var creditPaymentId = paid.Id;
+
+        // A new visit is a new charge; the money already held as credit is what pays it, not fresh money.
+        var second = await VisitAsync(patient, TimeSpan.FromDays(6));
+        var next = await PayAsync(userId, new { amountEgp = 50m, method = "Cash" });
+        Assert.Equal(201, next.StatusCode);
+        Assert.Equal(50m, next["creditEgp"].GetDecimal());
+
+        var list = await ClinicAdmin.GetAsync("/api/v1/dashboard/payments");
+        var row = Assert.Single(list.Body.EnumerateArray(), r => r.GetProperty("id").GetGuid() == creditPaymentId);
+        var split = row.GetProperty("allocations").EnumerateArray()
+            .Select(a => (Visit: a.GetProperty("appointmentId").GetGuid(), Amount: a.GetProperty("amountEgp").GetDecimal()))
+            .ToList();
+        Assert.Equal(2, split.Count);
+        Assert.Contains(split, x => x.Visit == first && x.Amount == 300m);
+        Assert.Contains(split, x => x.Visit == second && x.Amount == 300m);
+
+        // The older payment now holds 100 of credit, the new one 50: 600 charged, 1050 taken.
+        Assert.Equal(100m, row.GetProperty("creditEgp").GetDecimal());
+        var balances = await ClinicAdmin.GetAsync("/api/v1/dashboard/patients/balances");
+        var balance = Assert.Single(balances.Body.EnumerateArray(), r => r.GetProperty("userId").GetGuid() == userId);
+        Assert.Equal(600m, balance.GetProperty("totalEgp").GetDecimal());
+        Assert.Equal(1050m, balance.GetProperty("paidEgp").GetDecimal());
+    }
+
+    [Fact]
+    public async Task A_visit_covered_by_a_patient_payment_reads_as_paid_in_the_agenda()
+    {
+        var (patient, userId) = await PatientAsync();
+        var visit = await VisitAsync(patient, TimeSpan.FromDays(2));
+
+        var paid = await PayAsync(userId, new { amountEgp = 300m, method = "Cash" });
+        Assert.Equal(201, paid.StatusCode);
+
+        var agenda = await ClinicAdmin.GetAsync($"{Dash(visit)}");
+        Assert.Equal(200, agenda.StatusCode);
+        Assert.Equal("Paid", agenda["paymentStatus"].GetString());
     }
 
     [Fact]

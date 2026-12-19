@@ -96,6 +96,10 @@ public sealed class PatientPaymentService(
 
         var charges = await ChargesAsync(userId, ct);
 
+        // What the patient already paid beyond everything they owed is spent on what they owe now, before this payment
+        // is split, so the older payment's credit is used up rather than sitting there (Ahmed, Dec 19, 2026).
+        await ApplyCreditAsync(userId, charges, Now, ct);
+
         // Reception's own choice first, then the rest oldest due first.
         if (request.AppointmentId is { } targetAppointment)
         {
@@ -167,7 +171,16 @@ public sealed class PatientPaymentService(
     }
 
     /// <summary>One thing the patient still owes on, with the day it fell due.</summary>
-    private sealed record Charge(DateTime DueOn, Guid? AppointmentId, Guid? InstallmentId, decimal Remaining);
+    private sealed class Charge(DateTime dueOn, Guid? appointmentId, Guid? installmentId, decimal remaining)
+    {
+        public DateTime DueOn { get; } = dueOn;
+
+        public Guid? AppointmentId { get; } = appointmentId;
+
+        public Guid? InstallmentId { get; } = installmentId;
+
+        public decimal Remaining { get; set; } = remaining;
+    }
 
     private async Task<List<Charge>> ChargesAsync(Guid userId, CancellationToken ct)
     {
@@ -215,6 +228,59 @@ public sealed class PatientPaymentService(
         }
 
         return [.. charges.OrderBy(c => c.DueOn).ThenBy(c => c.AppointmentId ?? c.InstallmentId)];
+    }
+
+    /// <summary>
+    /// The credit an earlier payment left behind is money the clinic already holds, so the next thing the patient owes
+    /// spends it: the oldest charges first, written down as parts of the payment that held the credit, which is where the
+    /// desk can see where it went (Ahmed, Dec 19, 2026).
+    /// </summary>
+    private async Task ApplyCreditAsync(Guid userId, List<Charge> charges, DateTime now, CancellationToken ct)
+    {
+        var credits = await db.Payments
+            .Where(p => p.PatientUserId == userId && p.CreditEgp > 0
+                && (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding))
+            .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
+            .ToListAsync(ct);
+        if (credits.Count == 0)
+        {
+            return;
+        }
+
+        var owing = charges.Where(c => c.Remaining > 0).OrderBy(c => c.DueOn).ToList();
+        foreach (var credit in credits)
+        {
+            foreach (var charge in owing)
+            {
+                if (credit.CreditEgp <= 0)
+                {
+                    break;
+                }
+
+                if (charge.Remaining <= 0)
+                {
+                    continue;
+                }
+
+                var part = Math.Round(Math.Min(credit.CreditEgp, charge.Remaining), 2, MidpointRounding.AwayFromZero);
+                if (part <= 0)
+                {
+                    continue;
+                }
+
+                db.PaymentAllocations.Add(new PaymentAllocation
+                {
+                    ClinicId = credit.ClinicId,
+                    PaymentId = credit.Id,
+                    AppointmentId = charge.AppointmentId,
+                    InstallmentId = charge.InstallmentId,
+                    AmountEgp = part,
+                    CreatedAt = now,
+                });
+                credit.CreditEgp = Math.Round(credit.CreditEgp - part, 2, MidpointRounding.AwayFromZero);
+                charge.Remaining = Math.Round(charge.Remaining - part, 2, MidpointRounding.AwayFromZero);
+            }
+        }
     }
 
     /// <summary>What earlier desk payments already put against each visit or installment.</summary>

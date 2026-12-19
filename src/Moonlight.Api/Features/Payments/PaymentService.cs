@@ -36,7 +36,9 @@ public sealed record DashboardPaymentDto(
     PatientRefDto Patient,
     DashboardDoctorRefDto? Doctor,
     string? TransactionRef = null,
-    Guid? RecordedByUserId = null);
+    Guid? RecordedByUserId = null,
+    IReadOnlyList<PaymentAllocationDto>? Allocations = null,
+    decimal CreditEgp = 0m);
 
 public sealed record WebhookResultDto(bool Handled);
 
@@ -331,6 +333,11 @@ public sealed class PaymentService(
         }
 
         var rows = await query.OrderByDescending(p => p.CreatedAt).ThenBy(p => p.Id).Take(1000).ToListAsync(ct);
+        var ids = rows.Select(p => p.Id).ToList();
+        var split = await db.PaymentAllocations.AsNoTracking()
+            .Where(a => ids.Contains(a.PaymentId))
+            .Select(a => new { a.PaymentId, a.AppointmentId, a.InstallmentId, a.AmountEgp })
+            .ToListAsync(ct);
         // A payment taken against the patient has no visit to name them, so their name is read once for the whole page.
         var patientIds = rows.Where(p => p.AppointmentId == null && p.PatientUserId != null).Select(p => p.PatientUserId!.Value).Distinct().ToList();
         var patients = patientIds.Count == 0
@@ -339,7 +346,12 @@ public sealed class PaymentService(
                 .Where(u => patientIds.Contains(u.Id))
                 .Select(u => new PatientRefDto(u.Id, u.FullName ?? "", u.Phone))
                 .ToListAsync(ct);
-        return rows.Select(p => ToDashboard(p, p.AppointmentId == null ? patients.FirstOrDefault(x => x.Id == p.PatientUserId) : null)).ToList();
+        return rows.Select(p => ToDashboard(
+            p,
+            p.AppointmentId == null ? patients.FirstOrDefault(x => x.Id == p.PatientUserId) : null,
+            split.Where(x => x.PaymentId == p.Id)
+                .Select(x => new PaymentAllocationDto(x.AppointmentId, x.InstallmentId, x.AmountEgp))
+                .ToList())).ToList();
     }
 
     // The desk takes the money: records a Paid payment for the appointment, cash unless the desk says otherwise.
@@ -460,7 +472,7 @@ public sealed class PaymentService(
             CreatedAt = Now,
         });
         await db.SaveChangesAsync(ct);
-        return ToDashboard(payment);
+        return ToDashboard(payment, await PatientRefAsync(payment, ct));
     }
 
     /// <summary>
@@ -666,7 +678,7 @@ public sealed class PaymentService(
             new { method = payment.Method.ToString(), transactionRef = payment.TransactionRef },
             string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim()));
         await db.SaveChangesAsync(ct);
-        return ToDashboard(payment);
+        return ToDashboard(payment, await PatientRefAsync(payment, ct));
     }
 
     // What the desk may write down: cash, InstaPay or a wallet. Online money is the provider's to record, never the desk's,
@@ -683,7 +695,21 @@ public sealed class PaymentService(
         return trimmed;
     }
 
-    private DashboardPaymentDto ToDashboard(Payment p, PatientRefDto? patient = null)
+    /// <summary>The patient a payment belongs to when it was taken against them rather than against one visit.</summary>
+    private async Task<PatientRefDto?> PatientRefAsync(Payment payment, CancellationToken ct)
+    {
+        if (payment.AppointmentId is not null || payment.PatientUserId is not { } patientId)
+        {
+            return null;
+        }
+
+        return await db.Users.AsNoTracking()
+            .Where(u => u.Id == patientId)
+            .Select(u => new PatientRefDto(u.Id, u.FullName ?? "", u.Phone))
+            .FirstOrDefaultAsync(ct);
+    }
+
+    private DashboardPaymentDto ToDashboard(Payment p, PatientRefDto? patient = null, IReadOnlyList<PaymentAllocationDto>? allocations = null)
     {
         var appointment = p.Appointment;
         var doctor = appointment?.Slot?.Doctor;
@@ -701,6 +727,8 @@ public sealed class PaymentService(
             patient ?? new PatientRefDto(appointment!.Patient!.Id, appointment.Patient.FullName, appointment.Patient.Phone),
             doctor is null ? null : new DashboardDoctorRefDto(doctor.Id, lang.Pick(doctor.NameAr, doctor.NameEn)),
             p.TransactionRef,
-            p.RecordedByUserId);
+            p.RecordedByUserId,
+            allocations,
+            p.CreditEgp);
     }
 }
