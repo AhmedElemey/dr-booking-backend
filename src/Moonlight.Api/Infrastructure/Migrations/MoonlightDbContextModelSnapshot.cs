@@ -1732,6 +1732,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("provider_transaction_id");
 
+                    b.Property<Guid?>("RecordedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by_user_id");
+
                     b.Property<DateTime?>("RefundedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("refunded_at");
@@ -1746,6 +1750,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
+
+                    b.Property<string>("TransactionRef")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("transaction_ref");
 
                     b.HasKey("Id")
                         .HasName("pk_payments");
