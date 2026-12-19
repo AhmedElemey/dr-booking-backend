@@ -54,7 +54,7 @@ public class TreatmentPlanTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal("المرحلة الأولى", stages[0].GetProperty("title").GetString());
         Assert.Equal(3200m, stages[0].GetProperty("subtotalEgp").GetDecimal());
         Assert.Equal(350m, stages[1].GetProperty("subtotalEgp").GetDecimal());
-        var first = stages[0].GetProperty("items")[0];
+        var first = stages[0].GetProperty("items").EnumerateArray().Single(i => i.GetProperty("nameEn").GetString() == "Filling");
         Assert.Equal("حشو", first.GetProperty("nameAr").GetString());
         Assert.Equal(350m, first.GetProperty("priceEgp").GetDecimal());
         Assert.Equal(700m, first.GetProperty("lineTotalEgp").GetDecimal());
