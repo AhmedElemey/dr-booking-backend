@@ -98,13 +98,26 @@ public class PaymentsController(PaymentService payments) : ControllerBase
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
-public class DashboardPaymentsController(PaymentService payments) : ControllerBase
+public class DashboardPaymentsController(PaymentService payments, PatientBalanceService balances) : ControllerBase
 {
     /// <summary>Payments of the caller's scope (newest first, at most 1000). <c>from</c>/<c>to</c> are clinic-local dates of the payment's creation.</summary>
     [HttpGet("payments")]
     [ProducesResponseType(typeof(List<DashboardPaymentDto>), StatusCodes.Status200OK)]
     public Task<List<DashboardPaymentDto>> List(DateOnly? from, DateOnly? to, PaymentStatus? status, Guid? doctorId, CancellationToken ct) =>
         payments.DashboardListAsync(from, to, status, doctorId, ct);
+
+    /// <summary>
+    /// What each patient owes the clinic: the total the visits charge, what has been paid, and the difference, biggest
+    /// debt first. <c>onlyOwing=true</c> keeps the patients who still have money to pay.
+    /// </summary>
+    [HttpGet("patients/balances")]
+    [ProducesResponseType(typeof(List<PatientBalanceDto>), StatusCodes.Status200OK)]
+    public async Task<List<PatientBalanceDto>> PatientBalances(string? search, bool? onlyOwing, int? page, int? pageSize, CancellationToken ct)
+    {
+        var (items, total) = await balances.ListAsync(search, onlyOwing ?? false, PageRequest.Create(page, pageSize), ct);
+        Response.Headers["X-Total-Count"] = total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return items;
+    }
 
     /// <summary>Record a cash payment for the appointment's amount due.</summary>
     [HttpPost("appointments/{id:guid}/mark-paid")]
