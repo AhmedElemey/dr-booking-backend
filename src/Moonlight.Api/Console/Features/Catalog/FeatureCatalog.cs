@@ -39,6 +39,8 @@ public static class FeatureCatalog
         new("workingHoursTemplates", "قوالب ساعات العمل", "Working hours templates", "قوالب جاهزة لجداول عمل الأطباء.", "Reusable working-hours templates for doctors.", "Organisation", true, false),
         new("teamManagement", "إدارة فريق العيادة", "Team management", "سجلات الموظفين والرواتب وتاريخ التغييرات.", "Staff records, salaries and their history.", "Organisation", true, false),
         new("clinicFinance", "حسابات العيادة", "Clinic finance", "تسجيل المصاريف وتقرير الفلوس الخارجة من العيادة.", "Record expenses and read what left the clinic.", "Payments", true, false),
+        new("dentalPlans", "خطة علاج الأسنان", "Dental treatment plans", "خطة علاج على مراحل، بأسعار من قائمة إجراءات العيادة.", "Staged treatment plans, priced from the clinic's own list.", "Dental", true, false),
+        new("dentalInstallments", "أقساط خطة العلاج", "Treatment plan installments", "تقسيم خطة العلاج إلى أقساط ومتابعة المدفوع والمتبقي.", "Split a treatment plan into installments and track what is paid and what is left.", "Dental", true, false),
         new("patientRecords", "ملفات المرضى", "Patient records", "سجل طبي لكل مريض.", "A medical record for every patient.", "Records", true, false),
         new("reviews", "تقييمات المرضى", "Reviews", "تقييمات وآراء المرضى عن الأطباء.", "Patient ratings and reviews for doctors.", "Growth", true, false),
         new("reports", "التقارير", "Reports", "تقارير الحجوزات والإيرادات.", "Booking and revenue reports.", "Insight", true, false),

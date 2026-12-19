@@ -189,6 +189,12 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private Guid _templateB;
     private Guid _recordB;
     private Guid _toothB;
+
+    private Guid _planB;
+
+    private Guid _planStageB;
+
+    private Guid _planItemB;
     private Guid _reviewB;
     private Guid _campaignB;
     private Guid _waitingB;
@@ -426,6 +432,42 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             d.Reviews.Add(review);
             d.RecallCampaigns.Add(campaign);
             d.WaitingListEntries.Add(waiting);
+            var plan = new TreatmentPlan
+            {
+                ClinicId = _clinicB.Id,
+                PatientUserId = patientBUserId,
+                DoctorId = _doctorB.Id,
+                Title = "خطة علاج ب",
+                Status = TreatmentPlanStatus.Draft,
+                CreatedByUserId = patientBUserId,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            var planStage = new TreatmentPlanStage
+            {
+                ClinicId = _clinicB.Id,
+                PlanId = plan.Id,
+                Title = "المرحلة الأولى",
+                SortOrder = 0,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            var planItem = new TreatmentPlanItem
+            {
+                ClinicId = _clinicB.Id,
+                PlanId = plan.Id,
+                StageId = planStage.Id,
+                ProcedureId = procedure.Id,
+                NameAr = "حشو",
+                NameEn = "Filling B",
+                PriceEgp = 400m,
+                Quantity = 1,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            planStage.Items.Add(planItem);
+            plan.Stages.Add(planStage);
+            d.TreatmentPlans.Add(plan);
             d.ClinicProcedures.Add(procedure);
             d.InsuranceProviders.Add(provider);
             await d.SaveChangesAsync();
@@ -436,6 +478,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             _templateB = template.Id;
             _recordB = record.Id;
             _toothB = tooth.Id;
+            _planB = plan.Id;
+            _planStageB = planStage.Id;
+            _planItemB = planItem.Id;
             _reviewB = review.Id;
             _campaignB = campaign.Id;
             _waitingB = waiting.Id;
@@ -565,6 +610,19 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["PUT /api/v1/dashboard/chart/{id}"] = s => s.PutAsync($"/api/v1/dashboard/chart/{_toothB}", new { tooth = 11, condition = "Caries" }),
             ["DELETE /api/v1/dashboard/chart/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/chart/{_toothB}"),
 
+            // the patient's treatment plans
+            ["GET /api/v1/dashboard/patients/{userId}/treatment-plans"] = s => s.GetAsync($"{PatientB}/treatment-plans"),
+            ["POST /api/v1/dashboard/patients/{userId}/treatment-plans"] = s => s.PostAsync($"{PatientB}/treatment-plans", new { title = "خطة" }),
+            ["GET /api/v1/dashboard/treatment-plans/{id}"] = s => s.GetAsync($"/api/v1/dashboard/treatment-plans/{_planB}"),
+            ["PUT /api/v1/dashboard/treatment-plans/{id}"] = s => s.PutAsync($"/api/v1/dashboard/treatment-plans/{_planB}", new { title = "خطة" }),
+            ["DELETE /api/v1/dashboard/treatment-plans/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/treatment-plans/{_planB}"),
+            ["POST /api/v1/dashboard/treatment-plans/{id}/stages"] = s => s.PostAsync($"/api/v1/dashboard/treatment-plans/{_planB}/stages", new { title = "مرحلة" }),
+            ["PUT /api/v1/dashboard/treatment-plans/{id}/stages/{stageId}"] = s => s.PutAsync($"/api/v1/dashboard/treatment-plans/{_planB}/stages/{_planStageB}", new { title = "مرحلة" }),
+            ["DELETE /api/v1/dashboard/treatment-plans/{id}/stages/{stageId}"] = s => s.DeleteAsync($"/api/v1/dashboard/treatment-plans/{_planB}/stages/{_planStageB}"),
+            ["POST /api/v1/dashboard/treatment-plans/{id}/stages/{stageId}/items"] = s => s.PostAsync($"/api/v1/dashboard/treatment-plans/{_planB}/stages/{_planStageB}/items", new { procedureId = _procedureB }),
+            ["PUT /api/v1/dashboard/treatment-plans/{id}/stages/{stageId}/items/{itemId}"] = s => s.PutAsync($"/api/v1/dashboard/treatment-plans/{_planB}/stages/{_planStageB}/items/{_planItemB}", new { quantity = 2 }),
+            ["DELETE /api/v1/dashboard/treatment-plans/{id}/stages/{stageId}/items/{itemId}"] = s => s.DeleteAsync($"/api/v1/dashboard/treatment-plans/{_planB}/stages/{_planStageB}/items/{_planItemB}"),
+
             // reviews
             ["GET /api/v1/dashboard/reviews"] = s => s.GetAsync("/api/v1/dashboard/reviews"),
             ["POST /api/v1/dashboard/reviews/{id}/hide"] = s => s.PostAsync($"/api/v1/dashboard/reviews/{_reviewB}/hide"),
@@ -673,6 +731,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         yield return ("template", _templateB);
         yield return ("record", _recordB);
         yield return ("tooth", _toothB);
+        yield return ("plan", _planB);
+        yield return ("planStage", _planStageB);
+        yield return ("planItem", _planItemB);
         yield return ("review", _reviewB);
         yield return ("campaign", _campaignB);
         yield return ("waiting", _waitingB);
