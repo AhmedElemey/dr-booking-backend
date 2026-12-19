@@ -24,6 +24,49 @@ public class PatientBalanceTests(PostgresFixture db) : Phase2TestBase(db)
         return (booked.Id, patient);
     }
 
+    // Item 10's money is part of the same balance: a plan's priced items are charged like a visit, and the plan payments
+    // that still stand are money in hand.
+    [Fact]
+    public async Task A_treatment_plan_and_its_payments_join_the_patients_balance()
+    {
+        Enable(Moonlight.Api.Features.Flags.FeatureKeys.DentalPlans, Moonlight.Api.Features.Flags.FeatureKeys.DentalInstallments);
+        var (_, patient) = await PaidVisitAsync();
+        var userId = patient.User!.Id;
+        var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "تاج", nameEn = "Crown", priceEgp = 2000m });
+        Assert.Equal(201, procedure.StatusCode);
+        var plan = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/treatment-plans", new
+        {
+            title = "خطة علاج",
+            stages = new object[]
+            {
+                new { title = "المرحلة الأولى", items = new object[] { new { procedureId = procedure.Id, tooth = 36, quantity = 1 } } },
+            },
+        });
+        Assert.Equal(201, plan.StatusCode);
+        var planId = plan.Id;
+        var split = await DoctorSession.PostAsync($"/api/v1/dashboard/treatment-plans/{planId}/installments/split", new { count = 2, everyDays = 30, firstDueOn = "2027-01-10" });
+        Assert.Equal(200, split.StatusCode);
+        var firstId = split["installments"][0].GetProperty("id").GetGuid();
+
+        var recorded = await Staff.PostAsync($"/api/v1/dashboard/treatment-plans/{planId}/installments/{firstId}/payments", new { amountEgp = 500 });
+        Assert.Equal(200, recorded.StatusCode);
+
+        // The class shares one database, so the row is this patient's.
+        var row = Assert.Single(await BalancesAsync(), r => r.UserId == userId);
+        Assert.Equal(2300m, row.Total); // the completed visit at 300 plus the plan's priced item at 2000
+        Assert.Equal(500m, row.Paid);
+        Assert.Equal(1800m, row.Remaining);
+
+        // A cancelled plan payment keeps its row but stops being money in hand.
+        var paymentId = recorded["installments"][0].GetProperty("payments")[0].GetProperty("id").GetGuid();
+        var cancelled = await ClinicAdmin.PostAsync($"/api/v1/dashboard/treatment-plans/{planId}/installments/{firstId}/payments/{paymentId}/cancel", new { reason = "خطأ في التسجيل" });
+        Assert.Equal(200, cancelled.StatusCode);
+
+        row = Assert.Single(await BalancesAsync(), r => r.UserId == userId);
+        Assert.Equal(0m, row.Paid);
+        Assert.Equal(2300m, row.Remaining);
+    }
+
     private async Task<List<Balance>> BalancesAsync(string query = "")
     {
         var response = await ClinicAdmin.GetAsync($"/api/v1/dashboard/patients/balances{query}");

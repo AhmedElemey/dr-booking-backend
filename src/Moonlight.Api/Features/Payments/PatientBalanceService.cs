@@ -12,11 +12,11 @@ namespace Moonlight.Api.Features.Payments;
 public sealed record PatientBalanceDto(Guid UserId, string FullName, string Phone, decimal TotalEgp, decimal PaidEgp, decimal RemainingEgp);
 
 /// <summary>
-/// A patient's running balance over the visits the clinic collects for. The total is what those visits charge (the visit
-/// price after the discount it carries); the paid side is every recorded payment that still stands, so a refunded one no
-/// longer counts; the remaining is the difference, and it goes below zero when a patient paid more than the visits charge.
-/// The plan's priced items and the chart's priced procedures join the total when items 10 and 3 land; today a visit's own
-/// price is the only charge there is.
+/// A patient's running balance over everything the clinic collects for: the visits and the treatment plans. The total is
+/// what those charge (a visit's price after the discount it carries, a plan's priced items); the paid side is every
+/// recorded payment that still stands, a refunded visit payment or a cancelled plan payment no longer counting; the
+/// remaining is the difference, and it goes below zero when a patient paid more than the clinic charged. The chart's
+/// priced procedures join the total when item 3 lands.
 /// </summary>
 public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope scope)
 {
@@ -38,6 +38,18 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
             totals[visit.PatientUserId] = totals.GetValueOrDefault(visit.PatientUserId) + charge;
         }
 
+        // A treatment plan is a charge like a visit: its priced items are what the patient owes for it, whatever is
+        // scheduled and whatever has been paid against it (item 10).
+        var plans = await db.TreatmentPlans.AsNoTracking()
+            .Where(p => p.ClinicId == scope.ClinicId && p.Status != TreatmentPlanStatus.Cancelled)
+            .Include(p => p.Stages).ThenInclude(s => s.Items)
+            .Include(p => p.Installments).ThenInclude(i => i.Payments)
+            .ToListAsync(ct);
+        foreach (var plan in plans)
+        {
+            totals[plan.PatientUserId] = totals.GetValueOrDefault(plan.PatientUserId) + PlanTotal(plan);
+        }
+
         // Money in hand: a payment that is paid, or one whose refund is still going through. A refunded payment is money
         // that came and went, so it is not part of what the patient has paid.
         var paidRows = await db.Payments.AsNoTracking()
@@ -49,6 +61,16 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
         foreach (var row in paidRows)
         {
             paid[row.PatientUserId] = paid.GetValueOrDefault(row.PatientUserId) + row.AmountEgp;
+        }
+
+        // Plan money the clinic took, on the same rule: a cancelled payment keeps its row but is not money in.
+        foreach (var plan in plans)
+        {
+            var planPaid = plan.Installments
+                .SelectMany(i => i.Payments)
+                .Where(p => p.Status == PlanPaymentStatus.Recorded)
+                .Sum(p => p.AmountEgp);
+            paid[plan.PatientUserId] = paid.GetValueOrDefault(plan.PatientUserId) + planPaid;
         }
 
         var patientIds = totals.Keys.Union(paid.Keys).ToList();
@@ -89,4 +111,11 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
             .ToList();
         return (all.Skip(page.Skip).Take(page.PageSize).ToList(), all.Count);
     }
+
+    // What a plan charges: every priced item of every stage, at its quantity, to the piaster.
+    private static decimal PlanTotal(TreatmentPlan plan) =>
+        Math.Round(
+            plan.Stages.Sum(s => s.Items.Sum(i => Math.Round(i.PriceEgp * i.Quantity, 2, MidpointRounding.AwayFromZero))),
+            2,
+            MidpointRounding.AwayFromZero);
 }
