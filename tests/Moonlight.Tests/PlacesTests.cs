@@ -181,4 +181,41 @@ public class PlacesTests(PlacesFixture fixture) : IClassFixture<PlacesFixture>
         Assert.Equal(200, cleared.StatusCode);
         Assert.Equal(System.Text.Json.JsonValueKind.Null, cleared.Body.GetProperty("cityId").ValueKind);
     }
+
+    [Fact]
+    public async Task The_patients_own_city_comes_first_and_the_rest_is_still_listed()
+    {
+        var near = await World.NewClinicAsync("Near Clinic");
+        var far = await World.NewClinicAsync("Far Clinic");
+        await World.NewDoctorAsync(near, "Near Doctor");
+        await World.NewDoctorAsync(far, "Far Doctor");
+
+        var place = await World.WithDbAsync(async db =>
+        {
+            var mansoura = await db.Cities.AsNoTracking().FirstAsync(c => c.NameEn == "Mansoura");
+            var cairo = await db.Cities.AsNoTracking().FirstAsync(c => c.NameEn == "Cairo");
+            var nearClinic = await db.Clinics.FirstAsync(c => c.Id == near.Id);
+            nearClinic.GovernorateId = mansoura.GovernorateId;
+            nearClinic.CityId = mansoura.Id;
+            var farClinic = await db.Clinics.FirstAsync(c => c.Id == far.Id);
+            farClinic.GovernorateId = cairo.GovernorateId;
+            farClinic.CityId = cairo.Id;
+            await db.SaveChangesAsync();
+            return new { CityId = mansoura.Id, GovernorateId = mansoura.GovernorateId };
+        });
+
+        var anonymous = World.Anonymous();
+
+        // Their own city first, and the clinic in Cairo is still on the list behind it.
+        var nearFirst = await anonymous.GetAsync($"/api/v1/doctors?nearCityId={place.CityId}", "en");
+        Assert.Equal(200, nearFirst.StatusCode);
+        var clinics = nearFirst["items"].EnumerateArray().Select(item => item.GetProperty("clinic").GetProperty("id").GetGuid()).ToList();
+        Assert.Equal(near.Id, clinics[0]);
+        Assert.Contains(far.Id, clinics);
+
+        // No place, no reordering: the list stays alphabetical, which is what everyone without a saved place sees.
+        var plain = await anonymous.GetAsync("/api/v1/doctors", "en");
+        var names = plain["items"].EnumerateArray().Select(item => item.GetProperty("name").GetString()).ToList();
+        Assert.Equal(names.OrderBy(name => name, StringComparer.Ordinal).ToList(), names);
+    }
 }
