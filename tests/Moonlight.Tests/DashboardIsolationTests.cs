@@ -1026,8 +1026,14 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             // A route can be closed to a plain doctor by a role list or by one of the admin policies, which read the
             // membership instead of the role. Both count as refused.
             var policyLists = authorizeData.Select(a => a.Policy).Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+            // A route can also be closed to a plain doctor by the clinic's permission matrix: the gate is the dashboard
+            // role plus a permission the doctor does not hold by default, and the server refuses him at runtime.
+            var refusedByPermission = endpoint.Metadata
+                .GetOrderedMetadata<Moonlight.Api.Features.Permissions.RequirePermissionAttribute>()
+                .Any(a => !Moonlight.Api.Features.Permissions.PermissionCatalog.DefaultFor(UserRole.Doctor, a.Permission));
             var doctorAllowed = roleLists.All(r => r!.Split(',').Select(x => x.Trim()).Contains(Roles.Doctor))
-                && !policyLists.Any(p => AdminPolicies.Contains(p!));
+                && !policyLists.Any(p => AdminPolicies.Contains(p!))
+                && !refusedByPermission;
             if (doctorAllowed)
             {
                 continue;
