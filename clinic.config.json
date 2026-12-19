@@ -37,6 +37,6 @@
     "publicPrices": true,
     "teamManagement": false,
     "clinicFinance": false,
-    "dentalChart": true
+    "dentalChart": false
   }
 }
