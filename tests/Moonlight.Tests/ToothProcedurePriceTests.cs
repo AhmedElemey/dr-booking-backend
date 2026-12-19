@@ -39,7 +39,8 @@ public class ToothProcedurePriceTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(201, created.StatusCode);
         Assert.Equal(procedureId, created["procedureId"].GetGuid());
-        Assert.Equal("Filling", created["procedureName"].GetString());
+        // The dashboard session reads Arabic, so the name comes back as the clinic wrote it in Arabic.
+        Assert.Equal("حشو", created["procedureName"].GetString());
         Assert.Equal(350m, created["priceEgp"].GetDecimal());
     }
 
@@ -58,7 +59,7 @@ public class ToothProcedurePriceTests(PostgresFixture db) : Phase2TestBase(db)
         var stored = await EntryAsync(created.Id);
         Assert.Equal(350m, stored.PriceEgp);
         var reloaded = await DoctorSession.GetAsync($"/api/v1/dashboard/patients/{patientId}/chart");
-        Assert.Equal(350m, Assert.Single(reloaded.Body.EnumerateArray()).GetProperty("priceEgp").GetDecimal());
+        Assert.Equal(350m, Assert.Single(reloaded.Body.GetProperty("entries").EnumerateArray()).GetProperty("priceEgp").GetDecimal());
     }
 
     [Fact]
