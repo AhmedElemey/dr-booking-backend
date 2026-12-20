@@ -480,7 +480,8 @@ public sealed class AppointmentService(
     /// <summary>
     /// Corrects a mistaken terminal status (Completed &lt;-&gt; NoShow) within 24 hours of closing the visit.
     /// Only a clinic admin or the visit's own doctor may correct. Every correction is audit-logged and a corrected
-    /// no-show drops out of the patient's no-show count. No payment is refunded: money is settled by hand.
+    /// no-show drops out of the patient's no-show count. Money is settled by hand, so a visit that still holds a
+    /// payment cannot become a no-show: the payment is refunded first, and only then is the visit corrected.
     /// </summary>
     public async Task<DashboardAppointmentDto> CorrectStatusAsync(Guid id, CorrectStatusDto request, CancellationToken ct)
     {
@@ -505,6 +506,14 @@ public sealed class AppointmentService(
             throw new ApiException(ErrorCodes.InvalidTransition, "Status corrections are allowed within 24 hours of closing the visit.");
         }
 
+        // A visit that becomes a no-show must not leave the clinic holding money for it with nothing recording a
+        // decision (Ahmed, Dec 20, 2026). The refund comes first, then the correction; the other direction, back to
+        // Completed, needs no refund and is not blocked here.
+        if (to == AppointmentStatus.NoShow)
+        {
+            await EnsureNoMoneyHeldAsync(appointment, ct);
+        }
+
         appointment.Status = to;
         appointment.CompletedAt = to == AppointmentStatus.Completed ? Now : null;
         appointment.UpdatedAt = Now;
@@ -520,6 +529,25 @@ public sealed class AppointmentService(
         });
         await SaveTransitionAsync(ct);
         return await GetDashboardAsync(id, ct);
+    }
+
+    // Money the clinic still holds for this visit: a payment taken for it, or an allocation of a payment to it, that
+    // has not been refunded. A refund in flight counts, because the money has not come back yet.
+    private async Task EnsureNoMoneyHeldAsync(Appointment appointment, CancellationToken ct)
+    {
+        var id = appointment.Id;
+        var held = await db.Payments.AsNoTracking()
+            .Where(p => p.AppointmentId == id && (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding))
+            .SumAsync(p => (decimal?)p.AmountEgp, ct) ?? 0m;
+        held += await db.PaymentAllocations.AsNoTracking()
+            .Where(a => a.AppointmentId == id && (a.Payment!.Status == PaymentStatus.Paid || a.Payment.Status == PaymentStatus.Refunding))
+            .SumAsync(a => (decimal?)a.AmountEgp, ct) ?? 0m;
+        if (held > 0m)
+        {
+            throw new ApiException(
+                ErrorCodes.PaymentStillPaid,
+                extensions: new Dictionary<string, object?> { ["amountEgp"] = held });
+        }
     }
 
     /// <summary>The visit's own doctor (visits of other doctors are not visible to them) or a clinic admin; reception is refused with 403.</summary>

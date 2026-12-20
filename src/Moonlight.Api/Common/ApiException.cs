@@ -83,6 +83,7 @@ public static class ErrorCodes
     public const string CouponCodeTaken = "COUPON_CODE_TAKEN";
     public const string AlreadyReviewed = "ALREADY_REVIEWED";
     public const string NotReviewable = "NOT_REVIEWABLE";
+    public const string PaymentStillPaid = "PAYMENT_STILL_PAID";
     public const string PaymentNotAllowed = "PAYMENT_NOT_ALLOWED";
 
     /// <summary>Cash is collected at the desk once the patient is in the clinic, not against a booking nobody arrived for.</summary>
@@ -147,6 +148,7 @@ public static class ErrorCodes
         [CouponCodeTaken] = new(409, "Coupon code already used", "كود الكوبون مستخدم", "This code is already used by another coupon, at a clinic or on the platform.", "هذا الكود مستخدم بالفعل في كوبون آخر، في عيادة أو على المنصة."),
         [AlreadyReviewed] = new(409, "Already reviewed", "تم التقييم مسبقا", "You have already reviewed this visit.", "لقد قمت بتقييم هذه الزيارة من قبل."),
         [NotReviewable] = new(409, "Visit cannot be reviewed", "لا يمكن تقييم الزيارة", "Only completed visits can be reviewed.", "يمكن تقييم الزيارات المكتملة فقط."),
+        [PaymentStillPaid] = new(409, "Visit still holds a payment", "الزيارة لسه مدفوعة", "This visit still holds a payment. Refund it first, then correct the visit to a no-show.", "الزيارة لسه مدفوعة. اعمل استرداد للدفع الأول، وبعدها صحّح الزيارة لـ«لم يحضر»."),
         [PaymentNotAllowed] = new(409, "Payment not allowed", "الدفع غير متاح", "This appointment cannot be paid online (it must be confirmed, upcoming, unpaid and have an amount due).", "لا يمكن دفع هذا الحجز إلكترونيا (يجب أن يكون مؤكدا وقادما وغير مدفوع وله مبلغ مستحق)."),
         [PaymentBeforeVisit] = new(409, "Payment not open yet", "الدفع لم يبدأ بعد", "This visit has not been checked in yet. Cash is recorded once the patient is in the clinic.", "لم يتم تسجيل وصول المريض بعد. يتم تسجيل الدفع بعد وصوله للعيادة."),
         [OnlineRefundDisabled] = new(409, "Online refund unavailable", "استرداد الدفع الأونلاين غير متاح", "Online payments are switched off for this clinic, so only a cash payment can be refunded here. Turn online payments on to refund this one.", "الدفع الأونلاين متوقف في هذه العيادة، فالمسموح استرداد دفعة كاش فقط. شغّل الدفع الأونلاين لاسترداد هذه الدفعة."),
