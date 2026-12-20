@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 using Moonlight.Api.Domain;
+
+using Npgsql;
 using Moonlight.Api.Features.Flags;
 
 using Xunit.Abstractions;
@@ -113,11 +115,67 @@ public sealed class AgendaQueueBenchmark(PostgresFixture db, ITestOutputHelper o
             output.WriteLine($"| {m.Name} | {m.Count} | {m.PerSecond:F1} | {m.P50:F0} | {m.P95:F0} | {m.P99:F0} | {m.Max:F0} | {m.Errors} |");
         }
 
+        await ExplainAsync("agenda day: count", today, today);
+        await ExplainAsync("agenda day: page", today, today);
+        await ExplainAsync("agenda week: count", weekFrom, weekTo);
+        await ExplainAsync("agenda week: page", weekFrom, weekTo);
+
         var sqlPath = $"/tmp/bench-sql-{label}.txt";
         await File.WriteAllLinesAsync(sqlPath, _commands);
         output.WriteLine($"sql statements captured: {_commands.Count} -> {sqlPath}");
 
         Assert.Equal(0, week.Errors + day.Errors + queue.Errors);
+    }
+
+    // The plan of the two statements the agenda runs, on the seeded data, with the values this run used.
+    private async Task ExplainAsync(string label, DateOnly from, DateOnly to)
+    {
+        var (start, end) = ClinicTime.DayRangeUtc(from, to, Cairo);
+        var countSql = $"""
+            EXPLAIN (ANALYZE, BUFFERS)
+            SELECT count(*)::int
+            FROM appointments AS a
+            INNER JOIN slots AS s ON a.slot_id = s.id
+            WHERE s.clinic_id = '{Clinic.Id}'
+              AND s.starts_at >= '{start:yyyy-MM-dd HH:mm:ss}'
+              AND s.starts_at < '{end:yyyy-MM-dd HH:mm:ss}'
+            """;
+        var pageSql = $"""
+            EXPLAIN (ANALYZE, BUFFERS)
+            SELECT a.id, a.status, a.slot_id, s.starts_at, s.ends_at, c.timezone, s.doctor_id,
+                   d.name_ar, a.patient_user_id, u.full_name, u.phone, u.is_active, a.service_id,
+                   sv.name_ar, sv.duration_minutes, sv.price_egp, a.patient_note, a.cancelled_by,
+                   a.cancel_reason, a.mode, a.price_egp, a.discount_egp, d.consultation_fee_egp,
+                   a.family_member_id, f.full_name, f.relation, a.insurance_provider_id,
+                   i.name_ar, a.insurance_member_number, a.insurance_status, a.insurance_note,
+                   r.rating, r.comment, a.checked_in_at, a.started_at, a.no_show_reason, a.no_show_note
+            FROM appointments AS a
+            INNER JOIN slots AS s ON a.slot_id = s.id
+            INNER JOIN doctors AS d ON s.doctor_id = d.id
+            INNER JOIN clinics AS c ON d.clinic_id = c.id
+            INNER JOIN users AS u ON a.patient_user_id = u.id
+            LEFT JOIN services AS sv ON a.service_id = sv.id
+            LEFT JOIN family_members AS f ON a.family_member_id = f.id
+            LEFT JOIN insurance_providers AS i ON a.insurance_provider_id = i.id
+            LEFT JOIN reviews AS r ON r.appointment_id = a.id
+            WHERE s.clinic_id = '{Clinic.Id}'
+              AND s.starts_at >= '{start:yyyy-MM-dd HH:mm:ss}'
+              AND s.starts_at < '{end:yyyy-MM-dd HH:mm:ss}'
+            ORDER BY s.starts_at, a.id
+            LIMIT 100
+            """;
+        foreach (var (name, sql) in new[] { ("count", countSql), ("page", pageSql) })
+        {
+            await using var connection = new NpgsqlConnection(ConnectionString);
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand(sql, connection);
+            await using var reader = await command.ExecuteReaderAsync();
+            output.WriteLine($"--- {label} ({name}) ---");
+            while (await reader.ReadAsync())
+            {
+                output.WriteLine(reader.GetString(0));
+            }
+        }
     }
 
     private static string List(DateOnly from, DateOnly to) =>
