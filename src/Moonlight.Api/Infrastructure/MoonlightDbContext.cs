@@ -32,6 +32,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<Appointment> Appointments => Set<Appointment>();
 
+    public DbSet<PatientClinicBlock> PatientClinicBlocks => Set<PatientClinicBlock>();
+
     public DbSet<ClinicProcedure> ClinicProcedures => Set<ClinicProcedure>();
 
     public DbSet<TreatmentPlan> TreatmentPlans => Set<TreatmentPlan>();
@@ -373,6 +375,22 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne(a => a.InsuranceProvider).WithMany().HasForeignKey(a => a.InsuranceProviderId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(a => a.Payments).WithOne(p => p.Appointment).HasForeignKey(p => p.AppointmentId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(a => a.Review).WithOne().HasForeignKey<Review>(r => r.AppointmentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PatientClinicBlock>(e =>
+        {
+            e.Property(b => b.Reason).HasMaxLength(500);
+            e.Property(b => b.RevokeNote).HasMaxLength(300);
+            e.Property(b => b.Source).HasConversion<string>().HasMaxLength(20);
+            // One row per patient per clinic: blocking again flips the same row, and the clinic audit log keeps each round
+            // with its reason. The unique index is what stops two rows for one patient.
+            e.HasIndex(b => new { b.ClinicId, b.PatientUserId }).IsUnique().HasDatabaseName("ux_patient_clinic_blocks_clinic_patient");
+            // The booking guard asks "is this account blocked here" on every booking, so it gets its own index.
+            e.HasIndex(b => new { b.ClinicId, b.PatientUserId, b.IsActive }).HasDatabaseName("ix_patient_clinic_blocks_active");
+            e.HasOne<Clinic>().WithMany().HasForeignKey(b => b.ClinicId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(b => b.PatientUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(b => b.BlockedByUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(b => b.RevokedByUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<PaymentRefund>(e =>
@@ -925,6 +943,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<Service>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Slot>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Appointment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<PatientClinicBlock>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicProcedure>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<TreatmentPlan>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<TreatmentPlanStage>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
