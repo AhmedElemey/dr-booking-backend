@@ -242,10 +242,11 @@ public sealed class AppointmentService(
         var rows = await AppointmentMapper.ToDashboardRows(ordered.Skip(page.Skip).Take(page.PageSize), mapper.English).ToListAsync(ct);
         var payments = await PaymentSnapshotsAsync(rows.Select(r => r.Id).ToList(), ct);
         var pageMs = Stopwatch.GetElapsedTime(pageStarted).TotalMilliseconds;
-        // A page that came back short is the last one: there is nothing after it, so the total is where it ends and the
-        // count is not asked for at all. A day of the agenda is one page, so this is the common case (Ahmed, Dec 20, 2026).
+        // A page that came back with rows, but not a full page, is the last one: there is nothing after it, so the total
+        // is where it ends and the count is not asked for at all. An empty page is not that case: it can be a page past
+        // the end, where the total is not zero, so it asks for the count like a full one does (Ahmed, Dec 20, 2026).
         var countStarted = Stopwatch.GetTimestamp();
-        var total = rows.Count < page.PageSize ? page.Skip + rows.Count : await CountAsync(query, ct);
+        var total = rows.Count > 0 && rows.Count < page.PageSize ? page.Skip + rows.Count : await CountAsync(query, ct);
         var countMs = Stopwatch.GetElapsedTime(countStarted).TotalMilliseconds;
         if (countMs > SlowListMilliseconds || pageMs > SlowListMilliseconds)
         {
