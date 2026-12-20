@@ -50,6 +50,7 @@
     "manualReview": false,
     "publicPrices": true,
     "teamManagement": false,
+    "patientBlock": false,
     "clinicFinance": false,
     "customPermissions": false,
     "labOrders": false,
