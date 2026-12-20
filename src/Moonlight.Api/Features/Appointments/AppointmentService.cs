@@ -500,7 +500,7 @@ public sealed class AppointmentService(
         var dayStart = ClinicTime.StartOfDayUtc(today, zone);
         var dayEnd = ClinicTime.StartOfDayUtc(today.AddDays(1), zone);
         // A Confirmed visit stays in the queue after its slot time passes: a late patient is still expected until staff mark a no-show.
-        var query = AppointmentMapper.WithDetails(scope.Appointments().AsNoTracking())
+        var query = scope.Appointments().AsNoTracking()
             .Where(a => a.Slot!.StartsAt >= dayStart && a.Slot!.StartsAt < dayEnd)
             .Where(a => a.Status == AppointmentStatus.InProgress || a.Status == AppointmentStatus.CheckedIn || a.Status == AppointmentStatus.Confirmed);
         if (doctorId is { } doctor)
@@ -513,12 +513,19 @@ public sealed class AppointmentService(
             query = query.Where(a => a.Slot!.DoctorId == doctor);
         }
 
-        var ordered = (await query.ToListAsync(ct))
+        // Read as columns, not as a visit graph: the queue's rows used to be one query carrying every column of eight
+        // tables plus the visits' payments and allocations, which multiplies the rows by both collections (Ahmed,
+        // Dec 20, 2026: the same check as the agenda).
+        var rows = await AppointmentMapper.ToDashboardRows(query, mapper.English).ToListAsync(ct);
+        var payments = await PaymentSnapshotsAsync(rows.Select(r => r.Id).ToList(), ct);
+        var ordered = rows
             .OrderBy(a => a.Status == AppointmentStatus.InProgress ? 0 : a.Status == AppointmentStatus.CheckedIn ? 1 : 2)
-            .ThenBy(a => a.Status == AppointmentStatus.InProgress ? a.StartedAt : a.Status == AppointmentStatus.CheckedIn ? a.CheckedInAt : a.Slot!.StartsAt)
+            .ThenBy(a => a.Status == AppointmentStatus.InProgress ? a.StartedAt : a.Status == AppointmentStatus.CheckedIn ? a.CheckedInAt : a.StartsAt)
             .ThenBy(a => a.Id)
             .ToList();
-        return ordered.Select((a, i) => new DashboardQueueEntryDto(mapper.ToDashboardDto(a), i + 1)).ToList();
+        return ordered
+            .Select((a, i) => new DashboardQueueEntryDto(mapper.ToDashboardDto(a, payments.GetValueOrDefault(a.Id, AppointmentPayments.None)), i + 1))
+            .ToList();
     }
 
     // How many visits of the same doctor are ahead of this checked-in patient today (null when not queueing).
