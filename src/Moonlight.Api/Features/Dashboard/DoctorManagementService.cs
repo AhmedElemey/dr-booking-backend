@@ -263,6 +263,10 @@ public sealed class DoctorManagementService(
 
     public async Task<string> UploadPhotoAsync(Guid id, IFormFile? file, string baseUrl, CancellationToken ct)
     {
+        // The photo is part of the doctor's row, so it follows the rule the rest of the row already follows: the clinic
+        // admin changes any doctor's, a doctor changes only his own, and reception, which works the diary, is refused
+        // by role before it learns whether the id exists (Ahmed, Dec 20, 2026).
+        await EnsureMayManagePhotoAsync(ct);
         var doctor = await scope.RequireDoctorAsync(id, ct);
         if (file is null || file.Length == 0)
         {
@@ -301,6 +305,17 @@ public sealed class DoctorManagementService(
         }
 
         return doctor.PhotoUrl;
+    }
+
+    // The photo belongs to the doctor's own page: the clinic admin edits any doctor's, a doctor edits his own (the
+    // doctor-scoped RequireDoctorAsync already narrows a doctor to his own row), and reception gets 403.
+    private async Task EnsureMayManagePhotoAsync(CancellationToken ct)
+    {
+        var actsAsDoctor = scope.IsDoctor && !scope.IsClinicAdmin;
+        if (!actsAsDoctor)
+        {
+            await scope.RequireClinicAdminAsync(ct);
+        }
     }
 
     // ---- Services ---------------------------------------------------------------------------------------------
