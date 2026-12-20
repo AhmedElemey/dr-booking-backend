@@ -289,14 +289,23 @@ public sealed class AppointmentService(
             .Select(g => new { AppointmentId = g.Key, Amount = g.Sum(x => x.AmountEgp) })
             .ToListAsync(ct);
 
+        // Every visit that has either kind of row: a visit covered by a desk payment has an allocation and no payment of
+        // its own, and reading only the visits with payments would report it unpaid (Ahmed, Dec 20, 2026).
         var allocated = allocations.ToDictionary(x => x.AppointmentId, x => x.Amount);
-        foreach (var row in payments)
+        var byAppointment = payments.ToDictionary(p => p.AppointmentId);
+        foreach (var appointmentId in appointmentIds)
         {
-            snapshots[row.AppointmentId] = new AppointmentPayments(
+            if (!byAppointment.TryGetValue(appointmentId, out var row))
+            {
+                snapshots[appointmentId] = new AppointmentPayments(0, 0, 0m, allocated.GetValueOrDefault(appointmentId), false, false);
+                continue;
+            }
+
+            snapshots[appointmentId] = new AppointmentPayments(
                 row.Live,
                 row.LiveDeposits,
                 row.DepositPaid,
-                allocated.GetValueOrDefault(row.AppointmentId),
+                allocated.GetValueOrDefault(appointmentId),
                 row.Pending,
                 row.Refunded);
         }
