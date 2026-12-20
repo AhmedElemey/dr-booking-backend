@@ -149,7 +149,6 @@ public class LabOrderTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(400, response.StatusCode);
     }
-}
 
     [Fact]
     public async Task A_fitted_order_is_the_end_of_the_line()
@@ -198,3 +197,4 @@ public class LabOrderTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, fitted.StatusCode);
         Assert.Equal("Fitted", fitted["status"].GetString());
     }
+}
