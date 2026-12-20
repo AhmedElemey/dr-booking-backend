@@ -72,6 +72,86 @@ public class NoShowCorrectionTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Null(payment.RefundedAt);
     }
 
+    // Ahmed's item 5 (Dec 20, 2026): a paid visit that turns into a no-show would leave the clinic holding the money
+    // with nothing recording a decision about it, so the refund comes first and the correction second.
+    [Fact]
+    public async Task A_paid_visit_cannot_become_a_no_show_until_the_payment_is_refunded()
+    {
+        var (id, _, _) = await CompletedVisitAsync();
+        var paymentId = await PaidAsync(id, 300m);
+
+        var refused = await ClinicAdmin.PostAsync($"{Dash(id)}/correct-status", new { toStatus = "NoShow", reason = "the patient never came" });
+
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("PAYMENT_STILL_PAID", refused.Code);
+        Assert.Equal(300m, refused.Body.GetProperty("amountEgp").GetDecimal());
+        Assert.Equal(AppointmentStatus.Completed, (await AppointmentAsync(id)).Status);
+        Assert.Empty(await CorrectionsAsync(id));
+
+        // Refunded, the same correction goes through and is audit-logged as before.
+        await World.WithDbAsync(async d =>
+        {
+            var payment = await d.Payments.FirstAsync(p => p.Id == paymentId);
+            payment.Status = PaymentStatus.Refunded;
+            payment.RefundedAt = Now;
+            await d.SaveChangesAsync();
+            return 0;
+        });
+        var corrected = await ClinicAdmin.PostAsync($"{Dash(id)}/correct-status", new { toStatus = "NoShow", reason = "the patient never came" });
+
+        Assert.Equal(200, corrected.StatusCode);
+        Assert.Equal("NoShow", corrected["status"].GetString());
+        Assert.Single(await CorrectionsAsync(id));
+    }
+
+    // The money can also sit on the visit as an allocation rather than as a payment of its own.
+    [Fact]
+    public async Task A_payment_allocated_to_the_visit_blocks_the_correction_too()
+    {
+        var (id, _, _) = await CompletedVisitAsync();
+        await PaidAsync(id, 200m, allocated: true);
+
+        var refused = await ClinicAdmin.PostAsync($"{Dash(id)}/correct-status", new { toStatus = "NoShow" });
+
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("PAYMENT_STILL_PAID", refused.Code);
+        Assert.Equal(200m, refused.Body.GetProperty("amountEgp").GetDecimal());
+        Assert.Equal(AppointmentStatus.Completed, (await AppointmentAsync(id)).Status);
+    }
+
+    // A paid payment taken for the visit, or a paid payment allocated to it, written straight into the database: the
+    // desk's payment endpoints are tested elsewhere and the correction only reads the rows.
+    private Task<Guid> PaidAsync(Guid appointmentId, decimal amount, bool allocated = false) =>
+        World.WithDbAsync(async d =>
+        {
+            var payment = new Payment
+            {
+                ClinicId = Clinic.Id,
+                AppointmentId = allocated ? null : appointmentId,
+                AmountEgp = amount,
+                Status = PaymentStatus.Paid,
+                Method = PaymentMethod.Cash,
+                Provider = "cash",
+                CreatedAt = Now,
+                PaidAt = Now,
+            };
+            d.Payments.Add(payment);
+            if (allocated)
+            {
+                d.PaymentAllocations.Add(new PaymentAllocation
+                {
+                    ClinicId = Clinic.Id,
+                    Payment = payment,
+                    AppointmentId = appointmentId,
+                    AmountEgp = amount,
+                    CreatedAt = Now,
+                });
+            }
+
+            await d.SaveChangesAsync();
+            return payment.Id;
+        });
+
     [Fact]
     public async Task Correction_is_only_allowed_within_24_hours_of_closing_the_visit()
     {
