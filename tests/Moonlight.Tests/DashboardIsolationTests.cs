@@ -111,6 +111,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     [
         "PUT /api/v1/dashboard/doctors/{id}",
         "PUT /api/v1/dashboard/doctors/{id}/photo",
+        "DELETE /api/v1/dashboard/doctors/{id}/photo",
         // A treatment plan is written by a doctor or the clinic admin; the desk reads it and records the money.
         "POST /api/v1/dashboard/patients/{userId}/treatment-plans",
         "PUT /api/v1/dashboard/treatment-plans/{id}",
@@ -603,6 +604,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/doctors/{id}"] = s => s.GetAsync(DoctorB),
             ["PUT /api/v1/dashboard/doctors/{id}"] = s => s.PutAsync(DoctorB, new { nameAr = "x", nameEn = "x", specialtyId = ReferenceData.GeneralDentistryId }),
             ["PUT /api/v1/dashboard/doctors/{id}/photo"] = s => MultipartAsync(s, HttpMethod.Put, $"{DoctorB}/photo", Png, "photo.png", "image/png"),
+            ["DELETE /api/v1/dashboard/doctors/{id}/photo"] = s => s.DeleteAsync($"{DoctorB}/photo"),
             ["GET /api/v1/dashboard/doctors/{id}/services"] = s => s.GetAsync($"{DoctorB}/services"),
             ["POST /api/v1/dashboard/doctors/{id}/services"] = s => s.PostAsync($"{DoctorB}/services", new { nameAr = "x", nameEn = "x", durationMinutes = 30 }),
             ["PUT /api/v1/dashboard/doctors/{id}/services/{serviceId}"] = s => s.PutAsync($"{DoctorB}/services/{_serviceB.Id}", new { nameAr = "x", nameEn = "x", durationMinutes = 30 }),

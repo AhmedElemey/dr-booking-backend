@@ -44,7 +44,8 @@ public sealed record CreateManagedDoctorDto(
     Guid? SpecialtyId,
     decimal? ConsultationFeeEgp);
 
-public sealed record PhotoUrlDto(string PhotoUrl);
+// Null after a delete: the doctor has no photo, which is a normal state, not an empty string.
+public sealed record PhotoUrlDto(string? PhotoUrl);
 
 public sealed record ManagedServiceDto(Guid Id, string NameAr, string NameEn, int DurationMinutes, decimal? PriceEgp, bool IsActive);
 

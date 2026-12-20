@@ -59,6 +59,14 @@ public class DashboardDoctorsController(DoctorManagementService doctors) : Contr
     public async Task<PhotoUrlDto> UploadPhoto(Guid id, IFormFile? file, CancellationToken ct) =>
         new(await doctors.UploadPhotoAsync(id, file, $"{Request.Scheme}://{Request.Host}", ct));
 
+    /// <summary>Delete the doctor's photo: the row stops pointing at it and the file is removed from storage.</summary>
+    [HttpDelete("{id:guid}/photo")]
+    [ProducesResponseType(typeof(PhotoUrlDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public async Task<PhotoUrlDto> DeletePhoto(Guid id, CancellationToken ct) =>
+        new(await doctors.DeletePhotoAsync(id, ct));
+
     /// <summary>All of the doctor's services, inactive ones included.</summary>
     [HttpGet("{id:guid}/services")]
     [ProducesResponseType(typeof(List<ManagedServiceDto>), StatusCodes.Status200OK)]
