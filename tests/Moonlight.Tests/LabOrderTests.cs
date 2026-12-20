@@ -149,4 +149,52 @@ public class LabOrderTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(400, response.StatusCode);
     }
+
+    [Fact]
+    public async Task A_fitted_order_is_the_end_of_the_line()
+    {
+        Enable(FeatureKeys.LabOrders);
+        var (patientUserId, _) = await SeenPatientAsync();
+        var id = (await Staff.PostAsync(Route, new { patientUserId, workType = "Crown" })).Id;
+
+        foreach (var step in new[] { "Sent", "Received", "Fitted" })
+        {
+            Assert.Equal(200, (await Staff.PostAsync($"{Route}/{id}/status", new { status = step })).StatusCode);
+        }
+
+        // Every move out of Fitted is refused: the work is in the patient's mouth and the history is written.
+        foreach (var target in new[] { "Draft", "Sent", "Received", "Cancelled" })
+        {
+            var back = await Staff.PostAsync($"{Route}/{id}/status", new { status = target });
+            Assert.Equal(409, back.StatusCode);
+            Assert.Equal("INVALID_TRANSITION", back.Code);
+        }
+
+        Assert.Equal(LabOrderStatus.Fitted, (await World.WithDbAsync(d => d.LabOrders.FindAsync(id).AsTask()))!.Status);
+    }
+
+    [Fact]
+    public async Task An_order_only_moves_forward()
+    {
+        Enable(FeatureKeys.LabOrders);
+        var (patientUserId, _) = await SeenPatientAsync();
+        var id = (await Staff.PostAsync(Route, new { patientUserId, workType = "Bridge" })).Id;
+
+        // Draft cannot skip back (there is nothing behind it), and Sent cannot return to Draft.
+        Assert.Equal(200, (await Staff.PostAsync($"{Route}/{id}/status", new { status = "Sent" })).StatusCode);
+        var toDraft = await Staff.PostAsync($"{Route}/{id}/status", new { status = "Draft" });
+        Assert.Equal(409, toDraft.StatusCode);
+        Assert.Equal("INVALID_TRANSITION", toDraft.Code);
+
+        // Received cannot go back to Sent or to Draft.
+        Assert.Equal(200, (await Staff.PostAsync($"{Route}/{id}/status", new { status = "Received" })).StatusCode);
+        Assert.Equal(409, (await Staff.PostAsync($"{Route}/{id}/status", new { status = "Sent" })).StatusCode);
+        Assert.Equal(409, (await Staff.PostAsync($"{Route}/{id}/status", new { status = "Draft" })).StatusCode);
+
+        // A refusal leaves the row where it was, and the forward path still completes.
+        Assert.Equal(LabOrderStatus.Received, (await World.WithDbAsync(d => d.LabOrders.FindAsync(id).AsTask()))!.Status);
+        var fitted = await Staff.PostAsync($"{Route}/{id}/status", new { status = "Fitted" });
+        Assert.Equal(200, fitted.StatusCode);
+        Assert.Equal("Fitted", fitted["status"].GetString());
+    }
 }
