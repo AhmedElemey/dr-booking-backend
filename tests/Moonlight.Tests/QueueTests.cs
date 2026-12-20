@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
 
@@ -47,6 +48,15 @@ public class QueueTests(PostgresFixture db) : Phase2TestBase(db, new Dictionary<
         // Inside the hour the desk opens the visit, as it always did.
         OpenTheVisit(slot);
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(id)}/check-in")).StatusCode);
+    }
+
+    // The desk reads this sentence, so it says the rule that actually refuses it: an hour before the slot, with no
+    // "on the day of the appointment" (Ahmed, Dec 20, 2026).
+    [Fact]
+    public void The_early_check_in_message_says_an_hour_before_the_slot()
+    {
+        Assert.Equal("تسجيل الوصول وبدء الكشف متاحان قبل الموعد بساعة على الأكثر.", ErrorCodes.DetailOf(ErrorCodes.VisitNotOpen, "ar"));
+        Assert.Equal("Access and the visit start no more than an hour before the slot.", ErrorCodes.DetailOf(ErrorCodes.VisitNotOpen, "en"));
     }
 
     [Fact]
