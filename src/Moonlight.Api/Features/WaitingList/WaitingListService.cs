@@ -9,6 +9,7 @@ using Moonlight.Api.Features.Family;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Holidays;
 using Moonlight.Api.Features.Notifications;
+using Moonlight.Api.Features.PatientBlocks;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.WaitingList;
@@ -72,6 +73,13 @@ public sealed class WaitingListService(
         // so the attribute on the controller only sees the deployment-wide value: without this a super admin turning
         // the waiting list off for one clinic would still accept joins there.
         features.Require(FeatureKeys.WaitingList, doctor.ClinicId);
+
+        // A blocked account cannot wait for a slot at the clinic that blocked it either, and the answer is the same
+        // generic refusal the booking gives, so waiting never reveals a block.
+        if (features.IsEnabled(FeatureKeys.PatientBlock, doctor.ClinicId) && await PatientBlockGuard.IsBlockedAsync(db, doctor.ClinicId, current.Id, ct))
+        {
+            throw new ApiException(ErrorCodes.BookingUnavailable);
+        }
 
         var zone = ClinicTime.FindZone(doctor.Clinic!.Timezone);
         if (request.Date < ClinicTime.LocalDate(Now, zone))
