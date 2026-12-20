@@ -66,9 +66,14 @@ public class PayslipTests(PostgresFixture db) : AppointmentTestBase(db)
         var today = ClinicToday(Now);
         var lastMonth = today.AddMonths(-1);
         // Handed over before the month it is taken from: a payslip never takes from an advance given after that month.
-        var advanceId = await GiveAsync(staffId, 5000m, new DateOnly(lastMonth.Year, lastMonth.Month, 1));
+        // Two advances of 2500 rather than one of 5000, because one advance is capped at the salary (Ahmed, Dec 20, 2026)
+        // and this test is about a month that owes more than it earns.
+        var givenOn = new DateOnly(lastMonth.Year, lastMonth.Month, 1);
+        var firstAdvance = await GiveAsync(staffId, 2500m, givenOn);
+        // A day apart, so the oldest-first order the instalments follow is fixed rather than a race on the clock.
+        var secondAdvance = await GiveAsync(staffId, 2500m, givenOn.AddDays(1));
 
-        // 3000 of salary against 5000 of advance: the month carries 3000, the net is zero, and 2000 stays owed.
+        // 3000 of salary against 5000 owed: the month carries 3000, the net is zero, and 2000 stays owed.
         var first = await DraftAsync(staffId, lastMonth.Year, lastMonth.Month);
         var finalized = await ClinicAdmin.PostAsync($"{Route}/{first}/finalize", new { });
         Assert.Equal(200, finalized.StatusCode);
@@ -77,7 +82,10 @@ public class PayslipTests(PostgresFixture db) : AppointmentTestBase(db)
         Assert.Equal(0m, finalized.Body.GetProperty("netEgp").GetDecimal());
         Assert.Equal("Finalized", finalized.Body.GetProperty("status").GetString());
 
-        var stillOpen = await ClinicAdmin.GetAsync($"{AdvanceRoute}/{advanceId}");
+        // The oldest advance is paid off first and the rest of the instalment lands on the second one.
+        var firstClosed = await ClinicAdmin.GetAsync($"{AdvanceRoute}/{firstAdvance}");
+        Assert.Equal("Closed", firstClosed.Body.GetProperty("status").GetString());
+        var stillOpen = await ClinicAdmin.GetAsync($"{AdvanceRoute}/{secondAdvance}");
         Assert.Equal("Open", stillOpen.Body.GetProperty("status").GetString());
         Assert.Equal(2000m, stillOpen.Body.GetProperty("outstandingEgp").GetDecimal());
 
@@ -88,18 +96,18 @@ public class PayslipTests(PostgresFixture db) : AppointmentTestBase(db)
         Assert.Equal(2000m, next.Body.GetProperty("advanceInstalmentEgp").GetDecimal());
         Assert.Equal(1000m, next.Body.GetProperty("netEgp").GetDecimal());
 
-        var closed = await ClinicAdmin.GetAsync($"{AdvanceRoute}/{advanceId}");
+        var closed = await ClinicAdmin.GetAsync($"{AdvanceRoute}/{secondAdvance}");
         Assert.Equal("Closed", closed.Body.GetProperty("status").GetString());
         Assert.Equal(0m, closed.Body.GetProperty("outstandingEgp").GetDecimal());
 
         // Both instalments point at the payslip they were taken on, never at a new money-out line.
         var repayments = await World.WithDbAsync(d => d.StaffAdvanceRepayments
-            .Where(r => r.StaffAdvanceId == advanceId && r.CancelledAt == null)
+            .Where(r => (r.StaffAdvanceId == firstAdvance || r.StaffAdvanceId == secondAdvance) && r.CancelledAt == null)
             .OrderBy(r => r.AmountEgp)
             .ToListAsync());
-        Assert.Equal(2, repayments.Count);
+        Assert.Equal(3, repayments.Count);
         Assert.All(repayments, r => Assert.NotNull(r.PayslipId));
-        Assert.Equal(new[] { 2000m, 3000m }, repayments.Select(r => r.AmountEgp).ToArray());
+        Assert.Equal(new[] { 500m, 2000m, 2500m }, repayments.Select(r => r.AmountEgp).ToArray());
     }
 
     [Fact]

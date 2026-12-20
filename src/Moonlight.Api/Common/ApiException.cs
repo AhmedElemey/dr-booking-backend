@@ -99,6 +99,7 @@ public static class ErrorCodes
     public const string ProviderError = "PROVIDER_ERROR";
     public const string RecordLocked = "RECORD_LOCKED";
     public const string StaffLinkExists = "STAFF_LINK_EXISTS";
+    public const string AdvanceExceedsSalary = "ADVANCE_EXCEEDS_SALARY";
     public const string AdvanceNotOpen = "ADVANCE_NOT_OPEN";
     public const string AdvanceHasRepayments = "ADVANCE_HAS_REPAYMENTS";
     public const string PayslipExists = "PAYSLIP_EXISTS";
@@ -156,6 +157,7 @@ public static class ErrorCodes
         [DayHasOpenSlots] = new(409, "Day still has open slots", "اليوم به مواعيد متاحة", "This day still has slots you can book. Book one of them instead of waiting for it.", "لا تزال هناك مواعيد متاحة في هذا اليوم"),
         [RecordLocked] = new(409, "Record is locked", "السجل مقفول", "A signed consent can not be edited, replaced or deleted.", "لا يمكن تعديل الإقرار الموقّع أو استبداله أو حذفه."),
         [StaffLinkExists] = new(409, "Already linked", "مرتبط بالفعل", "That account is already linked to a staff record in this clinic.", "هذا الحساب مرتبط بسجل موظف آخر في هذه العيادة."),
+        [AdvanceExceedsSalary] = new(422, "Advance is over the salary", "السلفة أكبر من المرتب الشهري", "An advance cannot be more than the staff member's monthly salary. Lower the amount, or update the salary first.", "السلفة ما ينفعش تكون أكتر من المرتب الشهري. قلّل المبلغ، أو عدّل المرتب الأول."),
         [AdvanceNotOpen] = new(409, "Advance already closed", "السلفة مغلقة", "This advance is cancelled or paid back already. It cannot be cancelled again.", "هذه السلفة ملغاة أو مسددة بالفعل. لا يمكن إلغاؤها مرة أخرى."),
         [AdvanceHasRepayments] = new(409, "Advance partly paid back", "تم سداد جزء من السلفة", "Instalments have already been taken off payslips for this advance, so it cannot be cancelled. Cancel or reopen the payslips first.", "تم خصم أقساط من مرتبات لهذه السلفة، فلا يمكن إلغاؤها. ألغِ أو أعد فتح المرتبات أولا."),
         [PayslipExists] = new(409, "Payslip already exists", "كشف المرتب موجود بالفعل", "This person already has a payslip for that month.", "يوجد كشف مرتب لهذا الشخص عن نفس الشهر بالفعل."),

@@ -13,9 +13,12 @@ namespace Moonlight.Api.Features.Team;
 /// writes no expense row; it is a cash movement that the cash report reads on the day it was given. Instalments are
 /// written by payroll, so the balance here is what is left of the amount after the instalments already taken.
 /// </summary>
-public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, PermissionService permissions, TimeProvider clock)
+public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, PermissionService permissions, Language lang, TimeProvider clock)
 {
     private const decimal MaxAmountEgp = 9_999_999_999.99m;
+
+    // Amounts in a sentence read the same whatever the request's culture is set to: two decimals at most, no separators.
+    private static string Money(decimal amount) => amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
     public async Task<PagedResult<AdvanceDto>> ListAsync(
         Guid? staffMemberId,
@@ -92,6 +95,23 @@ public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, 
         if (staff.Status != StaffStatus.Active)
         {
             throw ApiException.Validation("staffMemberId", "staffMemberId must be someone still on the team.");
+        }
+
+        // A hand-out is capped at one month's salary (Ahmed, Dec 20, 2026): an advance is the money earned next month,
+        // handed over early, so more than a month of it is a loan the clinic never agreed to. A salary of zero means the
+        // clinic never set one, and then there is nothing to cap against.
+        if (staff.MonthlySalaryEgp > 0m && amount > staff.MonthlySalaryEgp)
+        {
+            throw new ApiException(
+                ErrorCodes.AdvanceExceedsSalary,
+                detail: lang.Pick(
+                    $"السلفة {Money(amount)} جنيه أكبر من المرتب الشهري {Money(staff.MonthlySalaryEgp)} جنيه. قلّل المبلغ، أو عدّل المرتب الأول.",
+                    $"The advance ({Money(amount)} EGP) is more than the monthly salary ({Money(staff.MonthlySalaryEgp)} EGP). Lower the amount, or update the salary first."),
+                extensions: new Dictionary<string, object?>
+                {
+                    ["amountEgp"] = amount,
+                    ["monthlySalaryEgp"] = staff.MonthlySalaryEgp,
+                });
         }
 
         var now = clock.GetUtcNow().UtcDateTime;

@@ -41,6 +41,44 @@ public class AdvanceTests(PostgresFixture db) : AppointmentTestBase(db)
         return created.Id;
     }
 
+    // An advance is next month's money handed over early, so it is capped at the salary on the staff record and the
+    // refusal says both amounts (Ahmed, Dec 20, 2026).
+    [Fact]
+    public async Task An_advance_cannot_be_more_than_the_monthly_salary()
+    {
+        Set(FeatureKeys.TeamManagement, true);
+        var staffId = await NewStaffAsync(salary: 6000m);
+
+        var over = await ClinicAdmin.PostAsync(Route, new { staffMemberId = staffId, amountEgp = 6500m });
+
+        Assert.Equal(422, over.StatusCode);
+        Assert.Equal("ADVANCE_EXCEEDS_SALARY", over.Code);
+        Assert.Contains("6500", over.Body.GetProperty("detail").GetString());
+        Assert.Contains("6000", over.Body.GetProperty("detail").GetString());
+        Assert.Equal(6500m, over.Body.GetProperty("amountEgp").GetDecimal());
+        Assert.Equal(6000m, over.Body.GetProperty("monthlySalaryEgp").GetDecimal());
+        // Nothing was written: the list is still empty.
+        Assert.Empty((await ClinicAdmin.GetAsync($"{Route}?staffMemberId={staffId}")).Body.EnumerateArray());
+
+        // Exactly the salary goes through, and a pound more does not.
+        Assert.Equal(201, (await ClinicAdmin.PostAsync(Route, new { staffMemberId = staffId, amountEgp = 6000m })).StatusCode);
+        var again = await ClinicAdmin.PostAsync(Route, new { staffMemberId = staffId, amountEgp = 6000.01m });
+        Assert.Equal(422, again.StatusCode);
+        Assert.Equal("ADVANCE_EXCEEDS_SALARY", again.Code);
+    }
+
+    // A staff record with no salary set carries zero: there is nothing to cap against, and the advance is not refused.
+    [Fact]
+    public async Task An_advance_is_not_capped_when_no_salary_is_set()
+    {
+        Set(FeatureKeys.TeamManagement, true);
+        var staffId = await NewStaffAsync(salary: 0m);
+
+        var created = await ClinicAdmin.PostAsync(Route, new { staffMemberId = staffId, amountEgp = 4000m });
+
+        Assert.Equal(201, created.StatusCode);
+    }
+
     [Fact]
     public async Task An_admin_hands_an_advance_and_it_is_listed_with_what_is_left_and_an_audit_row()
     {
