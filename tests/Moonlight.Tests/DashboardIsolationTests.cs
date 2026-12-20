@@ -129,6 +129,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // The staff routes that take an id: the clinic admin gets 404 for clinic B's id, everyone else is refused by role.
     private static readonly HashSet<string> ClinicAdminOnlyByIdRoutes =
     [
+        // The doctor's photo follows his row (Ahmed, Dec 20, 2026): the admin gets 404 for clinic B's id, everyone else 403.
+        "PUT /api/v1/dashboard/doctors/{id}/photo",
         "PUT /api/v1/dashboard/procedures/{id}",
         "POST /api/v1/dashboard/expenses",
         "PUT /api/v1/dashboard/permissions/members/{userId}",
