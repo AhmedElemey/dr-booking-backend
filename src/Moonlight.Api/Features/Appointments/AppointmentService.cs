@@ -877,9 +877,12 @@ public sealed class AppointmentService(
     }
 
     // Clinic holidays close the doctor's calendar (holidayCalendar feature): booking into one is CLINIC_CLOSED.
+    // The switch is asked for the slot's own clinic, never for the deployment: the desk's reschedule runs with no clinic
+    // scope on the request, so the one-argument read would answer for the deployment default instead of the clinic that
+    // owns the slot (Ahmed, Dec 20, 2026).
     private async Task EnsureClinicOpenAsync(Slot slot, CancellationToken ct)
     {
-        if (!features.IsEnabled(FeatureKeys.HolidayCalendar))
+        if (!features.IsEnabled(FeatureKeys.HolidayCalendar, slot.ClinicId))
         {
             return;
         }
