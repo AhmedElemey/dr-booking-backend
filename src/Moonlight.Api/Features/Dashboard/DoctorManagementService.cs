@@ -318,6 +318,38 @@ public sealed class DoctorManagementService(
         }
     }
 
+    /// <summary>
+    /// Takes the doctor's photo off his page and out of the bucket: the row stops pointing at it and the file it
+    /// pointed at is deleted, not left behind as an orphan. Deleting a photo there is none of is not an error.
+    /// </summary>
+    public async Task<string?> DeletePhotoAsync(Guid id, CancellationToken ct)
+    {
+        // The same gate the upload takes: the clinic admin removes any doctor's photo, a doctor his own, reception 403.
+        await EnsureMayManagePhotoAsync(ct);
+        var doctor = await scope.RequireDoctorAsync(id, ct);
+        var previousUrl = doctor.PhotoUrl;
+        if (string.IsNullOrWhiteSpace(previousUrl))
+        {
+            return null;
+        }
+
+        doctor.PhotoUrl = null;
+        await db.SaveChangesAsync(ct);
+
+        // The row no longer points at the file, so the file is dead weight in the bucket. The delete runs after the
+        // save, and a storage outage is logged rather than turned into an error: the photo is off the page either way.
+        try
+        {
+            await storage.DeleteAsync(PhotoRequest.PublicFolder, previousUrl, ct);
+        }
+        catch (Exception e)
+        {
+            logger.LogWarning(e, "The deleted photo {PreviousPhotoUrl} of doctor {DoctorId} was left in storage.", previousUrl, doctor.Id);
+        }
+
+        return null;
+    }
+
     // ---- Services ---------------------------------------------------------------------------------------------
 
     public async Task<List<ManagedServiceDto>> ListServicesAsync(Guid doctorId, CancellationToken ct)
