@@ -73,6 +73,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/reports/revenue",
         "GET /api/v1/dashboard/clinic/features",
         "PUT /api/v1/dashboard/clinic/features",
+        // A block is the clinic owner's call, and its list names patients and their reasons: the admin's screen only.
+        "GET /api/v1/dashboard/patient-blocks",
         "GET /api/v1/dashboard/permissions",
         "PUT /api/v1/dashboard/permissions/roles/{role}",
         "GET /api/v1/dashboard/staff",
@@ -134,6 +136,10 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         // The doctor's photo follows his row (Ahmed, Dec 20, 2026): the admin gets 404 for clinic B's id, everyone else 403.
         "PUT /api/v1/dashboard/procedures/{id}",
         "POST /api/v1/dashboard/expenses",
+        // Blocking, lifting a block and cancelling the blocked patient's bookings: the clinic owner's calls.
+        "POST /api/v1/dashboard/patient-blocks/{patientUserId}",
+        "POST /api/v1/dashboard/patient-blocks/{patientUserId}/unblock",
+        "POST /api/v1/dashboard/patient-blocks/{patientUserId}/cancel-upcoming",
         "PUT /api/v1/dashboard/permissions/members/{userId}",
         "POST /api/v1/dashboard/expenses/{id}/void",
         "POST /api/v1/dashboard/payments/{id}/method",
@@ -813,6 +819,13 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["POST /api/v1/dashboard/recall-campaigns/{id}/send-now"] = s => s.PostAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}/send-now"),
             ["GET /api/v1/dashboard/recall-campaigns/{id}/sends"] = s => s.GetAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}/sends"),
 
+            // patient blocks: the clinic's own list, and one patient of the clinic
+            ["GET /api/v1/dashboard/patient-blocks"] = s => s.GetAsync("/api/v1/dashboard/patient-blocks"),
+            ["GET /api/v1/dashboard/patient-blocks/{patientUserId}"] = s => s.GetAsync($"/api/v1/dashboard/patient-blocks/{_patientB.User!.Id}"),
+            ["POST /api/v1/dashboard/patient-blocks/{patientUserId}"] = s => s.PostAsync($"/api/v1/dashboard/patient-blocks/{_patientB.User!.Id}", new { reason = "clinic A was here" }),
+            ["POST /api/v1/dashboard/patient-blocks/{patientUserId}/unblock"] = s => s.PostAsync($"/api/v1/dashboard/patient-blocks/{_patientB.User!.Id}/unblock", new { note = "clinic A was here" }),
+            ["POST /api/v1/dashboard/patient-blocks/{patientUserId}/cancel-upcoming"] = s => s.PostAsync($"/api/v1/dashboard/patient-blocks/{_patientB.User!.Id}/cancel-upcoming", new { reason = "clinic A was here" }),
+
             // reports
             ["GET /api/v1/dashboard/reports/bookings"] = s => s.GetAsync($"/api/v1/dashboard/reports/bookings?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
             ["GET /api/v1/dashboard/reports/revenue"] = s => s.GetAsync($"/api/v1/dashboard/reports/revenue?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
@@ -1070,6 +1083,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // blanket "403 is fine for a doctor": every other route must reach the clinic check and answer 404.
     private static readonly HashSet<string> DoctorRejectedByRole =
     [
+        // Blocking is the clinic owner's call, so the doctor is refused like the desk.
+        "GET /api/v1/dashboard/patient-blocks",
+        "POST /api/v1/dashboard/patient-blocks/{patientUserId}",
+        "POST /api/v1/dashboard/patient-blocks/{patientUserId}/unblock",
+        "POST /api/v1/dashboard/patient-blocks/{patientUserId}/cancel-upcoming",
         // The price list is the owner's write, and a doctor holds neither permission by default.
         "POST /api/v1/dashboard/procedures",
         "PUT /api/v1/dashboard/procedures/{id}",

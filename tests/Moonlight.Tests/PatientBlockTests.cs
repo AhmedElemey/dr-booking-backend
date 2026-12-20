@@ -1,0 +1,223 @@
+using Microsoft.EntityFrameworkCore;
+
+using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
+
+namespace Moonlight.Tests;
+
+// Patient blocking (Ahmed, Dec 21, 2026): the clinic admin stops one account from booking at that clinic, with a reason
+// that is recorded, and lifts it the same way. A block never touches the patient's file, their past visits or their money,
+// and the patient is never told they were blocked: every refusal they see is the one generic code.
+public class PatientBlockTests(PostgresFixture db) : Phase2TestBase(db)
+{
+    private const string Blocks = "/api/v1/dashboard/patient-blocks";
+
+    private Task<Resp> BlockAsync(Session admin, Guid patientUserId, string? reason = "إساءة للموظفين") =>
+        admin.PostAsync($"{Blocks}/{patientUserId}", new { reason });
+
+    [Fact]
+    public async Task A_block_stops_new_bookings_and_the_patient_gets_one_generic_refusal()
+    {
+        Enable(FeatureKeys.PatientBlock);
+        var patient = await World.NewPatientAsync();
+        var kept = await World.BookAsync(patient, await LocalSlotAsync(2, 9));
+
+        var blocked = await BlockAsync(ClinicAdmin, patient.User!.Id);
+        Assert.Equal(201, blocked.StatusCode);
+        Assert.Equal("إساءة للموظفين", blocked["reason"].GetString());
+
+        // A new booking at this clinic is refused with the one generic code, and the slot is left open for someone else.
+        var slot = await LocalSlotAsync(4, 9);
+        var refused = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id });
+        Assert.Equal(403, refused.StatusCode);
+        Assert.Equal("BOOKING_UNAVAILABLE", refused.Code);
+        Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(slot.Id));
+
+        // The booking that was already made stays: the clinic decides whether to cancel it.
+        Assert.Equal(AppointmentStatus.Confirmed, (await AppointmentAsync(kept)).Status);
+    }
+
+    [Fact]
+    public async Task The_desk_cannot_book_a_blocked_patient_and_is_told_why()
+    {
+        Enable(FeatureKeys.PatientBlock);
+        var patient = await World.NewPatientAsync();
+        Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
+
+        var slot = await LocalSlotAsync(5, 10);
+        var refused = await Staff.PostAsync("/api/v1/dashboard/appointments", new { slotId = slot.Id, patientPhone = patient.User!.Phone, patientName = "مريض" });
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("PATIENT_BLOCKED_AT_CLINIC", refused.Code);
+        Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(slot.Id));
+    }
+
+    [Fact]
+    public async Task The_block_covers_the_whole_account_family_members_included()
+    {
+        Enable(FeatureKeys.PatientBlock, FeatureKeys.FamilyAccounts);
+        var patient = await World.NewPatientAsync();
+        var member = await NewMemberAsync(patient);
+        Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
+
+        var refused = await patient.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(6, 9)).Id, familyMemberId = member.Id });
+        Assert.Equal(403, refused.StatusCode);
+        Assert.Equal("BOOKING_UNAVAILABLE", refused.Code);
+    }
+
+    [Fact]
+    public async Task Only_the_clinic_admin_blocks_and_the_reason_is_required()
+    {
+        Enable(FeatureKeys.PatientBlock);
+        var patient = await World.NewPatientAsync();
+        await World.BookAsync(patient, await LocalSlotAsync(2, 11));
+
+        Assert.Equal(403, (await BlockAsync(Staff, patient.User!.Id)).StatusCode);
+        Assert.Equal(400, (await BlockAsync(ClinicAdmin, patient.User!.Id, "   ")).StatusCode);
+        Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
+        var again = await BlockAsync(ClinicAdmin, patient.User!.Id);
+        Assert.Equal(409, again.StatusCode);
+        Assert.Equal("PATIENT_ALREADY_BLOCKED", again.Code);
+
+        // The block and its reason are in the clinic's audit log.
+        var audit = await World.WithDbAsync(d => d.ClinicAuditLog.AsNoTracking()
+            .Where(a => a.ClinicId == Clinic.Id && a.Entity == "patientBlock" && a.EntityId == patient.User!.Id)
+            .ToListAsync());
+        Assert.Single(audit);
+        Assert.Equal("patient.blocked", audit[0].Action);
+        Assert.Equal("إساءة للموظفين", audit[0].Reason);
+    }
+
+    [Fact]
+    public async Task Rescheduling_an_existing_booking_stays_allowed_and_the_waiting_list_refuses()
+    {
+        Enable(FeatureKeys.PatientBlock, FeatureKeys.WaitingList);
+        var patient = await World.NewPatientAsync();
+        var kept = await World.BookAsync(patient, await LocalSlotAsync(2, 9));
+        Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
+
+        // Moving a booking the patient already has is not a new booking, so it still works.
+        var moved = await ClinicAdmin.PostAsync($"{Dash(kept)}/reschedule", new { slotId = (await LocalSlotAsync(3, 9)).Id });
+        Assert.Equal(200, moved.StatusCode);
+
+        // Waiting for a slot at the clinic that blocked the account is refused with the same generic code.
+        var joined = await patient.PostAsync("/api/v1/waiting-list", new { doctorId = Doctor.Id, date = Today(Now).AddDays(10).ToString("yyyy-MM-dd") });
+        Assert.Equal(403, joined.StatusCode);
+        Assert.Equal("BOOKING_UNAVAILABLE", joined.Code);
+    }
+
+    [Fact]
+    public async Task Cancelling_the_upcoming_bookings_cancels_them_the_normal_way()
+    {
+        Enable(FeatureKeys.PatientBlock);
+        var patient = await World.NewPatientAsync();
+        var first = await World.BookAsync(patient, await LocalSlotAsync(2, 9));
+        var second = await World.BookAsync(patient, await LocalSlotAsync(4, 9));
+        Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
+
+        var cancelled = await ClinicAdmin.PostAsync($"{Blocks}/{patient.User!.Id}/cancel-upcoming", new { reason = "حظر" });
+        Assert.Equal(200, cancelled.StatusCode);
+        Assert.Equal(2, cancelled["cancelled"].GetInt32());
+
+        foreach (var id in new[] { first, second })
+        {
+            var appointment = await AppointmentAsync(id);
+            Assert.Equal(AppointmentStatus.Cancelled, appointment.Status);
+            Assert.Equal(CancelledBy.Clinic, appointment.CancelledBy);
+        }
+
+        // Nothing is left to cancel, and the block is still in place.
+        Assert.Equal(0, (await ClinicAdmin.PostAsync($"{Blocks}/{patient.User!.Id}/cancel-upcoming", new { }))["cancelled"].GetInt32());
+        Assert.True((await ClinicAdmin.GetAsync($"{Blocks}/{patient.User!.Id}"))["blocked"].GetBoolean());
+    }
+
+    [Fact]
+    public async Task With_the_switch_off_every_block_endpoint_is_feature_disabled()
+    {
+        var patient = await World.NewPatientAsync();
+        await World.BookAsync(patient, await LocalSlotAsync(2, 9));
+        var id = patient.User!.Id;
+
+        foreach (var response in new[]
+        {
+            await ClinicAdmin.GetAsync(Blocks),
+            await ClinicAdmin.GetAsync($"{Blocks}/{id}"),
+            await ClinicAdmin.PostAsync($"{Blocks}/{id}", new { reason = "x" }),
+            await ClinicAdmin.PostAsync($"{Blocks}/{id}/unblock", new { }),
+            await ClinicAdmin.PostAsync($"{Blocks}/{id}/cancel-upcoming", new { }),
+        })
+        {
+            Assert.Equal(403, response.StatusCode);
+            Assert.Equal("FEATURE_DISABLED", response.Code);
+        }
+
+        // Nothing was written while the switch was off.
+        var rows = await World.WithDbAsync(d => d.PatientClinicBlocks.AsNoTracking().CountAsync());
+        Assert.Equal(0, rows);
+    }
+
+    [Fact]
+    public async Task Another_clinics_admin_cannot_see_or_lift_the_block()
+    {
+        Enable(FeatureKeys.PatientBlock);
+        var patient = await World.NewPatientAsync();
+        await World.BookAsync(patient, await LocalSlotAsync(2, 9));
+        Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
+
+        var otherClinic = await World.NewClinicAsync("Other");
+        var otherDoctor = await World.NewDoctorAsync(otherClinic);
+        await World.NewSlotAsync(otherDoctor, TimeSpan.FromDays(2));
+        var otherAdmin = await World.LoginAsync(await World.NewStaffAsync(otherClinic, isAdmin: true));
+
+        var list = await otherAdmin.GetAsync(Blocks);
+        Assert.Equal(200, list.StatusCode);
+        Assert.Equal(0, list.Body.GetArrayLength());
+
+        Assert.Equal(404, (await otherAdmin.GetAsync($"{Blocks}/{patient.User!.Id}")).StatusCode);
+        Assert.Equal(404, (await otherAdmin.PostAsync($"{Blocks}/{patient.User!.Id}/unblock", new { })).StatusCode);
+        Assert.Equal(404, (await otherAdmin.PostAsync($"{Blocks}/{patient.User!.Id}/cancel-upcoming", new { })).StatusCode);
+
+        // The block is still the first clinic's.
+        Assert.True((await ClinicAdmin.GetAsync($"{Blocks}/{patient.User!.Id}"))["blocked"].GetBoolean());
+    }
+
+    [Fact]
+    public async Task Reception_sees_the_badge_but_not_the_reason()
+    {
+        Enable(FeatureKeys.PatientBlock);
+        var patient = await World.NewPatientAsync();
+        await World.BookAsync(patient, await LocalSlotAsync(2, 9));
+        Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
+
+        var seen = await Staff.GetAsync($"{Blocks}/{patient.User!.Id}");
+        Assert.Equal(200, seen.StatusCode);
+        Assert.True(seen["blocked"].GetBoolean());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, seen.Body.GetProperty("reason").ValueKind);
+    }
+
+    [Fact]
+    public async Task Lifting_the_block_lets_the_patient_book_again()
+    {
+        Enable(FeatureKeys.PatientBlock);
+        var patient = await World.NewPatientAsync();
+        await World.BookAsync(patient, await LocalSlotAsync(2, 9));
+        Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
+
+        var state = await ClinicAdmin.GetAsync($"{Blocks}/{patient.User!.Id}");
+        Assert.True(state["blocked"].GetBoolean());
+        Assert.Equal("إساءة للموظفين", state["reason"].GetString());
+
+        var lifted = await ClinicAdmin.PostAsync($"{Blocks}/{patient.User!.Id}/unblock", new { note = "اعتذر" });
+        Assert.Equal(200, lifted.StatusCode);
+        Assert.False(lifted["blocked"].GetBoolean());
+
+        Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(5, 9)).Id })).StatusCode);
+
+        var audit = await World.WithDbAsync(d => d.ClinicAuditLog.AsNoTracking()
+            .Where(a => a.ClinicId == Clinic.Id && a.Entity == "patientBlock" && a.EntityId == patient.User!.Id)
+            .OrderBy(a => a.CreatedAt).ThenBy(a => a.Id)
+            .ToListAsync());
+        Assert.Equal(2, audit.Count);
+        Assert.Equal("patient.unblocked", audit[1].Action);
+        Assert.Equal("اعتذر", audit[1].Reason);
+    }
+}
