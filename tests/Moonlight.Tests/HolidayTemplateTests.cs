@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
 
@@ -88,6 +89,47 @@ public class HolidayTemplateTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.DoesNotContain(date.ToString("yyyy-MM-dd"), days);
         Assert.Contains(ClinicTime.LocalDate(other.StartsAt, Cairo).ToString("yyyy-MM-dd"), days);
         Assert.Equal(date.ToString("yyyy-MM-dd"), Assert.Single(slots["closedDates"].EnumerateArray()).GetProperty("date").GetString());
+    }
+
+    // The clinic's own switch decides, on every path. The desk's reschedule runs with no clinic scope on the request, so
+    // before this fix it read the deployment default: a clinic that had the calendar on was allowed to move one of its
+    // own visits into its own holiday (Ahmed, Dec 20, 2026).
+    [Fact]
+    public async Task A_holiday_closes_the_desk_reschedule_when_only_the_clinic_has_the_switch_on()
+    {
+        var patient = await World.NewPatientAsync();
+        var booked = await World.BookAsync(patient, await LocalSlotAsync(3, 10));
+        var target = await LocalSlotAsync(4, 10);
+        var date = ClinicTime.LocalDate(target.StartsAt, Cairo);
+
+        // The deployment default stays off; the clinic's own row turns the calendar on.
+        await World.WithDbAsync(async d =>
+        {
+            d.ClinicHolidays.Add(new ClinicHoliday
+            {
+                ClinicId = Clinic.Id,
+                Date = date,
+                NameAr = "إجازة",
+                NameEn = "Holiday",
+                Source = HolidaySource.Manual,
+            });
+            d.ClinicFeatureOverrides.Add(new ClinicFeatureOverride
+            {
+                ClinicId = Clinic.Id,
+                Key = FeatureKeys.HolidayCalendar,
+                Enabled = true,
+                UpdatedAt = Now,
+            });
+            await d.SaveChangesAsync();
+            return 0;
+        });
+        await Factory.Services.GetRequiredService<ClinicFeatureOverrides>().RefreshAsync();
+
+        var moved = await Staff.PostAsync($"{Dash(booked)}/reschedule", new { slotId = target.Id });
+
+        Assert.Equal(409, moved.StatusCode);
+        Assert.Equal("CLINIC_CLOSED", moved.Code);
+        Assert.Equal(AppointmentStatus.Confirmed, (await AppointmentAsync(booked)).Status);
     }
 
     [Fact]
