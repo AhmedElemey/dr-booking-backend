@@ -342,6 +342,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
                 .HasFilter("status <> 'Cancelled'")
                 .HasDatabaseName("ux_appointments_active_slot");
             e.HasIndex(a => a.PatientUserId);
+            // The agenda joins a clinic's slots to their visits. The only index on the slot was the partial unique one
+            // (status <> 'Cancelled'), which a join cannot use, so every agenda read scanned the whole table (Ahmed,
+            // Dec 20, 2026).
+            e.HasIndex(a => a.SlotId, "ix_appointments_slot_id").HasDatabaseName("ix_appointments_slot_id");
             e.HasIndex(a => new { a.ClinicId, a.CreatedAt });
             e.HasIndex(a => a.CreatedAt)
                 .HasFilter("status = 'Confirmed' AND reminder_sent_at IS NULL")

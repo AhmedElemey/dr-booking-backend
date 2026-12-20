@@ -256,6 +256,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasIndex("ClinicId", "CreatedAt")
                         .HasDatabaseName("ix_appointments_clinic_id_created_at");
 
+                    b.HasIndex(new[] { "SlotId" }, "ix_appointments_slot_id")
+                        .HasDatabaseName("ix_appointments_slot_id");
+
                     b.ToTable("appointments", (string)null);
                 });
 
@@ -1742,33 +1745,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasDatabaseName("ix_lab_orders_clinic_id_status");
 
                     b.ToTable("lab_orders", (string)null);
-                });
-
-            modelBuilder.Entity("Moonlight.Api.Domain.LabOrder", b =>
-                {
-                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
-                        .WithMany()
-                        .HasForeignKey("ClinicId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_lab_orders_clinics_clinic_id");
-
-                    b.HasOne("Moonlight.Api.Domain.Doctor", "Doctor")
-                        .WithMany()
-                        .HasForeignKey("DoctorId")
-                        .OnDelete(DeleteBehavior.SetNull)
-                        .HasConstraintName("fk_lab_orders_doctors_doctor_id");
-
-                    b.HasOne("Moonlight.Api.Domain.User", "Patient")
-                        .WithMany()
-                        .HasForeignKey("PatientUserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_lab_orders_users_patient_user_id");
-
-                    b.Navigation("Doctor");
-
-                    b.Navigation("Patient");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.MedicalRecordAccess", b =>
@@ -4595,6 +4571,33 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Navigation("Item");
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.LabOrder", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lab_orders_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_lab_orders_doctors_doctor_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", "Patient")
+                        .WithMany()
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lab_orders_users_patient_user_id");
+
+                    b.Navigation("Doctor");
+
+                    b.Navigation("Patient");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.MedicalRecordAccess", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.User", "Actor")
@@ -4719,7 +4722,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
             modelBuilder.Entity("Moonlight.Api.Domain.PaymentAllocation", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.Appointment", "Appointment")
-                        .WithMany()
+                        .WithMany("Allocations")
                         .HasForeignKey("AppointmentId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .HasConstraintName("fk_payment_allocations_appointments_appointment_id");
@@ -4732,7 +4735,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_payment_allocations_clinics_clinic_id");
 
                     b.HasOne("Moonlight.Api.Domain.TreatmentPlanInstallment", "Installment")
-                        .WithMany()
+                        .WithMany("Allocations")
                         .HasForeignKey("InstallmentId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .HasConstraintName("fk_payment_allocations_treatment_plan_installments_installment");
@@ -5164,6 +5167,8 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
             modelBuilder.Entity("Moonlight.Api.Domain.Appointment", b =>
                 {
+                    b.Navigation("Allocations");
+
                     b.Navigation("Payments");
 
                     b.Navigation("Review");
@@ -5183,6 +5188,8 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
             modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlanInstallment", b =>
                 {
+                    b.Navigation("Allocations");
+
                     b.Navigation("Payments");
                 });
 

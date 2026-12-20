@@ -315,9 +315,12 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         var otherDoctorInClinic = await World.NewDoctorAsync(Clinic, "Colleague");
         var colleague = await World.BookAsync(await World.NewPatientAsync(), await SlotAsync(TimeSpan.FromDays(2), otherDoctorInClinic));
 
-        var staffList = await Staff.GetAsync("/api/v1/dashboard/appointments");
+        // The list opens on one day when no range is asked for, so these reads name the two days the bookings are on.
+        var today = ClinicTime.LocalDate(Now, Cairo);
+        var range = $"from={today:yyyy-MM-dd}&to={today.AddDays(3):yyyy-MM-dd}";
+        var staffList = await Staff.GetAsync($"/api/v1/dashboard/appointments?{range}");
         Assert.Equal([id, colleague], staffList["items"].EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
-        var doctorList = await DoctorSession.GetAsync("/api/v1/dashboard/appointments");
+        var doctorList = await DoctorSession.GetAsync($"/api/v1/dashboard/appointments?{range}");
         Assert.Equal([id], doctorList["items"].EnumerateArray().Select(i => i.GetProperty("id").GetGuid()));
 
         var detail = await DoctorSession.GetAsync(Dash(id));
@@ -344,8 +347,9 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
 
         Ids(await Staff.GetAsync($"/api/v1/dashboard/appointments?from={D(3)}&to={D(3)}"), day3, cancelled);
         Ids(await Staff.GetAsync($"/api/v1/dashboard/appointments?from={D(2)}&to={D(2)}"), day2);
-        Ids(await Staff.GetAsync($"/api/v1/dashboard/appointments?status=Cancelled"), cancelled);
-        Ids(await Staff.GetAsync($"/api/v1/dashboard/appointments?doctorId={colleague.Id}"), cancelled);
+        var span = $"from={D(0)}&to={D(3)}";
+        Ids(await Staff.GetAsync($"/api/v1/dashboard/appointments?status=Cancelled&{span}"), cancelled);
+        Ids(await Staff.GetAsync($"/api/v1/dashboard/appointments?doctorId={colleague.Id}&{span}"), cancelled);
         Ids(await Staff.GetAsync($"/api/v1/dashboard/appointments?from={D(4)}"));
         Assert.Equal(400, (await Staff.GetAsync("/api/v1/dashboard/appointments?status=Bogus")).StatusCode);
         // A number the binder turns into an undefined status is refused too, not answered with an empty list.
@@ -356,7 +360,7 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         // knows, so tightening the refusal above cannot break the clinic's own filter.
         foreach (var status in new[] { "Pending", "Confirmed", "CheckedIn", "InProgress", "Completed", "NoShow", "Cancelled" })
         {
-            Assert.Equal(200, (await Staff.GetAsync($"/api/v1/dashboard/appointments?status={status}")).StatusCode);
+            Assert.Equal(200, (await Staff.GetAsync($"/api/v1/dashboard/appointments?status={status}&{span}")).StatusCode);
         }
 
         static void Ids(Resp response, params Guid[] expected) =>

@@ -185,7 +185,7 @@ public sealed class AppointmentService(
         Guid? doctorId, AppointmentStatus? status, DateOnly? from, DateOnly? to, PageRequest page, CancellationToken ct)
     {
         ValidateStatus(status);
-        var query = AppointmentMapper.WithDetails(scope.Appointments().AsNoTracking());
+        var query = scope.Appointments().AsNoTracking();
         if (doctorId is { } doctor)
         {
             if (!await scope.Doctors().AnyAsync(d => d.Id == doctor, ct))
@@ -199,6 +199,16 @@ public sealed class AppointmentService(
         if (status is { } s)
         {
             query = query.Where(a => a.Status == s);
+        }
+
+        // The agenda opens on one day. A caller that sends no range used to get every visit the clinic ever had, which is
+        // the read that took seconds on the free plan (Ahmed, Dec 20, 2026: the default range is one day, not a week).
+        if (from is null && to is null)
+        {
+            var todayZone = ClinicTime.FindZone((await scope.RequireClinicAsync(ct)).Timezone);
+            var today = ClinicTime.LocalDate(Now, todayZone);
+            from = today;
+            to = today;
         }
 
         if (from is not null || to is not null)
@@ -230,9 +240,10 @@ public sealed class AppointmentService(
         var total = await ordered.CountAsync(ct);
         var countMs = Stopwatch.GetElapsedTime(countStarted).TotalMilliseconds;
         var pageStarted = Stopwatch.GetTimestamp();
-        // The row carries the visit's payments, and a single query would multiply the page by them; the split keeps the
-        // page at one row per visit. It is asked for here only: the other lists page without that collection.
-        var rows = await ordered.Skip(page.Skip).Take(page.PageSize).AsSplitQuery().ToListAsync(ct);
+        // The page is read as columns, not as a visit graph, and the payments of those visits in one more pass: the old
+        // shape pulled every column of eight tables, four statements a request (Ahmed, Dec 20, 2026).
+        var rows = await AppointmentMapper.ToDashboardRows(ordered.Skip(page.Skip).Take(page.PageSize), mapper.English).ToListAsync(ct);
+        var payments = await PaymentSnapshotsAsync(rows.Select(r => r.Id).ToList(), ct);
         var pageMs = Stopwatch.GetElapsedTime(pageStarted).TotalMilliseconds;
         if (countMs > SlowListMilliseconds || pageMs > SlowListMilliseconds)
         {
@@ -242,7 +253,64 @@ public sealed class AppointmentService(
         }
 
         return new PagedResult<DashboardAppointmentDto>(
-            rows.Select(mapper.ToDashboardDto).ToList(), page.Page, page.PageSize, total);
+            rows.Select(r => mapper.ToDashboardDto(r, payments.GetValueOrDefault(r.Id, AppointmentPayments.None))).ToList(),
+            page.Page,
+            page.PageSize,
+            total);
+    }
+
+    // The payment figures of one page of visits, in two grouped reads instead of loading every payment and allocation row.
+    private async Task<Dictionary<Guid, AppointmentPayments>> PaymentSnapshotsAsync(List<Guid> appointmentIds, CancellationToken ct)
+    {
+        var snapshots = new Dictionary<Guid, AppointmentPayments>();
+        if (appointmentIds.Count == 0)
+        {
+            return snapshots;
+        }
+
+        var payments = await db.Payments.AsNoTracking()
+            .Where(p => p.AppointmentId != null && appointmentIds.Contains(p.AppointmentId.Value))
+            .GroupBy(p => p.AppointmentId!.Value)
+            .Select(g => new
+            {
+                AppointmentId = g.Key,
+                Live = g.Count(p => p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding),
+                LiveDeposits = g.Count(p => p.Kind == PaymentKind.Deposit && (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding)),
+                DepositPaid = g.Sum(p => p.Kind == PaymentKind.Deposit && (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding) ? p.AmountEgp : 0m),
+                Pending = g.Any(p => p.Status == PaymentStatus.Pending),
+                Refunded = g.Any(p => p.Status == PaymentStatus.Refunded),
+            })
+            .ToListAsync(ct);
+
+        var allocations = await db.PaymentAllocations.AsNoTracking()
+            .Where(x => x.AppointmentId != null && appointmentIds.Contains(x.AppointmentId.Value)
+                && (x.Payment!.Status == PaymentStatus.Paid || x.Payment.Status == PaymentStatus.Refunding))
+            .GroupBy(x => x.AppointmentId!.Value)
+            .Select(g => new { AppointmentId = g.Key, Amount = g.Sum(x => x.AmountEgp) })
+            .ToListAsync(ct);
+
+        // Every visit that has either kind of row: a visit covered by a desk payment has an allocation and no payment of
+        // its own, and reading only the visits with payments would report it unpaid (Ahmed, Dec 20, 2026).
+        var allocated = allocations.ToDictionary(x => x.AppointmentId, x => x.Amount);
+        var byAppointment = payments.ToDictionary(p => p.AppointmentId);
+        foreach (var appointmentId in appointmentIds)
+        {
+            if (!byAppointment.TryGetValue(appointmentId, out var row))
+            {
+                snapshots[appointmentId] = new AppointmentPayments(0, 0, 0m, allocated.GetValueOrDefault(appointmentId), false, false);
+                continue;
+            }
+
+            snapshots[appointmentId] = new AppointmentPayments(
+                row.Live,
+                row.LiveDeposits,
+                row.DepositPaid,
+                allocated.GetValueOrDefault(appointmentId),
+                row.Pending,
+                row.Refunded);
+        }
+
+        return snapshots;
     }
 
     public async Task<DashboardAppointmentDto> GetDashboardAsync(Guid id, CancellationToken ct)
