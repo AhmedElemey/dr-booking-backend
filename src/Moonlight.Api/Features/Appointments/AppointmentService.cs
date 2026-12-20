@@ -236,15 +236,17 @@ public sealed class AppointmentService(
         var ordered = query.OrderBy(a => a.Slot!.StartsAt).ThenBy(a => a.Id);
         // The agenda was reported as a 500 after thirty seconds. Until its plan is read, the two halves are timed apart and
         // written to the log, so the deployed instance says which one is slow, with the filters that were asked for.
-        var countStarted = Stopwatch.GetTimestamp();
-        var total = await ordered.CountAsync(ct);
-        var countMs = Stopwatch.GetElapsedTime(countStarted).TotalMilliseconds;
         var pageStarted = Stopwatch.GetTimestamp();
         // The page is read as columns, not as a visit graph, and the payments of those visits in one more pass: the old
         // shape pulled every column of eight tables, four statements a request (Ahmed, Dec 20, 2026).
         var rows = await AppointmentMapper.ToDashboardRows(ordered.Skip(page.Skip).Take(page.PageSize), mapper.English).ToListAsync(ct);
         var payments = await PaymentSnapshotsAsync(rows.Select(r => r.Id).ToList(), ct);
         var pageMs = Stopwatch.GetElapsedTime(pageStarted).TotalMilliseconds;
+        // A page that came back short is the last one: there is nothing after it, so the total is where it ends and the
+        // count is not asked for at all. A day of the agenda is one page, so this is the common case (Ahmed, Dec 20, 2026).
+        var countStarted = Stopwatch.GetTimestamp();
+        var total = rows.Count < page.PageSize ? page.Skip + rows.Count : await CountAsync(query, ct);
+        var countMs = Stopwatch.GetElapsedTime(countStarted).TotalMilliseconds;
         if (countMs > SlowListMilliseconds || pageMs > SlowListMilliseconds)
         {
             logger.LogWarning(
@@ -259,7 +261,12 @@ public sealed class AppointmentService(
             total);
     }
 
-    // The payment figures of one page of visits, in two grouped reads instead of loading every payment and allocation row.
+    // The total, for the one case that still needs it: a page that came back full, where there may be more after it. It
+    // carries exactly the page's own filters, so it reads the same rows the page reads.
+    private static Task<int> CountAsync(IQueryable<Appointment> query, CancellationToken ct) => query.CountAsync(ct);
+
+    // The payment figures of one page of visits, in one round trip: the visits' payments and the allocations that paid
+    // them, unioned and added up here rather than in two more statements.
     private async Task<Dictionary<Guid, AppointmentPayments>> PaymentSnapshotsAsync(List<Guid> appointmentIds, CancellationToken ct)
     {
         var snapshots = new Dictionary<Guid, AppointmentPayments>();
@@ -268,46 +275,31 @@ public sealed class AppointmentService(
             return snapshots;
         }
 
-        var payments = await db.Payments.AsNoTracking()
+        // The two reads as one set operation, projected before the union so the database can carry it: the payments of
+        // these visits, and the allocations that paid them.
+        var figures = await db.Payments.AsNoTracking()
             .Where(p => p.AppointmentId != null && appointmentIds.Contains(p.AppointmentId.Value))
-            .GroupBy(p => p.AppointmentId!.Value)
-            .Select(g => new
-            {
-                AppointmentId = g.Key,
-                Live = g.Count(p => p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding),
-                LiveDeposits = g.Count(p => p.Kind == PaymentKind.Deposit && (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding)),
-                DepositPaid = g.Sum(p => p.Kind == PaymentKind.Deposit && (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding) ? p.AmountEgp : 0m),
-                Pending = g.Any(p => p.Status == PaymentStatus.Pending),
-                Refunded = g.Any(p => p.Status == PaymentStatus.Refunded),
-            })
-            .ToListAsync(ct);
-
-        var allocations = await db.PaymentAllocations.AsNoTracking()
-            .Where(x => x.AppointmentId != null && appointmentIds.Contains(x.AppointmentId.Value)
-                && (x.Payment!.Status == PaymentStatus.Paid || x.Payment.Status == PaymentStatus.Refunding))
-            .GroupBy(x => x.AppointmentId!.Value)
-            .Select(g => new { AppointmentId = g.Key, Amount = g.Sum(x => x.AmountEgp) })
+            .Select(p => new { AppointmentId = p.AppointmentId!.Value, Kind = (PaymentKind?)p.Kind, p.Status, Amount = p.AmountEgp, Allocated = 0m })
+            .Concat(db.PaymentAllocations.AsNoTracking()
+                .Where(x => x.AppointmentId != null && appointmentIds.Contains(x.AppointmentId.Value))
+                .Select(x => new { AppointmentId = x.AppointmentId!.Value, Kind = (PaymentKind?)null, x.Payment!.Status, Amount = 0m, Allocated = x.AmountEgp }))
             .ToListAsync(ct);
 
         // Every visit that has either kind of row: a visit covered by a desk payment has an allocation and no payment of
         // its own, and reading only the visits with payments would report it unpaid (Ahmed, Dec 20, 2026).
-        var allocated = allocations.ToDictionary(x => x.AppointmentId, x => x.Amount);
-        var byAppointment = payments.ToDictionary(p => p.AppointmentId);
         foreach (var appointmentId in appointmentIds)
         {
-            if (!byAppointment.TryGetValue(appointmentId, out var row))
-            {
-                snapshots[appointmentId] = new AppointmentPayments(0, 0, 0m, allocated.GetValueOrDefault(appointmentId), false, false);
-                continue;
-            }
-
+            var rows = figures.Where(f => f.AppointmentId == appointmentId).ToList();
+            var own = rows.Where(f => f.Kind is not null).ToList();
+            var live = own.Where(f => f.Status is PaymentStatus.Paid or PaymentStatus.Refunding).ToList();
+            var deposits = live.Where(f => f.Kind == PaymentKind.Deposit).ToList();
             snapshots[appointmentId] = new AppointmentPayments(
-                row.Live,
-                row.LiveDeposits,
-                row.DepositPaid,
-                allocated.GetValueOrDefault(appointmentId),
-                row.Pending,
-                row.Refunded);
+                live.Count,
+                deposits.Count,
+                deposits.Sum(f => f.Amount),
+                rows.Where(f => f.Kind is null && f.Status is PaymentStatus.Paid or PaymentStatus.Refunding).Sum(f => f.Allocated),
+                own.Any(f => f.Status == PaymentStatus.Pending),
+                own.Any(f => f.Status == PaymentStatus.Refunded));
         }
 
         return snapshots;
