@@ -34,6 +34,15 @@ public static class ClinicAudit
     /// <summary>Money recorded at the desk: correcting which way it came in is a books change to look back at.</summary>
     public const string PaymentEntity = "payment";
 
+    /// <summary>A patient the clinic blocked, and every time it blocked or lifted the block.</summary>
+    public const string PatientBlockEntity = "patientBlock";
+
+    /// <summary>The clinic stopped taking new bookings from this account. The reason is the row's own reason.</summary>
+    public const string PatientBlockedAction = "patient.blocked";
+
+    /// <summary>The clinic lifted the block; the reason keeps the block's own reason unless the admin wrote a note.</summary>
+    public const string PatientUnblockedAction = "patient.unblocked";
+
     /// <summary>One line of the clinic's price list: a treatment and what the clinic charges for it.</summary>
     public const string ProcedureEntity = "clinicProcedure";
 
