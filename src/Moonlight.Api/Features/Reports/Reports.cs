@@ -94,8 +94,12 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
 
     public async Task<BookingsReportDto> BookingsAsync(DateOnly? from, DateOnly? to, Guid? doctorId, ReportGroupBy groupBy, CancellationToken ct)
     {
+        // A doctor's bookings report is his own; the clinic's whole is the admin's and the desk's (Ahmed, Dec 20, 2026).
+        // The scope already narrows a doctor's visits to his own, so this states the rule where the report is built, and
+        // refuses the one call that would otherwise answer an empty report: a doctor asking for another doctor.
+        var effectiveDoctorId = await BookingScopeDoctorAsync(doctorId, ct);
         var (zone, fromDate, toDate) = await ResolveRangeAsync(from, to, ct);
-        var rows = await LoadAppointmentsAsync(zone, fromDate, toDate, doctorId, ct);
+        var rows = await LoadAppointmentsAsync(zone, fromDate, toDate, effectiveDoctorId, ct);
 
         var totals = new BookingTotalsDto(
             rows.Count,
@@ -290,6 +294,27 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
         bool ByPatient,
         decimal Total,
         decimal Discount);
+
+    /// <summary>
+    /// Whose visits the bookings report counts: a doctor's own, whatever he asks for, and the clinic's whole for the
+    /// clinic admin and the desk, narrowed to one doctor only when they name him. A doctor who names a colleague of his
+    /// own clinic is refused rather than handed an empty report; a doctor id from anywhere else keeps the old empty
+    /// answer, so the answer never says whether that doctor exists.
+    /// </summary>
+    private async Task<Guid?> BookingScopeDoctorAsync(Guid? doctorId, CancellationToken ct)
+    {
+        if (scope.OwnDoctorId is not { } own)
+        {
+            return doctorId;
+        }
+
+        if (doctorId is { } asked && asked != own && await db.Doctors.AnyAsync(d => d.Id == asked && d.ClinicId == scope.ClinicId, ct))
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+
+        return own;
+    }
 
     private async Task<(TimeZoneInfo Zone, DateOnly From, DateOnly To)> ResolveRangeAsync(DateOnly? from, DateOnly? to, CancellationToken ct)
     {
