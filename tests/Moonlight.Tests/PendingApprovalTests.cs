@@ -220,11 +220,14 @@ public class PendingApprovalTests(PostgresFixture db) : Phase2TestBase(db)
         var staffBooked = await Staff.PostAsync("/api/v1/dashboard/appointments", new { slotId = (await SlotAsync(TimeSpan.FromDays(2))).Id, patientPhone = "01012345678", patientName = "Walk In" });
         Assert.Equal("Confirmed", staffBooked["status"].GetString());
 
-        var pending = await Staff.GetAsync("/api/v1/dashboard/appointments?status=Pending");
+        // The list opens on one day when no range is asked for; these bookings are on the next two days.
+        var today = ClinicTime.LocalDate(Now, Cairo);
+        var span = $"from={today:yyyy-MM-dd}&to={today.AddDays(3):yyyy-MM-dd}";
+        var pending = await Staff.GetAsync($"/api/v1/dashboard/appointments?status=Pending&{span}");
         Assert.Equal(200, pending.StatusCode);
         Assert.Equal(id, Assert.Single(pending["items"].EnumerateArray()).GetProperty("id").GetGuid());
 
-        var confirmed = await Staff.GetAsync("/api/v1/dashboard/appointments?status=Confirmed");
+        var confirmed = await Staff.GetAsync($"/api/v1/dashboard/appointments?status=Confirmed&{span}");
         Assert.Equal(staffBooked.Id, Assert.Single(confirmed["items"].EnumerateArray()).GetProperty("id").GetGuid());
     }
 }

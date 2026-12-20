@@ -14,6 +14,9 @@ namespace Moonlight.Api.Features.Appointments;
 
 public sealed class AppointmentMapper(Language lang, FeatureService features, ClinicConfig config)
 {
+    /// <summary>The language this request reads in, so a projection can pick its column in SQL.</summary>
+    public bool English => lang.IsEnglish;
+
     public static IQueryable<Appointment> WithDetails(IQueryable<Appointment> query) =>
         query.Include(a => a.Slot!).ThenInclude(s => s.Doctor!).ThenInclude(d => d.Clinic)
             .Include(a => a.Service)
@@ -23,6 +26,121 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             .Include(a => a.Review)
             .Include(a => a.Payments)
             .Include(a => a.Allocations).ThenInclude(x => x.Payment);
+
+    /// <summary>
+    /// One agenda row, read as columns: the list needs these values and nothing else, so it does not pull every column
+    /// of the visit, its slot, its doctor, its clinic, its patient, its payments and its allocations (Ahmed, Dec 20,
+    /// 2026: fewer columns, and a plan an index can carry).
+    /// </summary>
+    public static IQueryable<DashboardListRow> ToDashboardRows(IQueryable<Appointment> query, bool english) =>
+        query.Select(a => new DashboardListRow(
+            a.Id,
+            a.Status,
+            a.SlotId,
+            a.Slot!.StartsAt,
+            a.Slot.EndsAt,
+            a.Slot.Doctor!.Clinic!.Timezone,
+            a.Slot.DoctorId,
+            english ? a.Slot.Doctor.NameEn : a.Slot.Doctor.NameAr,
+            a.PatientUserId,
+            a.Patient!.FullName,
+            a.Patient.Phone,
+            a.Patient.IsActive,
+            a.ServiceId,
+            a.Service == null ? null : english ? a.Service.NameEn : a.Service.NameAr,
+            a.Service == null ? (int?)null : a.Service.DurationMinutes,
+            a.Service == null ? (decimal?)null : a.Service.PriceEgp,
+            a.PatientNote,
+            a.CancelledBy,
+            a.CancelReason,
+            a.Mode,
+            a.PriceEgp,
+            a.DiscountEgp,
+            a.Slot.Doctor.ConsultationFeeEgp,
+            a.FamilyMemberId,
+            a.FamilyMember == null ? null : a.FamilyMember.FullName,
+            a.FamilyMember == null ? (FamilyRelation?)null : a.FamilyMember.Relation,
+            a.InsuranceProviderId,
+            a.InsuranceProvider == null ? null : english ? a.InsuranceProvider.NameEn : a.InsuranceProvider.NameAr,
+            a.InsuranceMemberNumber,
+            a.InsuranceStatus,
+            a.InsuranceNote,
+            a.Review == null ? (int?)null : a.Review.Rating,
+            a.Review == null ? null : a.Review.Comment,
+            a.CheckedInAt,
+            a.StartedAt,
+            a.NoShowReason,
+            a.NoShowNote));
+
+    /// <summary>The agenda's row of an appointment, mapped to the same shape the detail and the other lists return.</summary>
+    public DashboardAppointmentDto ToDashboardDto(DashboardListRow a, AppointmentPayments payments)
+    {
+        var (local, zone) = Local(a.StartsAt, a.Timezone);
+        var price = PriceOf(a);
+        var anonymous = !a.PatientActive && a.PatientPhone.StartsWith('~');
+        return new DashboardAppointmentDto(
+            a.Id,
+            a.Status,
+            a.SlotId,
+            a.StartsAt,
+            a.EndsAt,
+            local,
+            zone,
+            new DashboardDoctorRefDto(a.DoctorId, a.DoctorName),
+            anonymous
+                ? new PatientRefDto(a.PatientId, lang.Pick("مريض مجهول", "Anonymous patient"), "")
+                : new PatientRefDto(a.PatientId, a.PatientName, a.PatientPhone),
+            a.ServiceId is { } serviceId && a.ServiceName is { } serviceName
+                ? new ServiceRefDto(serviceId, serviceName, a.ServiceMinutes ?? 0, a.ServicePrice)
+                : null,
+            a.PatientNote,
+            a.CancelledBy,
+            a.CancelReason,
+            a.Mode,
+            price,
+            a.DiscountEgp,
+            Math.Max(0, price - a.DiscountEgp),
+            PaymentStatusOf(price, a.DiscountEgp, payments),
+            // Deposits are off platform-wide today (DepositPolicy answers 0 for every clinic), so the agenda's row asks
+            // the same policy the detail does rather than carrying the clinic's columns for it.
+            DepositPolicy.AmountFor(null, config) is var required and > 0 ? Math.Min(required, Math.Max(0, price - a.DiscountEgp)) : 0m,
+            payments.DepositPaid,
+            a.FamilyMemberId is { } familyId && a.FamilyName is { } familyName && a.FamilyRelation is { } relation
+                ? new FamilyMemberRefDto(familyId, familyName, relation)
+                : null,
+            a.InsuranceProviderId is { } providerId && a.InsuranceName is { } providerName
+                ? new InsuranceRefDto(new InsuranceProviderRefDto(providerId, providerName), a.InsuranceMemberNumber, a.InsuranceStatus ?? InsuranceStatus.Pending, a.InsuranceNote)
+                : null,
+            a.ReviewRating is { } rating ? new ReviewRefDto(rating, a.ReviewComment) : null,
+            a.CheckedInAt,
+            a.StartedAt,
+            a.NoShowReason,
+            a.NoShowNote);
+    }
+
+    // The price the visit carries: the snapshot taken at booking, else today's service price, else the doctor's fee.
+    private static decimal PriceOf(DashboardListRow a) => a.PriceEgp ?? a.ServicePrice ?? a.DoctorFee ?? 0m;
+
+    // The same answer PaymentStatusOf gives from a loaded visit, worked out from the row's payment figures.
+    private static AppointmentPaymentStatus PaymentStatusOf(decimal price, decimal discount, AppointmentPayments payments)
+    {
+        if (payments.LiveCount > 0)
+        {
+            return payments.LiveDeposits == payments.LiveCount ? AppointmentPaymentStatus.DepositPaid : AppointmentPaymentStatus.Paid;
+        }
+
+        if (payments.AllocatedPaid > 0 && payments.AllocatedPaid >= Math.Max(0, price - discount))
+        {
+            return AppointmentPaymentStatus.Paid;
+        }
+
+        if (payments.HasPending)
+        {
+            return AppointmentPaymentStatus.Pending;
+        }
+
+        return payments.HasRefunded ? AppointmentPaymentStatus.Refunded : AppointmentPaymentStatus.Unpaid;
+    }
 
     public AppointmentDto ToPatientDto(Appointment a, int? queuePosition = null)
     {
@@ -161,4 +279,59 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
 
     private ServiceRefDto? ToService(Service? s, bool pricesVisible = true) =>
         s is null ? null : new ServiceRefDto(s.Id, lang.Pick(s.NameAr, s.NameEn), s.DurationMinutes, pricesVisible ? s.PriceEgp : null);
+}
+
+/// <summary>
+/// The agenda's row as the database returns it: the values the dashboard list shows, and not one column more. It is
+/// turned into <see cref="DashboardAppointmentDto"/> in memory so the list answers exactly what the detail does.
+/// </summary>
+public sealed record DashboardListRow(
+    Guid Id,
+    AppointmentStatus Status,
+    Guid SlotId,
+    DateTime StartsAt,
+    DateTime EndsAt,
+    string Timezone,
+    Guid DoctorId,
+    string DoctorName,
+    Guid PatientId,
+    string? PatientName,
+    string PatientPhone,
+    bool PatientActive,
+    Guid? ServiceId,
+    string? ServiceName,
+    int? ServiceMinutes,
+    decimal? ServicePrice,
+    string? PatientNote,
+    CancelledBy? CancelledBy,
+    string? CancelReason,
+    AppointmentMode Mode,
+    decimal? PriceEgp,
+    decimal DiscountEgp,
+    decimal? DoctorFee,
+    Guid? FamilyMemberId,
+    string? FamilyName,
+    FamilyRelation? FamilyRelation,
+    Guid? InsuranceProviderId,
+    string? InsuranceName,
+    string? InsuranceMemberNumber,
+    InsuranceStatus? InsuranceStatus,
+    string? InsuranceNote,
+    int? ReviewRating,
+    string? ReviewComment,
+    DateTime? CheckedInAt,
+    DateTime? StartedAt,
+    NoShowReason? NoShowReason,
+    string? NoShowNote);
+
+/// <summary>What the payments of one visit come to, read in one pass for a page of the agenda instead of per row.</summary>
+public sealed record AppointmentPayments(
+    int LiveCount,
+    int LiveDeposits,
+    decimal DepositPaid,
+    decimal AllocatedPaid,
+    bool HasPending,
+    bool HasRefunded)
+{
+    public static readonly AppointmentPayments None = new(0, 0, 0m, 0m, false, false);
 }
