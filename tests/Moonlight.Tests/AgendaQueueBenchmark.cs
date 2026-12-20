@@ -5,9 +5,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
 
 using Npgsql;
-using Moonlight.Api.Features.Flags;
 
 using Xunit.Abstractions;
 
