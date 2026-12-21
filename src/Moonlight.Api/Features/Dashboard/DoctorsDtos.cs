@@ -115,4 +115,4 @@ public sealed record SkippedSlotDto(DateTime? StartsAt, DateTime? EndsAt, string
 
 public sealed record BulkSlotsResultDto(int Created, int Skipped, IReadOnlyList<SkippedSlotDto> SkippedSlots);
 
-public sealed record DeleteSlotsResultDto(int Deleted, int SkippedReserved);
+public sealed record DeleteSlotsResultDto(int Deleted, int SkippedReserved, int SkippedWithVisit);
