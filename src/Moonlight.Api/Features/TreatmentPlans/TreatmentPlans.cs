@@ -201,17 +201,34 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
     /// <summary>Only a draft that was never worked from can be thrown away: anything further along is cancelled instead.</summary>
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
+        // The check and the delete share one transaction holding the plan row, the same lock the money paths take when
+        // they record or cancel a payment (PlanInstallmentService.LockPlanAsync), so a payment cannot land between the
+        // check and the delete.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockPlanAsync(id, ct);
         var plan = await LoadEditableAsync(id, ct);
         if (plan.Status != TreatmentPlanStatus.Draft)
         {
             throw ApiException.Unprocessable("status", "Only a draft plan can be deleted. Cancel the plan instead.");
         }
 
+        // Any payment row on the plan, whatever its state: a cancelled payment is still a row the clinic keeps, and the
+        // plan cascade would delete it along with the installments (Ahmed, Dec 22, 2026).
+        if (await db.TreatmentPlanPayments.AnyAsync(p => p.PlanId == id, ct))
+        {
+            throw new ApiException(ErrorCodes.PlanHasPayments);
+        }
+
         db.TreatmentPlans.Remove(plan);
         db.ClinicAuditLog.Add(ClinicAudit.Record(plan.ClinicId, current.Id, PlanEntity, plan.Id, "deleted", Now, SummaryOf(plan)));
         LogAccess(MedicalRecordResource.TreatmentPlan, plan.Id, MedicalRecordAction.Deleted, plan.PatientUserId, plan.FamilyMemberId);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
+
+    // The same row lock the money paths take before they read what is left of an installment.
+    private Task LockPlanAsync(Guid planId, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM treatment_plans WHERE id = {planId} FOR UPDATE", ct);
 
     public async Task<PlanDto> AddStageAsync(Guid planId, PlanStageInputDto request, CancellationToken ct)
     {
