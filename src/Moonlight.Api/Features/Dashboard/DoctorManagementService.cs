@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Common;
@@ -201,63 +203,256 @@ public sealed class DoctorManagementService(
         }
 
         var doctor = await scope.RequireDoctorAsync(id, ct);
+
+        // Every field carries whether the body sent it: a field the body leaves out keeps the stored value, so an edit
+        // of one field (the fee alone, the bio alone) changes that field and nothing else (Ahmed, Dec 21, 2026). The
+        // body is read before the doctor's own-terms refusal so that refusal still answers 403 rather than a 400.
+        var errors = new ValidationErrors();
+        var edit = Read(request, errors);
         if (actsAsDoctor)
         {
-            EnsureDoctorEditsOnlyHisOwnWords(doctor, request);
+            EnsureDoctorEditsOnlyHisOwnWords(doctor, edit);
         }
 
         // Publishing puts him on the public site, where patients book him. A doctor who is off the clinic's team has
         // nobody working his diary, so the row stays for the history and cannot go back up until he is added again.
-        if (request.IsPublished == true && !await HasMembershipAsync(doctor, ct))
+        if (edit.IsPublished.Value == true && !await HasMembershipAsync(doctor, ct))
         {
             throw new ApiException(ErrorCodes.DoctorNotOnClinic);
         }
 
-        var errors = new ValidationErrors()
-            .RequireText(request.NameAr, "nameAr", 200)
-            .RequireText(request.NameEn, "nameEn", 200)
-            .RequireText(request.BioAr, "bioAr", 4000, required: false)
-            .RequireText(request.BioEn, "bioEn", 4000, required: false)
-            .Require(request.SpecialtyId is not null, "specialtyId", "specialtyId is required.")
-            .Require(request.YearsExperience is null or (>= 0 and <= 80), "yearsExperience", "yearsExperience must be between 0 and 80.")
-            .Require(request.ConsultationFeeEgp is null or (>= 0 and <= 1_000_000), "consultationFeeEgp", "consultationFeeEgp must be a non-negative amount.");
         errors.ThrowIfAny();
 
-        if (!await db.Specialties.AnyAsync(s => s.Id == request.SpecialtyId, ct))
+        if (edit.SpecialtyId.Value is { } specialtyId)
         {
-            throw ApiException.Validation("specialtyId", "Unknown specialty.");
+            if (!await db.Specialties.AnyAsync(s => s.Id == specialtyId, ct))
+            {
+                throw ApiException.Validation("specialtyId", "Unknown specialty.");
+            }
+
+            doctor.SpecialtyId = specialtyId;
         }
 
-        doctor.NameAr = request.NameAr!.Trim();
-        doctor.NameEn = request.NameEn!.Trim();
-        doctor.BioAr = Clean(request.BioAr);
-        doctor.BioEn = Clean(request.BioEn);
-        doctor.YearsExperience = request.YearsExperience;
-        doctor.ConsultationFeeEgp = request.ConsultationFeeEgp;
-        doctor.SpecialtyId = request.SpecialtyId!.Value;
-        doctor.IsPublished = request.IsPublished ?? doctor.IsPublished;
-        doctor.OffersVideo = request.OffersVideo ?? doctor.OffersVideo;
-        doctor.ShowPrices = request.ShowPrices ?? doctor.ShowPrices;
+        if (edit.NameAr.IsSet)
+        {
+            doctor.NameAr = edit.NameAr.Value!;
+        }
+
+        if (edit.NameEn.IsSet)
+        {
+            doctor.NameEn = edit.NameEn.Value!;
+        }
+
+        if (edit.BioAr.IsSet)
+        {
+            doctor.BioAr = Clean(edit.BioAr.Value);
+        }
+
+        if (edit.BioEn.IsSet)
+        {
+            doctor.BioEn = Clean(edit.BioEn.Value);
+        }
+
+        if (edit.YearsExperience.IsSet)
+        {
+            doctor.YearsExperience = edit.YearsExperience.Value;
+        }
+
+        if (edit.ConsultationFeeEgp.IsSet)
+        {
+            doctor.ConsultationFeeEgp = edit.ConsultationFeeEgp.Value;
+        }
+
+        if (edit.SpecialtyId.IsSet)
+        {
+            doctor.SpecialtyId = edit.SpecialtyId.Value!.Value;
+        }
+
+        if (edit.IsPublished.IsSet)
+        {
+            doctor.IsPublished = edit.IsPublished.Value ?? doctor.IsPublished;
+        }
+
+        if (edit.OffersVideo.IsSet)
+        {
+            doctor.OffersVideo = edit.OffersVideo.Value ?? doctor.OffersVideo;
+        }
+
+        if (edit.ShowPrices.IsSet)
+        {
+            doctor.ShowPrices = edit.ShowPrices.Value ?? doctor.ShowPrices;
+        }
+
         await db.SaveChangesAsync(ct);
         return await ToDtoAsync(doctor, ct);
     }
 
     // What a doctor may change about himself: his bio, his specialty, and whether his prices show. The fee, his name, his
     // years and whether he is published are the clinic's; a form that sends them back unchanged is not a change and passes.
-    private static void EnsureDoctorEditsOnlyHisOwnWords(Doctor doctor, UpdateDoctorDto request)
+    private static void EnsureDoctorEditsOnlyHisOwnWords(Doctor doctor, DoctorEdit edit)
     {
-        // The fee and the years are compared as they arrive, null included: leaving them out would otherwise clear the
-        // value the clinic set, which is a change like any other.
+        // Only a field the body carries can be a change: a field it leaves out keeps the clinic's value, which is not an
+        // attempt to edit it (Ahmed, Dec 21, 2026). A field sent as null is a change like any other where the column
+        // holds something, which is what stops a doctor clearing the fee by sending it empty.
         var refused =
-            request.ConsultationFeeEgp != doctor.ConsultationFeeEgp
-            || request.YearsExperience != doctor.YearsExperience
-            || (request.NameAr is { } ar && ar.Trim() != doctor.NameAr)
-            || (request.NameEn is { } en && en.Trim() != doctor.NameEn)
-            || (request.IsPublished is { } published && published != doctor.IsPublished)
-            || (request.OffersVideo is { } video && video != doctor.OffersVideo);
+            (edit.ConsultationFeeEgp.IsSet && edit.ConsultationFeeEgp.Value != doctor.ConsultationFeeEgp)
+            || (edit.YearsExperience.IsSet && edit.YearsExperience.Value != doctor.YearsExperience)
+            || (edit.NameAr.Value is { } ar && ar != doctor.NameAr)
+            || (edit.NameEn.Value is { } en && en != doctor.NameEn)
+            || (edit.IsPublished.Value is { } published && published != doctor.IsPublished)
+            || (edit.OffersVideo.Value is { } video && video != doctor.OffersVideo);
         if (refused)
         {
             throw new ApiException(ErrorCodes.Forbidden, "A doctor may change his bio and his specialty. His fee and the rest of his profile are the clinic admin's.");
+        }
+    }
+
+    // One field of an update body: IsSet is false when the body left the field out altogether, which is what keeps a
+    // partial edit from erasing the rest of the row. A field the body sent is set, JSON null included: on a nullable
+    // column it clears, and where the column is required it is refused like any other wrong value.
+    private readonly record struct Update<T>(bool IsSet, T Value)
+    {
+        public static Update<T> Unset => default;
+    }
+
+    // One doctor edit, read field by field.
+    private sealed record DoctorEdit(
+        Update<string?> NameAr,
+        Update<string?> NameEn,
+        Update<string?> BioAr,
+        Update<string?> BioEn,
+        Update<int?> YearsExperience,
+        Update<decimal?> ConsultationFeeEgp,
+        Update<Guid?> SpecialtyId,
+        Update<bool?> IsPublished,
+        Update<bool?> OffersVideo,
+        Update<bool?> ShowPrices);
+
+    private static DoctorEdit Read(UpdateDoctorDto request, ValidationErrors errors) => new(
+        ReadText(request.NameAr, "nameAr", 200, required: true, errors),
+        ReadText(request.NameEn, "nameEn", 200, required: true, errors),
+        ReadText(request.BioAr, "bioAr", 4000, required: false, errors),
+        ReadText(request.BioEn, "bioEn", 4000, required: false, errors),
+        ReadYears(request.YearsExperience, errors),
+        ReadFee(request.ConsultationFeeEgp, errors),
+        ReadSpecialty(request.SpecialtyId, errors),
+        ReadFlag(request.IsPublished, "isPublished", errors),
+        ReadFlag(request.OffersVideo, "offersVideo", errors),
+        ReadFlag(request.ShowPrices, "showPrices", errors));
+
+    // A text field: left out keeps the stored value, null or blank clears a nullable column and is refused where the
+    // column is required, and anything that is not a string is refused.
+    private static Update<string?> ReadText(JsonElement json, string name, int maxLength, bool required, ValidationErrors errors)
+    {
+        switch (json.ValueKind)
+        {
+            case JsonValueKind.Undefined:
+                return Update<string?>.Unset;
+            case JsonValueKind.Null:
+                if (required)
+                {
+                    errors.Add(name, $"{name} is required.");
+                }
+
+                return new Update<string?>(true, null);
+            case JsonValueKind.String:
+                var text = json.GetString();
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    if (required)
+                    {
+                        errors.Add(name, $"{name} is required.");
+                    }
+
+                    return new Update<string?>(true, null);
+                }
+
+                if (text.Trim().Length > maxLength)
+                {
+                    errors.Add(name, $"{name} must be at most {maxLength} characters.");
+                }
+
+                return new Update<string?>(true, text.Trim());
+            default:
+                errors.Add(name, $"{name} must be a string.");
+                return Update<string?>.Unset;
+        }
+    }
+
+    private static Update<int?> ReadYears(JsonElement json, ValidationErrors errors)
+    {
+        switch (json.ValueKind)
+        {
+            case JsonValueKind.Undefined:
+                return Update<int?>.Unset;
+            case JsonValueKind.Null:
+                return new Update<int?>(true, null);
+            case JsonValueKind.Number when json.TryGetInt32(out var years):
+                if (years is < 0 or > 80)
+                {
+                    errors.Add("yearsExperience", "yearsExperience must be between 0 and 80.");
+                }
+
+                return new Update<int?>(true, years);
+            default:
+                errors.Add("yearsExperience", "yearsExperience must be between 0 and 80.");
+                return Update<int?>.Unset;
+        }
+    }
+
+    private static Update<decimal?> ReadFee(JsonElement json, ValidationErrors errors)
+    {
+        switch (json.ValueKind)
+        {
+            case JsonValueKind.Undefined:
+                return Update<decimal?>.Unset;
+            case JsonValueKind.Null:
+                return new Update<decimal?>(true, null);
+            case JsonValueKind.Number when json.TryGetDecimal(out var fee):
+                if (fee is < 0 or > 1_000_000)
+                {
+                    errors.Add("consultationFeeEgp", "consultationFeeEgp must be a non-negative amount.");
+                }
+
+                return new Update<decimal?>(true, fee);
+            default:
+                errors.Add("consultationFeeEgp", "consultationFeeEgp must be a non-negative amount.");
+                return Update<decimal?>.Unset;
+        }
+    }
+
+    private static Update<Guid?> ReadSpecialty(JsonElement json, ValidationErrors errors)
+    {
+        switch (json.ValueKind)
+        {
+            case JsonValueKind.Undefined:
+                return Update<Guid?>.Unset;
+            case JsonValueKind.Null:
+                errors.Add("specialtyId", "specialtyId is required.");
+                return Update<Guid?>.Unset;
+            case JsonValueKind.String when Guid.TryParse(json.GetString(), out var id):
+                return new Update<Guid?>(true, id);
+            default:
+                errors.Add("specialtyId", "specialtyId is required.");
+                return Update<Guid?>.Unset;
+        }
+    }
+
+    // A switch: left out or sent as null keeps its value, true and false set it, anything else is refused.
+    private static Update<bool?> ReadFlag(JsonElement json, string name, ValidationErrors errors)
+    {
+        switch (json.ValueKind)
+        {
+            case JsonValueKind.Undefined:
+            case JsonValueKind.Null:
+                return Update<bool?>.Unset;
+            case JsonValueKind.True:
+                return new Update<bool?>(true, true);
+            case JsonValueKind.False:
+                return new Update<bool?>(true, false);
+            default:
+                errors.Add(name, $"{name} must be true or false.");
+                return Update<bool?>.Unset;
         }
     }
 

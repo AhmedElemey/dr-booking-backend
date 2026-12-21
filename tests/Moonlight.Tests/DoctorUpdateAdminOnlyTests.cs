@@ -84,38 +84,115 @@ public class DoctorUpdateAdminOnlyTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(404, foreign.StatusCode);
     }
 
+    // A body that leaves the fee and the years out keeps them: only a field the body carries can be a change, so a
+    // doctor editing his bio sends his bio alone (Ahmed, Dec 21, 2026). Sending the fee as null is a change, because it
+    // would clear what the clinic set.
     [Fact]
-    public async Task A_doctor_who_leaves_his_fee_out_is_refused_and_the_fee_stays()
+    public async Task A_doctor_who_leaves_his_fee_out_keeps_it_and_may_not_clear_it()
     {
-        // The seeded doctor has no fee and no years, so leaving them out would not be a change. The clinic sets both
-        // first, the way a real clinic admin would, and then the doctor's omission is a change attempt.
         await SetClinicTermsAsync(250, 8);
-        var before = await World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == Doctor.Id).Select(x => x.ConsultationFeeEgp).FirstAsync());
 
-        // No fee in the body: that would clear it, so it is a change attempt like any other.
-        var omitted = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
+        var bio = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
         {
-            nameAr = Doctor.NameAr,
-            nameEn = Doctor.NameEn,
-            bioEn = "Trying to slip past",
+            bioEn = "Fifteen years of endodontics",
             specialtyId = Moonlight.Api.Infrastructure.ReferenceData.GeneralDentistryId,
         });
-        Assert.Equal(403, omitted.StatusCode);
+        Assert.Equal(200, bio.StatusCode);
+        var row = await RowAsync();
+        Assert.Equal("Fifteen years of endodontics", row.BioEn);
+        Assert.Equal(250m, row.ConsultationFeeEgp);
+        Assert.Equal(8, row.YearsExperience);
 
-        // The same with the fee sent as null.
         var nulled = await DoctorSession.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
         {
-            nameAr = Doctor.NameAr,
-            nameEn = Doctor.NameEn,
-            specialtyId = Moonlight.Api.Infrastructure.ReferenceData.GeneralDentistryId,
             consultationFeeEgp = (decimal?)null,
-            yearsExperience = 8,
         });
         Assert.Equal(403, nulled.StatusCode);
-
-        var after = await World.WithDbAsync(d => d.Doctors.AsNoTracking().Where(x => x.Id == Doctor.Id).Select(x => x.ConsultationFeeEgp).FirstAsync());
-        Assert.Equal(before, after);
+        Assert.Equal(250m, (await RowAsync()).ConsultationFeeEgp);
     }
+
+    [Fact]
+    public async Task The_admin_sends_one_field_and_the_rest_of_the_row_keeps_its_value()
+    {
+        await SetClinicTermsAsync(250, 8);
+        var before = await RowAsync();
+
+        var updated = await ClinicAdmin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new { consultationFeeEgp = 275 });
+
+        Assert.Equal(200, updated.StatusCode);
+        var after = await RowAsync();
+        Assert.Equal(275m, after.ConsultationFeeEgp);
+        Assert.Equal(before.NameAr, after.NameAr);
+        Assert.Equal(before.NameEn, after.NameEn);
+        Assert.Equal(before.BioEn, after.BioEn);
+        Assert.Equal(before.SpecialtyId, after.SpecialtyId);
+        Assert.Equal(before.YearsExperience, after.YearsExperience);
+        Assert.Equal(before.IsPublished, after.IsPublished);
+    }
+
+    [Fact]
+    public async Task A_full_row_that_leaves_a_field_out_does_not_clear_it()
+    {
+        await SetClinicTermsAsync(250, 8);
+
+        var updated = await ClinicAdmin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new
+        {
+            nameAr = Doctor.NameAr,
+            nameEn = "Renamed without the years",
+            specialtyId = ReferenceData.GeneralDentistryId,
+            consultationFeeEgp = 250,
+        });
+
+        Assert.Equal(200, updated.StatusCode);
+        var row = await RowAsync();
+        Assert.Equal("Renamed without the years", row.NameEn);
+        Assert.Equal(8, row.YearsExperience);
+        Assert.Equal(250m, row.ConsultationFeeEgp);
+    }
+
+    [Fact]
+    public async Task A_wrong_value_is_refused_and_nothing_is_written()
+    {
+        await SetClinicTermsAsync(250, 8);
+        var before = await RowAsync();
+
+        var negativeFee = await ClinicAdmin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new { consultationFeeEgp = -1 });
+        Assert.Equal(400, negativeFee.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", negativeFee.Code);
+        Assert.True(negativeFee.Body.GetProperty("errors").TryGetProperty("consultationFeeEgp", out _), "the fee field carries the reason");
+
+        var blankName = await ClinicAdmin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new { nameAr = " " });
+        Assert.Equal(400, blankName.StatusCode);
+
+        var tooManyYears = await ClinicAdmin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new { yearsExperience = 120 });
+        Assert.Equal(400, tooManyYears.StatusCode);
+
+        var unknownSpecialty = await ClinicAdmin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new { specialtyId = Guid.NewGuid() });
+        Assert.Equal(400, unknownSpecialty.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", unknownSpecialty.Code);
+
+        Assert.Equal(before, await RowAsync());
+    }
+
+    [Fact]
+    public async Task A_body_that_carries_no_field_changes_nothing()
+    {
+        await SetClinicTermsAsync(250, 8);
+        var before = await RowAsync();
+
+        var empty = await ClinicAdmin.PutAsync($"/api/v1/dashboard/doctors/{Doctor.Id}", new { });
+
+        Assert.Equal(200, empty.StatusCode);
+        Assert.Equal(before, await RowAsync());
+    }
+
+    // The doctor's row as the database holds it, for a test that has to show what an edit did and did not touch.
+    private Task<DoctorRow> RowAsync() => World.WithDbAsync(d => d.Doctors.AsNoTracking()
+        .Where(x => x.Id == Doctor.Id)
+        .Select(x => new DoctorRow(x.NameAr, x.NameEn, x.BioEn, x.SpecialtyId, x.YearsExperience, x.ConsultationFeeEgp, x.IsPublished))
+        .FirstAsync());
+
+    private sealed record DoctorRow(string NameAr, string NameEn, string? BioEn, Guid SpecialtyId, int? YearsExperience, decimal? ConsultationFeeEgp, bool IsPublished);
 
     [Fact]
     public async Task Reception_can_read_a_doctor_but_not_edit_him()
