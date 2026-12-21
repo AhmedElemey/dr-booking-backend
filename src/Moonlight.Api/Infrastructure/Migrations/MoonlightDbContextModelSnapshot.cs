@@ -2461,6 +2461,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("refunded_at");
 
+                    b.Property<decimal>("RefundedEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("refunded_egp");
+
                     b.Property<string>("ReturnUrl")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -2565,6 +2570,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("numeric(12,2)")
                         .HasColumnName("amount_egp");
 
+                    b.Property<Guid?>("AppointmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appointment_id");
+
                     b.Property<Guid>("ClinicId")
                         .HasColumnType("uuid")
                         .HasColumnName("clinic_id");
@@ -2578,6 +2587,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("method");
+
+                    b.Property<Guid?>("PaymentAllocationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_allocation_id");
 
                     b.Property<Guid>("PaymentId")
                         .HasColumnType("uuid")
@@ -2598,6 +2611,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_payment_refunds");
+
+                    b.HasIndex("AppointmentId")
+                        .HasDatabaseName("ix_payment_refunds_appointment_id");
 
                     b.HasIndex("ClinicId")
                         .HasDatabaseName("ix_payment_refunds_clinic_id");

@@ -71,7 +71,10 @@ public sealed record RevenuePeriodDto(
     decimal CollectedEgp,
     decimal PlanCashEgp = 0m,
     decimal PlanInstaPayEgp = 0m,
-    decimal PlanWalletEgp = 0m);
+    decimal PlanWalletEgp = 0m,
+    // What was given back in this period, by the day of the refund: a refund of a visit from an earlier month lands in
+    // the month it was given back in, never in the month of the visit (Ahmed, Dec 21, 2026).
+    decimal RefundsEgp = 0m);
 
 public sealed record RevenueByDoctorDto(
     Guid DoctorId,
@@ -160,7 +163,17 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
         }
 
         var paid = await paymentsQuery.Where(p => (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunded || p.Status == PaymentStatus.Refunding) && p.PaidAt >= start && p.PaidAt < end).ToListAsync(ct);
-        var refunded = await paymentsQuery.Where(p => p.Status == PaymentStatus.Refunded && p.RefundedAt >= start && p.RefundedAt < end).ToListAsync(ct);
+
+        // The refunds are the refund rows themselves, by the day the money went back, so a part of a payment counts in
+        // its own period and a payment that was given back in parts is not counted as one refunded payment.
+        var refundQuery = db.PaymentRefunds.AsNoTracking().Where(r => r.ClinicId == scope.ClinicId && r.CreatedAt >= start && r.CreatedAt < end);
+        if (doctorId is { } refundDoctor)
+        {
+            var visitsOfDoctor = scope.Appointments().Where(a => a.Slot!.DoctorId == refundDoctor).Select(a => a.Id);
+            refundQuery = refundQuery.Where(r => r.AppointmentId != null && visitsOfDoctor.Contains(r.AppointmentId.Value));
+        }
+
+        var refunded = await refundQuery.Select(r => new { r.AmountEgp, r.CreatedAt }).ToListAsync(ct);
 
         // Plan installments are money the clinic took too, and they follow the same doctor scoping the visits use: a plan
         // belongs to the doctor named on it, so the doctor filter picks that doctor's plans, and a doctor who is not the
@@ -197,7 +210,7 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
             paid.Where(p => p.Method == PaymentMethod.Online).Sum(p => p.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.Cash).Sum(p => p.AmountEgp),
             rows.Where(r => r.Status != AppointmentStatus.Cancelled).Sum(r => r.Discount),
-            refunded.Sum(p => p.AmountEgp),
+            refunded.Sum(r => r.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.InstaPay).Sum(p => p.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.Wallet).Sum(p => p.AmountEgp),
             planPaid.Where(p => p.Method == PlanPaymentMethod.Cash).Sum(p => p.AmountEgp),
@@ -214,7 +227,8 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
                     + planInPeriod.Sum(x => x.AmountEgp),
                 planInPeriod.Where(x => x.Method == PlanPaymentMethod.Cash).Sum(x => x.AmountEgp),
                 planInPeriod.Where(x => x.Method == PlanPaymentMethod.InstaPay).Sum(x => x.AmountEgp),
-                planInPeriod.Where(x => x.Method == PlanPaymentMethod.Wallet).Sum(x => x.AmountEgp));
+                planInPeriod.Where(x => x.Method == PlanPaymentMethod.Wallet).Sum(x => x.AmountEgp),
+                refunded.Where(x => PeriodOf(ClinicTime.LocalDate(x.CreatedAt, zone), groupBy) == p).Sum(x => x.AmountEgp));
         }).ToList();
 
         var byDoctor = rows.Select(r => (DoctorId: r.DoctorId, DoctorName: r.DoctorName))
@@ -265,7 +279,7 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
         // carries all of them.
         var lines = new List<string> { "period,expectedEgp,collectedEgp,onlineEgp,cashEgp,instapayEgp,walletEgp,refundsEgp,planCashEgp,planInstaPayEgp,planWalletEgp" };
         lines.AddRange(report.Series.Select(s => string.Join(',', Csv(s.Period), Money(s.ExpectedEgp), Money(s.CollectedEgp),
-            string.Empty, string.Empty, string.Empty, string.Empty, string.Empty,
+            string.Empty, string.Empty, string.Empty, string.Empty, Money(s.RefundsEgp),
             Money(s.PlanCashEgp), Money(s.PlanInstaPayEgp), Money(s.PlanWalletEgp))));
         lines.Add(string.Join(',', "total", Money(report.Totals.ExpectedEgp), Money(report.Totals.CollectedEgp),
             Money(report.Totals.OnlineEgp), Money(report.Totals.CashEgp), Money(report.Totals.InstaPayEgp),

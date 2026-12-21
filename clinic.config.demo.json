@@ -54,6 +54,7 @@
     "patientBlock": false,
     "doctorLeave": false,
     "noShowRule": false,
+    "partialRefund": false,
     "clinicFinance": false,
     "customPermissions": false,
     "labOrders": false,

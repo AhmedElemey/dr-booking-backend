@@ -625,7 +625,7 @@ public sealed class AppointmentService(
         var id = appointment.Id;
         var held = await db.Payments.AsNoTracking()
             .Where(p => p.AppointmentId == id && (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding))
-            .SumAsync(p => (decimal?)p.AmountEgp, ct) ?? 0m;
+            .SumAsync(p => (decimal?)(p.AmountEgp - p.RefundedEgp), ct) ?? 0m;
         held += await db.PaymentAllocations.AsNoTracking()
             .Where(a => a.AppointmentId == id && (a.Payment!.Status == PaymentStatus.Paid || a.Payment.Status == PaymentStatus.Refunding))
             .SumAsync(a => (decimal?)a.AmountEgp, ct) ?? 0m;

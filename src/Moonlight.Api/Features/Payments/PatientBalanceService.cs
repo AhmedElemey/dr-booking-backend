@@ -110,12 +110,14 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
             .Where(p => p.AppointmentId != null
                 ? appointments.Any(a => a.Id == p.AppointmentId.Value)
                 : p.PatientUserId != null && appointments.Any(a => a.PatientUserId == p.PatientUserId.Value))
-            .Select(p => new { p.AmountEgp, PatientUserId = p.PatientUserId ?? p.Appointment!.PatientUserId })
+            // What the clinic still holds: the amount less what has already been given back, so a partly refunded payment
+            // raises the patient's balance by the part that went back (Ahmed, Dec 21, 2026).
+            .Select(p => new { Paid = p.AmountEgp - p.RefundedEgp, PatientUserId = p.PatientUserId ?? p.Appointment!.PatientUserId })
             .ToListAsync(ct);
         var paid = new Dictionary<Guid, decimal>();
         foreach (var row in paidRows)
         {
-            paid[row.PatientUserId] = paid.GetValueOrDefault(row.PatientUserId) + row.AmountEgp;
+            paid[row.PatientUserId] = paid.GetValueOrDefault(row.PatientUserId) + row.Paid;
         }
 
         // Plan money the clinic took, on the same rule: a cancelled payment keeps its row but is not money in.

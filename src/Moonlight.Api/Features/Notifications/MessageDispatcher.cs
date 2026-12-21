@@ -53,6 +53,7 @@ public sealed class MessageDispatcher(
         ["waitlist.slot-opened"] = ("waitlist", "waiting_list_slot_opened"),
         ["review.prompt"] = ("review", "review_prompt"),
         ["recall"] = ("recall", "recall"),
+        ["payment.refunded"] = ("refund", "payment_refunded"),
     };
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;

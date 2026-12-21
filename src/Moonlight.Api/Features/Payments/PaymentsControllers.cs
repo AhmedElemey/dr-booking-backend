@@ -166,6 +166,23 @@ public class DashboardPaymentsController(PaymentService payments, PatientBalance
         Guid id,
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RefundPaymentDto? request,
         CancellationToken ct) => payments.RefundAsync(id, request?.Reason, ct);
+
+    /// <summary>
+    /// Give part of a desk payment back, with a reason the clinic admin writes. Clinic admin only (403 for reception and
+    /// for a doctor). The payment stays Paid until everything has been given back. 400 when the amount is zero or negative
+    /// or the reason is empty; 409 REFUND_EXCEEDS_PAID when the amount is more than is left on the payment or more than
+    /// was paid for the visit; 409 INVALID_TRANSITION when the payment is not Paid; 403 FEATURE_DISABLED while the switch
+    /// is off. Answers the payment with refundedEgp and remainingEgp.
+    /// </summary>
+    [HttpPost("payments/{id:guid}/partial-refund")]
+    [RequireFeature(FeatureKeys.PartialRefund)]
+    [ProducesResponseType(typeof(DashboardPaymentDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
+    public Task<DashboardPaymentDto> PartialRefund(Guid id, PartialRefundRequestDto request, CancellationToken ct) =>
+        payments.PartialRefundAsync(id, request, ct);
 }
 
 internal static class MockCheckoutPage

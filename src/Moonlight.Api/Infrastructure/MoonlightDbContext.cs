@@ -429,6 +429,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(c => c.AmountEgp).HasPrecision(12, 2);
             e.Property(c => c.Reason).HasMaxLength(500);
             e.HasIndex(c => c.PaymentId);
+            // The revenue report reads the refunds of a date range by the visit they were given back for.
+            e.HasIndex(c => c.AppointmentId);
             e.HasOne(c => c.Payment).WithMany().HasForeignKey(c => c.PaymentId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(c => c.RefundedBy).WithMany().HasForeignKey(c => c.RefundedByUserId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -759,6 +761,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<Payment>(e =>
         {
             e.Property(p => p.AmountEgp).HasPrecision(10, 2);
+            e.Property(p => p.RefundedEgp).HasPrecision(10, 2);
             e.Property(p => p.Status).HasConversion<string>().HasMaxLength(20);
             e.Property(p => p.Method).HasConversion<string>().HasMaxLength(20);
             e.Property(p => p.Kind).HasConversion<string>().HasMaxLength(20);

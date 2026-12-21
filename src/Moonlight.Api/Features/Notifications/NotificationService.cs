@@ -33,6 +33,59 @@ public sealed class NotificationService(
     public Task ReviewPromptAsync(Guid appointmentId, CancellationToken ct = default) =>
         SendAsync(appointmentId, NotificationKind.ReviewPrompt, ct);
 
+    /// <summary>
+    /// Part of a payment was given back. The patient hears it over the same channels as the other booking messages, and
+    /// the message says the amount and the clinic, never why the money went back.
+    /// </summary>
+    public async Task RefundIssuedAsync(Guid paymentId, decimal amountEgp, CancellationToken ct = default)
+    {
+        try
+        {
+            var payment = await db.Payments.AsNoTracking()
+                .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor!).ThenInclude(d => d.Clinic)
+                .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
+                .FirstOrDefaultAsync(p => p.Id == paymentId, ct);
+            if (payment is null)
+            {
+                return;
+            }
+
+            // A payment taken against the patient rather than against one visit names them in its own column.
+            var patient = payment.Appointment?.Patient
+                ?? (payment.PatientUserId is { } patientId
+                    ? await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == patientId, ct)
+                    : null);
+            if (patient is null)
+            {
+                return;
+            }
+
+            var clinic = payment.Appointment?.Slot?.Doctor?.Clinic
+                ?? await db.Clinics.AsNoTracking().FirstOrDefaultAsync(c => c.Id == payment.ClinicId, ct);
+            var english = patient.PreferredLanguage == "en";
+            var amount = amountEgp.ToString("0.00", CultureInfo.InvariantCulture);
+            var clinicName = clinic is null ? "" : (english ? clinic.NameEn : clinic.NameAr);
+            var content = new OutboundContent(
+                "payment.refunded",
+                english ? "Refund issued" : "تم استرداد مبلغ",
+                english
+                    ? $"{amount} EGP of your payment at {clinicName} was given back. Contact the clinic if you have a question."
+                    : $"تم استرداد {amount} جنيه من دفعتك في {clinicName}. لو عندك سؤال تواصل مع العيادة.",
+                new Dictionary<string, string>
+                {
+                    ["type"] = "payment.refunded",
+                    ["paymentId"] = payment.Id.ToString(),
+                    ["amountEgp"] = amount,
+                },
+                [amount, clinicName]);
+            await dispatcher.SendAsync(patient, payment.ClinicId, content, pushEnabled: true, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Failed to send the refund notification for payment {PaymentId}.", paymentId);
+        }
+    }
+
     public async Task WaitingListSlotOpenedAsync(Guid waitingListEntryId, CancellationToken ct = default)
     {
         try

@@ -16,4 +16,7 @@ public interface INotificationService
 
     /// <summary>"Rate your visit" after an appointment was completed.</summary>
     Task ReviewPromptAsync(Guid appointmentId, CancellationToken ct = default);
+
+    /// <summary>"We gave back X EGP of your payment." Sent when part of a desk payment is refunded.</summary>
+    Task RefundIssuedAsync(Guid paymentId, decimal amountEgp, CancellationToken ct = default);
 }

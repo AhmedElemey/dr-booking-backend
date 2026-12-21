@@ -113,6 +113,9 @@ public static class ErrorCodes
     /// <summary>Cash is collected at the desk once the patient is in the clinic, not against a booking nobody arrived for.</summary>
     public const string PaymentBeforeVisit = "PAYMENT_BEFORE_VISIT";
     public const string OnlineRefundDisabled = "ONLINE_REFUND_DISABLED";
+
+    /// <summary>A partial refund is never more than what is left on the payment or what was paid for that visit.</summary>
+    public const string RefundExceedsPaid = "REFUND_EXCEEDS_PAID";
     public const string VideoNotOpen = "VIDEO_NOT_OPEN";
 
     /// <summary>Access and the visit start on the appointment day, and no more than an hour before the slot.</summary>
@@ -183,6 +186,7 @@ public static class ErrorCodes
         [PaymentStillPaid] = new(409, "Visit still holds a payment", "الزيارة لسه مدفوعة", "This visit still holds a payment. Refund it first, then correct the visit to a no-show.", "الزيارة لسه مدفوعة. اعمل استرداد للدفع الأول، وبعدها صحّح الزيارة لـ«لم يحضر»."),
         [PaymentNotAllowed] = new(409, "Payment not allowed", "الدفع غير متاح", "This appointment cannot be paid online (it must be confirmed, upcoming, unpaid and have an amount due).", "لا يمكن دفع هذا الحجز إلكترونيا (يجب أن يكون مؤكدا وقادما وغير مدفوع وله مبلغ مستحق)."),
         [PaymentBeforeVisit] = new(409, "Payment not open yet", "الدفع لم يبدأ بعد", "This visit has not been checked in yet. Cash is recorded once the patient is in the clinic.", "لم يتم تسجيل وصول المريض بعد. يتم تسجيل الدفع بعد وصوله للعيادة."),
+        [RefundExceedsPaid] = new(409, "Refund is more than was paid", "المبلغ أكبر من المدفوع", "The amount is more than what is left on this payment, or more than what was paid for this visit. Lower the amount and try again.", "المبلغ أكبر من المتبقي على الدفعة أو من المدفوع للزيارة. قلّل المبلغ وحاول مرة أخرى."),
         [OnlineRefundDisabled] = new(409, "Online refund unavailable", "استرداد الدفع الأونلاين غير متاح", "Online payments are switched off for this clinic, so only a cash payment can be refunded here. Turn online payments on to refund this one.", "الدفع الأونلاين متوقف في هذه العيادة، فالمسموح استرداد دفعة كاش فقط. شغّل الدفع الأونلاين لاسترداد هذه الدفعة."),
         [VideoNotOpen] = new(409, "Video room not open", "غرفة الفيديو غير متاحة", "The video room opens 15 minutes before the visit and closes 30 minutes after it ends.", "تفتح غرفة الفيديو قبل الموعد بـ 15 دقيقة وتغلق بعد انتهائه بـ 30 دقيقة."),
         [VisitNotOpen] = new(409, "Visit not open yet", "الزيارة لم تبدأ بعد", "Access and the visit start no more than an hour before the slot.", "تسجيل الوصول وبدء الكشف متاحان قبل الموعد بساعة على الأكثر."),
