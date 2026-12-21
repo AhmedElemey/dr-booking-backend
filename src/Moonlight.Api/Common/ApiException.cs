@@ -50,6 +50,13 @@ public static class ErrorCodes
     public const string SlotTaken = "SLOT_TAKEN";
     public const string SlotUnavailable = "SLOT_UNAVAILABLE";
     public const string SlotReserved = "SLOT_RESERVED";
+
+    /// <summary>
+    /// A visit still points at the slot, whatever state the visit is in (cancelled, completed, no-show). The slot stays:
+    /// appointments.slot_id is OnDelete(Cascade), so removing it would take the visit with it, and every money view reads
+    /// a payment through its visit.
+    /// </summary>
+    public const string SlotHasVisit = "SLOT_HAS_VISIT";
     public const string SlotOverlap = "SLOT_OVERLAP";
     public const string InvalidTransition = "INVALID_TRANSITION";
     public const string CancelWindowPassed = "CANCEL_WINDOW_PASSED";
@@ -157,6 +164,7 @@ public static class ErrorCodes
         [SlotTaken] = new(409, "Slot no longer available", "الموعد لم يعد متاحا", "Someone just booked this time. Please pick another slot.", "تم حجز هذا الموعد للتو. من فضلك اختر موعدا آخر."),
         [SlotUnavailable] = new(409, "Slot unavailable", "الموعد غير متاح", "This time is in the past or too close to now to be booked.", "هذا الموعد قد مضى أو قريب جدا من الوقت الحالي."),
         [SlotReserved] = new(409, "Slot is reserved", "الموعد محجوز", "This slot has an appointment. Cancel the appointment first.", "هذا الموعد محجوز. ألغِ الحجز أولا."),
+        [SlotHasVisit] = new(409, "Slot holds a visit", "الخانة عليها زيارة", "A visit still points at this slot, so the slot cannot be deleted: deleting it would erase the visit and its payments and refunds. Only a slot with no visit at all can be removed.", "في زيارة لسه على الخانة دي، فمش ينفع تتمسح: مسحها هيمسح الزيارة ومدفوعاتها واسترداداتها. الخانة اللي مفيهاش زيارة خالص هي بس اللي تتمسح."),
         [SlotOverlap] = new(409, "Slot overlaps", "تداخل في المواعيد", "The slot overlaps another slot of this doctor.", "الموعد يتداخل مع موعد آخر لهذا الطبيب."),
         [InvalidTransition] = new(409, "Invalid status change", "تغيير حالة غير مسموح", "The appointment cannot move to that status.", "لا يمكن نقل الحجز إلى هذه الحالة."),
         [CancelWindowPassed] = new(409, "Cancellation window passed", "انتهت مهلة الإلغاء", "It is too late to change this appointment. Please call the clinic.", "فات وقت تعديل الحجز. من فضلك اتصل بالعيادة."),
