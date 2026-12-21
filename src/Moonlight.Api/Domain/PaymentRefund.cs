@@ -27,6 +27,14 @@ public class PaymentRefund
 
     public decimal AmountEgp { get; set; }
 
+    // The visit this refund was given back for. A refund of a whole payment names the payment's own visit; a partial
+    // refund names the visit the desk picked, which is what the revenue report counts the money against.
+    public Guid? AppointmentId { get; set; }
+
+    // Set when the money was refunded out of an allocation of a payment that covered more than one thing, so the part of
+    // the payment the visit was paid from is named and not only the payment.
+    public Guid? PaymentAllocationId { get; set; }
+
     public string? Reason { get; set; }
 
     public DateTime CreatedAt { get; set; }

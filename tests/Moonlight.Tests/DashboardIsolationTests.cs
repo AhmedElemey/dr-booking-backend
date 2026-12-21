@@ -153,6 +153,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "PUT /api/v1/dashboard/permissions/members/{userId}",
         "POST /api/v1/dashboard/expenses/{id}/void",
         "POST /api/v1/dashboard/payments/{id}/method",
+        // Part of a payment going back is the clinic admin's own call, closed to reception and to the visit's doctor.
+        "POST /api/v1/dashboard/payments/{id}/partial-refund",
         "POST /api/v1/dashboard/lab-orders/{id}/expense",
 
         "POST /api/v1/dashboard/inventory/items/{id}/purchase",
@@ -668,6 +670,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["POST /api/v1/dashboard/payments/{id}/method"] = s => s.PostAsync($"/api/v1/dashboard/payments/{_paymentB}/method", new { method = "Wallet" }),
             ["GET /api/v1/dashboard/settings/no-show"] = s => s.GetAsync("/api/v1/dashboard/settings/no-show"),
             ["PUT /api/v1/dashboard/settings/no-show"] = s => s.PutAsync("/api/v1/dashboard/settings/no-show", new { limit = 3, windowMonths = 6, autoBlock = false }),
+            ["POST /api/v1/dashboard/payments/{id}/partial-refund"] = s => s.PostAsync($"/api/v1/dashboard/payments/{_paymentB}/partial-refund", new { amountEgp = 1m, reason = "x" }),
 
             // insurance providers (platform-wide rows, clinic-scoped actions)
             ["GET /api/v1/dashboard/insurance-providers"] = s => s.GetAsync("/api/v1/dashboard/insurance-providers"),

@@ -7,6 +7,7 @@ using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Notifications;
 using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Features.Team;
@@ -38,11 +39,17 @@ public sealed record DashboardPaymentDto(
     string? TransactionRef = null,
     Guid? RecordedByUserId = null,
     IReadOnlyList<PaymentAllocationDto>? Allocations = null,
-    decimal CreditEgp = 0m);
+    decimal CreditEgp = 0m,
+    // What the clinic has given back of this payment, and what is left of it. A partly refunded payment stays Paid.
+    decimal RefundedEgp = 0m,
+    decimal RemainingEgp = 0m);
 
 public sealed record WebhookResultDto(bool Handled);
 
 public sealed record RefundPaymentDto(string? Reason);
+
+/// <summary>Part of a desk payment given back: the amount, the reason (required) and the visit it is for.</summary>
+public sealed record PartialRefundRequestDto(decimal? AmountEgp, string? Reason, Guid? AppointmentId);
 
 /// <summary>How the desk took the money. A body-less call still means cash, so an older client keeps working.</summary>
 public sealed record MarkPaidRequestDto(PaymentMethod? Method, string? TransactionRef);
@@ -62,6 +69,7 @@ public sealed class PaymentService(
     ClinicConfig clinic,
     Language lang,
     FeatureService features,
+    INotificationService notifications,
     TimeProvider clock,
     ILogger<PaymentService> logger)
 {
@@ -441,6 +449,9 @@ public sealed class PaymentService(
 
         await EnsureMayRefundAsync(ct);
 
+        // The whole refund is the special case of a partial one: what is still on the payment after any part given back.
+        var remaining = payment.AmountEgp - payment.RefundedEgp;
+
         // Cash never reaches the provider, so it stays refundable with the online switch off; an online refund cannot.
         if (payment.Method == PaymentMethod.Online && !features.IsEnabled(FeatureKeys.OnlinePayments, payment.ClinicId))
         {
@@ -467,13 +478,160 @@ public sealed class PaymentService(
             PaymentId = payment.Id,
             RefundedByUserId = current.Id,
             Method = payment.Method,
-            AmountEgp = payment.AmountEgp,
+            AmountEgp = remaining,
+            AppointmentId = payment.AppointmentId,
             Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
             CreatedAt = Now,
         });
         await db.SaveChangesAsync(ct);
         return ToDashboard(payment, await PatientRefAsync(payment, ct));
     }
+
+    /// <summary>
+    /// Gives part of a desk payment back: cash, InstaPay or a wallet, with a reason the clinic admin has to write. The
+    /// payment keeps its row and its amount and stays Paid until the parts add up to the whole, and only then does it
+    /// become Refunded with its RefundedAt; nothing is deleted or edited. The amount is capped twice, at what is left on
+    /// the payment and at what was paid for the visit, and the refund row names the visit and, when the payment covered
+    /// more than one thing, the allocation it came out of. The patient is told over the same channels as the other
+    /// booking messages (Ahmed, Dec 21, 2026).
+    /// </summary>
+    public async Task<DashboardPaymentDto> PartialRefundAsync(Guid paymentId, PartialRefundRequestDto request, CancellationToken ct)
+    {
+        // A partial refund is the clinic admin's own decision, not a permission the owner hands out: the money stays in
+        // the books as a paid visit that gave some of it back.
+        await scope.RequireClinicAdminAsync(ct);
+        new ValidationErrors()
+            .Require(request.AmountEgp is { } requested && requested > 0, "amountEgp", "amountEgp must be more than zero.")
+            .Require(request.AmountEgp is { } rounded && decimal.Round(rounded, 2) == rounded, "amountEgp", "amountEgp has at most two decimals.")
+            .RequireText(request.Reason, "reason", 500)
+            .ThrowIfAny();
+        var amount = request.AmountEgp!.Value;
+        var reason = request.Reason!.Trim();
+
+        // Two refunds of the same payment at the same moment must not both read the same remainder and give it back
+        // twice, so the payment's row is locked for the length of this transaction and the second call waits its turn:
+        // it then reads what the first one left and is refused if there is nothing left (Ahmed, Dec 21, 2026).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM payments WHERE id = {0} FOR UPDATE", [paymentId], ct);
+
+        var payment = await VisiblePayments()
+            .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
+            .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
+            .FirstOrDefaultAsync(p => p.Id == paymentId, ct) ?? throw ApiException.NotFound();
+
+        // Only money the desk wrote down: the provider's money is refunded through the provider, whole.
+        if (payment.Method == PaymentMethod.Online)
+        {
+            throw new ApiException(ErrorCodes.OnlineRefundDisabled, "A partial refund is for a payment recorded at the desk; an online payment is refunded whole.");
+        }
+
+        if (payment.Status != PaymentStatus.Paid)
+        {
+            throw new ApiException(ErrorCodes.InvalidTransition, $"Only a paid payment can be partly refunded (this one is {payment.Status}).");
+        }
+
+        var remainingOnPayment = payment.AmountEgp - payment.RefundedEgp;
+        if (amount > remainingOnPayment)
+        {
+            throw new ApiException(
+                ErrorCodes.RefundExceedsPaid,
+                extensions: new Dictionary<string, object?> { ["remainingEgp"] = remainingOnPayment });
+        }
+
+        // The visit the money goes back for: the one the desk named, else the payment's own visit. A visit the clinic never
+        // had is a 404, never a refund written against nothing.
+        var appointmentId = request.AppointmentId ?? payment.AppointmentId;
+        if (appointmentId is { } visit && !await scope.Appointments().AnyAsync(a => a.Id == visit, ct))
+        {
+            throw ApiException.NotFound();
+        }
+
+        if (appointmentId is { } named)
+        {
+            // What was paid for that visit, minus what has already been given back against it, is the second cap.
+            var paidForVisit = await PaidForVisitAsync(named, ct);
+            var refundedForVisit = await RefundedForVisitAsync(named, payment.ClinicId, ct);
+            var net = paidForVisit - refundedForVisit;
+            if (amount > net)
+            {
+                throw new ApiException(
+                    ErrorCodes.RefundExceedsPaid,
+                    extensions: new Dictionary<string, object?> { ["remainingEgp"] = Math.Max(0m, net) });
+            }
+        }
+
+        // When the payment was split across more than one thing, the part the visit was paid from is named on the refund.
+        Guid? allocationId = null;
+        if (appointmentId is { } allocated)
+        {
+            allocationId = await db.PaymentAllocations.AsNoTracking()
+                .Where(a => a.PaymentId == payment.Id && a.AppointmentId == allocated)
+                .Select(a => (Guid?)a.Id)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        var now = Now;
+        var before = new { refundedEgp = payment.RefundedEgp };
+        payment.RefundedEgp += amount;
+        var fullyRefunded = payment.RefundedEgp >= payment.AmountEgp;
+        if (fullyRefunded)
+        {
+            payment.Status = PaymentStatus.Refunded;
+            payment.RefundedAt = now;
+        }
+
+        db.PaymentRefunds.Add(new PaymentRefund
+        {
+            ClinicId = payment.ClinicId,
+            PaymentId = payment.Id,
+            AppointmentId = appointmentId,
+            PaymentAllocationId = allocationId,
+            RefundedByUserId = current.Id,
+            Method = payment.Method,
+            AmountEgp = amount,
+            Reason = reason,
+            CreatedAt = now,
+        });
+        db.ClinicAuditLog.Add(ClinicAudit.Record(
+            payment.ClinicId,
+            current.Id,
+            ClinicAudit.PaymentEntity,
+            payment.Id,
+            "refunded",
+            now,
+            before,
+            new { refundedEgp = payment.RefundedEgp, amountEgp = amount, appointmentId, status = payment.Status.ToString() },
+            reason));
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        // The patient hears about it the way they hear about everything else; a message that cannot go out never fails
+        // the refund.
+        await notifications.RefundIssuedAsync(payment.Id, amount, ct);
+
+        return ToDashboard(payment, await PatientRefAsync(payment, ct));
+    }
+
+    // Everything the clinic took for one visit: the payments recorded against it and the allocations of other payments
+    // that were put against it.
+    private async Task<decimal> PaidForVisitAsync(Guid appointmentId, CancellationToken ct)
+    {
+        var direct = await db.Payments.AsNoTracking()
+            .Where(p => p.AppointmentId == appointmentId && (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding))
+            .SumAsync(p => (decimal?)p.AmountEgp, ct) ?? 0m;
+        var allocated = await db.PaymentAllocations.AsNoTracking()
+            .Where(a => a.AppointmentId == appointmentId
+                && (a.Payment!.Status == PaymentStatus.Paid || a.Payment.Status == PaymentStatus.Refunding))
+            .SumAsync(a => (decimal?)a.AmountEgp, ct) ?? 0m;
+        return direct + allocated;
+    }
+
+    // What has already been given back for one visit, by the refund rows themselves: the one record of a refund, whether
+    // it was part of a payment or the whole of it.
+    private async Task<decimal> RefundedForVisitAsync(Guid appointmentId, Guid clinicId, CancellationToken ct) =>
+        await db.PaymentRefunds.AsNoTracking()
+            .Where(r => r.ClinicId == clinicId && r.AppointmentId == appointmentId)
+            .SumAsync(r => (decimal?)r.AmountEgp, ct) ?? 0m;
 
     /// <summary>
     /// A refund is the clinic's money decision, so by default it is the clinic admin's alone: reception and the visit's
@@ -550,7 +708,8 @@ public sealed class PaymentService(
                 RefundedByUserId = current.IsAuthenticated ? current.Id : null,
                 RefundedBySystem = !current.IsAuthenticated,
                 Method = payment.Method,
-                AmountEgp = payment.AmountEgp,
+                AmountEgp = payment.AmountEgp - payment.RefundedEgp,
+                AppointmentId = payment.AppointmentId,
                 Reason = "إلغاء الحجز",
                 CreatedAt = Now,
             });
@@ -585,7 +744,10 @@ public sealed class PaymentService(
         if (ok)
         {
             await db.Payments.Where(p => p.Id == paymentId && p.Status == PaymentStatus.Refunding)
-                .ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, PaymentStatus.Refunded).SetProperty(p => p.RefundedAt, now));
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, PaymentStatus.Refunded)
+                    .SetProperty(p => p.RefundedAt, now)
+                    // A whole refund gives back everything still on the payment, so the column reads as much as the amount.
+                    .SetProperty(p => p.RefundedEgp, p => p.AmountEgp));
         }
         else
         {
@@ -729,6 +891,8 @@ public sealed class PaymentService(
             p.TransactionRef,
             p.RecordedByUserId,
             allocations,
-            p.CreditEgp);
+            p.CreditEgp,
+            p.RefundedEgp,
+            p.AmountEgp - p.RefundedEgp);
     }
 }

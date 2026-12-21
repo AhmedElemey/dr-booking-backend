@@ -43,6 +43,9 @@ public static class FeatureKeys
     // rule blocks the account by itself when the count reaches the limit (Ahmed, Dec 21, 2026). Off unless the clinic
     // asks for it; the console opens it, like patientBlock.
     public const string NoShowRule = "noShowRule";
+    // Part of a desk payment refunded without reversing the whole payment (Ahmed, Dec 21, 2026). Off unless the clinic
+    // asks for it: while it is off the refund endpoint answers FEATURE_DISABLED and the whole refund works as it did.
+    public const string PartialRefund = "partialRefund";
 
     // Patient reports about a clinic. Off unless the clinic asks for it: while it is off the site and the app show no
     // report link and the POST answers FEATURE_DISABLED, and the reports already sent stay readable in the console. The
@@ -124,6 +127,7 @@ public static class FeatureKeys
         ClinicReports,
         DoctorLeave,
         NoShowRule,
+        PartialRefund,
         ClinicFinance,
         CustomPermissions,
         LabOrders,

@@ -224,6 +224,13 @@ public class Payment
     public decimal AmountEgp { get; set; }
 
     /// <summary>
+    /// The part of this payment the clinic has already given back, in EGP. A partial refund adds to it and leaves the
+    /// payment Paid; the payment becomes Refunded only when it reaches the amount, so a visit that was partly refunded
+    /// still reads as paid (Ahmed, Dec 21, 2026).
+    /// </summary>
+    public decimal RefundedEgp { get; set; }
+
+    /// <summary>
     /// The part of the amount the desk could not put against anything the patient owed: it stays with the clinic as the
     /// patient's credit and is spent by the next charge (Ahmed, Dec 19, 2026).
     /// </summary>
