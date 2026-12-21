@@ -288,6 +288,8 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         Disable(FeatureKeys.OnlinePayments);
         var paymentId = await CashPaidAsync();
 
+        // A body without a reason is not the point here: who may refund is settled before the reason is read, so the
+        // doctor is refused for the permission and not for the body.
         var refund = await DoctorSession.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund");
 
         Assert.Equal(403, refund.StatusCode);
@@ -296,9 +298,39 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         Assert.Empty(await RefundsAsync(paymentId));
 
         // The clinic admin can still refund the same payment.
-        var byAdmin = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund");
+        var byAdmin = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund", new { reason = "refunded at the desk" });
         Assert.Equal(200, byAdmin.StatusCode);
         Assert.Equal("Refunded", byAdmin["status"].GetString());
+    }
+
+    // A whole refund is logged with the reason the desk gives, so it asks for it exactly as a partial refund does
+    // (Ahmed, Dec 21, 2026): 400 without one, and nothing about the payment moves.
+    [Fact]
+    public async Task A_whole_refund_needs_a_reason_like_a_partial_one()
+    {
+        Disable(FeatureKeys.OnlinePayments);
+        var paymentId = await CashPaidAsync();
+
+        var withoutReason = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund");
+
+        Assert.Equal(400, withoutReason.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", withoutReason.Code);
+        Assert.True(withoutReason.Body.GetProperty("errors").TryGetProperty("reason", out _), "the reason field carries the problem");
+        Assert.Equal(PaymentStatus.Paid, (await PaymentAsync(paymentId)).Status);
+        Assert.Empty(await RefundsAsync(paymentId));
+
+        // Whitespace is no reason either.
+        var blank = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund", new { reason = "   " });
+        Assert.Equal(400, blank.StatusCode);
+        Assert.Empty(await RefundsAsync(paymentId));
+
+        // With one, the refund lands and the audit row keeps the words, trimmed.
+        var refunded = await ClinicAdmin.PostAsync($"/api/v1/dashboard/payments/{paymentId}/refund", new { reason = "  wrong patient  " });
+        Assert.Equal(200, refunded.StatusCode);
+        Assert.Equal("Refunded", refunded["status"].GetString());
+        var audit = Assert.Single(await RefundsAsync(paymentId));
+        Assert.Equal("wrong patient", audit.Reason);
+        Assert.Equal(300m, audit.AmountEgp);
     }
 
     [Fact]
