@@ -253,6 +253,7 @@ public sealed class AppointmentService(
         // shape pulled every column of eight tables, four statements a request (Ahmed, Dec 20, 2026).
         var rows = await AppointmentMapper.ToDashboardRows(ordered.Skip(page.Skip).Take(page.PageSize), mapper.English).ToListAsync(ct);
         var payments = await PaymentSnapshotsAsync(rows.Select(r => r.Id).ToList(), ct);
+        var blocked = await BlockedPatientsAsync(rows.Select(r => r.PatientId).Distinct().ToList(), ct);
         var pageMs = Stopwatch.GetElapsedTime(pageStarted).TotalMilliseconds;
         // A page that came back with rows, but not a full page, is the last one: there is nothing after it, so the total
         // is where it ends and the count is not asked for at all. An empty page is not that case: it can be a page past
@@ -268,7 +269,7 @@ public sealed class AppointmentService(
         }
 
         return new PagedResult<DashboardAppointmentDto>(
-            rows.Select(r => mapper.ToDashboardDto(r, payments.GetValueOrDefault(r.Id, AppointmentPayments.None))).ToList(),
+            rows.Select(r => mapper.ToDashboardDto(r, payments.GetValueOrDefault(r.Id, AppointmentPayments.None), blocked.Contains(r.PatientId))).ToList(),
             page.Page,
             page.PageSize,
             total);
@@ -277,6 +278,21 @@ public sealed class AppointmentService(
     // The total, for the one case that still needs it: a page that came back full, where there may be more after it. It
     // carries exactly the page's own filters, so it reads the same rows the page reads.
     private static Task<int> CountAsync(IQueryable<Appointment> query, CancellationToken ct) => query.CountAsync(ct);
+
+    // The patients on this page the clinic has blocked, in one more query and only while its block switch is on: the
+    // agenda marks their rows and never carries the reason, which is the admin's to read (Ahmed, Dec 21, 2026).
+    private async Task<HashSet<Guid>> BlockedPatientsAsync(IReadOnlyCollection<Guid> patientIds, CancellationToken ct)
+    {
+        if (patientIds.Count == 0 || !features.IsEnabled(FeatureKeys.PatientBlock))
+        {
+            return [];
+        }
+
+        return (await db.PatientClinicBlocks.AsNoTracking()
+            .Where(b => b.ClinicId == scope.ClinicId && b.IsActive && patientIds.Contains(b.PatientUserId))
+            .Select(b => b.PatientUserId)
+            .ToListAsync(ct)).ToHashSet();
+    }
 
     // The payment figures of one page of visits, in one round trip: the visits' payments and the allocations that paid
     // them, unioned and added up here rather than in two more statements.
