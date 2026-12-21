@@ -221,11 +221,22 @@ public sealed class SlotService(
 
         EnsureNotStarted(slot);
 
-        // Conditional delete: a booking that lands between the read and here keeps the slot.
-        var deleted = await db.Slots.Where(s => s.Id == slotId && s.Status != SlotStatus.Reserved).ExecuteDeleteAsync(ct);
+        // A visit keeps its slot, whatever state the visit is in. appointments.slot_id is OnDelete(Cascade), so removing
+        // the slot takes the visit with it, and every money view reads a payment through its visit: the payment, its
+        // refunds and its place in the revenue report would leave the books with the slot (Ahmed, Dec 21, 2026).
+        if (await db.Appointments.AnyAsync(a => a.SlotId == slotId, ct))
+        {
+            throw new ApiException(ErrorCodes.SlotHasVisit);
+        }
+
+        // Conditional delete: a booking, or a visit, that lands between the read and here keeps the slot.
+        var deleted = await db.Slots
+            .Where(s => s.Id == slotId && s.Status != SlotStatus.Reserved && !db.Appointments.Any(a => a.SlotId == s.Id))
+            .ExecuteDeleteAsync(ct);
         if (deleted == 0)
         {
-            throw new ApiException(ErrorCodes.SlotReserved);
+            var hasVisit = await db.Appointments.AnyAsync(a => a.SlotId == slotId, ct);
+            throw new ApiException(hasVisit ? ErrorCodes.SlotHasVisit : ErrorCodes.SlotReserved);
         }
     }
 
@@ -244,8 +255,14 @@ public sealed class SlotService(
         var inRange = db.Slots.Where(s => s.DoctorId == doctorId && s.StartsAt >= lower && s.StartsAt < end);
 
         var skippedReserved = await inRange.CountAsync(s => s.Status == SlotStatus.Reserved, ct);
-        var deleted = await inRange.Where(s => s.Status != SlotStatus.Reserved).ExecuteDeleteAsync(ct);
-        return new DeleteSlotsResultDto(deleted, skippedReserved);
+        // A slot a visit still points at is kept, like a reserved one: deleting it would cascade the visit away, and its
+        // payments and refunds with it. The answer says how many slots each reason kept (Ahmed, Dec 21, 2026).
+        var skippedWithVisit = await inRange.CountAsync(
+            s => s.Status != SlotStatus.Reserved && db.Appointments.Any(a => a.SlotId == s.Id), ct);
+        var deleted = await inRange
+            .Where(s => s.Status != SlotStatus.Reserved && !db.Appointments.Any(a => a.SlotId == s.Id))
+            .ExecuteDeleteAsync(ct);
+        return new DeleteSlotsResultDto(deleted, skippedReserved, skippedWithVisit);
     }
 
     private async Task<(Doctor Doctor, Slot Slot)> LoadAsync(Guid doctorId, Guid slotId, CancellationToken ct)
