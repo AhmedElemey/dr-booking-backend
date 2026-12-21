@@ -33,6 +33,23 @@ public class QueueTests(PostgresFixture db) : Phase2TestBase(db, new Dictionary<
         return (id, patient);
     }
 
+    // A blocked account still has its visit in the queue, and the desk sees the mark before it takes the next booking
+    // from them: the row carries the flag, and the reason stays with the admin (Ahmed, Dec 21, 2026).
+    [Fact]
+    public async Task The_queue_marks_a_blocked_patient()
+    {
+        Enable(FeatureKeys.LiveQueue, FeatureKeys.PatientBlock);
+        var (id, patient) = await BookedTodayAsync(TimeSpan.FromHours(2));
+        var blocked = await ClinicAdmin.PostAsync($"/api/v1/dashboard/patient-blocks/{patient.User!.Id}", new { reason = "إساءة للموظفين" });
+        Assert.Equal(201, blocked.StatusCode);
+
+        var queue = await Staff.GetAsync(QueueUrl);
+        Assert.Equal(200, queue.StatusCode);
+        var row = queue.Body.EnumerateArray().Single(e => e.GetProperty("appointment").GetProperty("id").GetGuid() == id);
+        Assert.True(row.GetProperty("appointment").GetProperty("blocked").GetBoolean());
+        Assert.DoesNotContain("reason", row.GetProperty("appointment").EnumerateObject().Select(f => f.Name));
+    }
+
     [Fact]
     public async Task Check_in_more_than_an_hour_before_the_slot_is_refused()
     {
