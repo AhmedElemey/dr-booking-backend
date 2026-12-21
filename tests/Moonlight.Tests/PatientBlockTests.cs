@@ -194,14 +194,19 @@ public class PatientBlockTests(PostgresFixture db) : Phase2TestBase(db)
         var otherDoctor = await World.NewDoctorAsync(otherClinic);
         var otherAdmin = await World.LoginAsync(await World.NewStaffAsync(otherClinic, isAdmin: true));
 
-        // The block belongs to the first clinic: the same account books the other clinic normally.
-        var otherSlot = await World.NewSlotAsync(otherDoctor, TimeSpan.FromDays(3));
-        Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = otherSlot.Id })).StatusCode);
-
-        // And the other clinic's admin can neither see nor touch a block it never made.
+        // Before this patient is one of its own, the other clinic can neither see nor touch a block it never made.
         Assert.Equal(404, (await otherAdmin.GetAsync($"{Blocks}/{patient.User!.Id}")).StatusCode);
         Assert.Equal(404, (await otherAdmin.PostAsync($"{Blocks}/{patient.User!.Id}", new { reason = "x" })).StatusCode);
         Assert.Equal(404, (await otherAdmin.PostAsync($"{Blocks}/{patient.User!.Id}/unblock", new { })).StatusCode);
+
+        // The block belongs to the first clinic: the same account books the other clinic's slot normally.
+        var otherSlot = await World.NewSlotAsync(otherDoctor, TimeSpan.FromDays(3));
+        Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = otherSlot.Id })).StatusCode);
+
+        // And the clinic that has now seen the patient reads no block of its own for them.
+        var seen = await otherAdmin.GetAsync($"{Blocks}/{patient.User!.Id}");
+        Assert.Equal(200, seen.StatusCode);
+        Assert.False(seen["blocked"].GetBoolean());
     }
 
     [Fact]
