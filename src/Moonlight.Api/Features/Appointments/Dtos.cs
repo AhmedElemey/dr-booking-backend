@@ -100,7 +100,10 @@ public sealed record DashboardAppointmentDto(
     DateTime? CheckedInAt = null,
     DateTime? StartedAt = null,
     NoShowReason? NoShowReason = null,
-    string? NoShowNote = null);
+    string? NoShowNote = null,
+    // The clinic has this patient blocked right now, and its block switch is on: the agenda and the patient list mark the
+    // row. The reason is the admin's to read and is never part of this shape (Ahmed, Dec 21, 2026).
+    bool Blocked = false);
 
 public sealed record DashboardBookAppointmentDto(
     Guid? SlotId,
