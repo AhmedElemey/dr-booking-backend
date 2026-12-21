@@ -1,3 +1,4 @@
+using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
 
 namespace Moonlight.Tests;
@@ -199,7 +200,6 @@ public class FeatureOffTests(PostgresFixture db) : Phase2TestBase(db)
             slotId = slot.Id,
             familyMemberId = Guid.NewGuid(),
             couponCode = "NOPE",
-            mode = "Video",
             insurance = new { providerId = Guid.NewGuid(), memberNumber = "1" },
         });
 
@@ -207,6 +207,23 @@ public class FeatureOffTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal("InPerson", response["mode"].GetString());
         Assert.Equal(JsonValueKindNull, response["familyMember"].ValueKind);
         Assert.Equal(0m, response["discountEgp"].GetDecimal());
+    }
+
+    // Video is the one booking field a switched-off feature refuses instead of ignoring: the patient asked for a video
+    // consultation, so he is told the clinic does not offer it rather than being booked as an in-person visit he will not
+    // attend (Ahmed, Dec 21, 2026).
+    [Fact]
+    public async Task A_video_booking_is_refused_while_the_video_switch_is_off()
+    {
+        var patient = await World.NewPatientAsync();
+        var slot = await SlotAsync(TimeSpan.FromDays(2));
+
+        var response = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, mode = "Video" });
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", response.Code);
+        Assert.Equal(FeatureKeys.VideoConsultation, response["feature"].GetString());
+        Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(slot.Id));
     }
 
     private const System.Text.Json.JsonValueKind JsonValueKindNull = System.Text.Json.JsonValueKind.Null;

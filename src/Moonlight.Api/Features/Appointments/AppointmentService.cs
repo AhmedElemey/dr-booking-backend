@@ -1139,7 +1139,8 @@ public sealed class AppointmentService(
         }
     }
 
-    // Validates the feature-gated booking fields. Fields of a feature that is switched off are ignored, never rejected.
+    // Validates the feature-gated booking fields. Fields of a feature that is switched off are ignored, never rejected,
+    // except the appointment mode: a video booking is refused while the switch is off, never turned into an in-person one.
     private async Task<BookingExtras> BuildExtrasAsync(Slot slot, Service? service, Guid patientId, BookAppointmentDto request, CancellationToken ct)
     {
         var doctor = await db.Doctors.AsNoTracking().Include(d => d.Clinic).FirstAsync(d => d.Id == slot.DoctorId, ct);
@@ -1155,9 +1156,14 @@ public sealed class AppointmentService(
             familyMemberId = memberId;
         }
 
+        // A video booking is the one feature field that is refused rather than ignored while its switch is off: the patient
+        // asked for a video consultation, and a quiet in-person booking would put him in the clinic's queue for a visit he
+        // is not coming to. It answers the same 403 FEATURE_DISABLED as every other switched-off feature, with the key in
+        // `feature` (Ahmed, Dec 21, 2026).
         var mode = AppointmentMode.InPerson;
-        if (features.IsEnabled(FeatureKeys.VideoConsultation) && request.Mode == AppointmentMode.Video)
+        if (request.Mode == AppointmentMode.Video)
         {
+            features.Require(FeatureKeys.VideoConsultation, doctor.ClinicId);
             if (!doctor.OffersVideo)
             {
                 throw ApiException.Unprocessable("mode", "This doctor does not offer video consultations.");
