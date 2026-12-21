@@ -99,7 +99,9 @@ public sealed class PendingExpiryProcessor(
                 }
             }
 
-            await notifications.AppointmentCancelledByClinicAsync(id, ct);
+            // The request was never confirmed, so the patient is told the clinic did not take it rather than that an
+            // appointment was cancelled (Ahmed, Dec 21, 2026).
+            await notifications.AppointmentDeclinedAsync(id, ct);
             expired++;
         }
 

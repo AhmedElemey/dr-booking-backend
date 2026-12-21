@@ -52,6 +52,8 @@ public class PendingApprovalTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(AppointmentStatus.Cancelled, appointment.Status);
         Assert.Equal(CancelledBy.Clinic, appointment.CancelledBy);
         Assert.Equal(before + 1, Factory.Push.Sent.Count);
+        // The unanswered request is told the clinic did not take it, not that an appointment was cancelled.
+        Assert.Equal("appointment.declined", Factory.Push.Sent[^1].Message.Data["type"]);
 
         // A second run does not expire it again or notify twice.
         await ExpireAsync();
@@ -195,8 +197,10 @@ public class PendingApprovalTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(arabicId)}/reject", new { reason = "مفيش مكان" })).StatusCode);
         var (_, arabic) = Factory.Push.Sent[^1];
         Assert.Equal("appointment.declined", arabic.Data["type"]);
-        Assert.Equal("العيادة ما قبلتش الحجز", arabic.Title);
-        Assert.Contains("مفيش موعد مؤكد اتلغى", arabic.Body);
+        Assert.Equal("لم تقبل العيادة الحجز", arabic.Title);
+        Assert.Contains("كان الحجز بانتظار تأكيد العيادة، لذلك لم يُلغَ أي موعد مؤكد", arabic.Body);
+        Assert.Contains("اضغط لحجز موعد آخر", arabic.Body);
+        Assert.DoesNotContain("ألغت العيادة", arabic.Title);
     }
 
     [Fact]
