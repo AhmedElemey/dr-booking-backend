@@ -442,6 +442,13 @@ public sealed class PaymentService(
     public async Task<DashboardPaymentDto> RefundAsync(Guid paymentId, string? reason, CancellationToken ct)
     {
         new ValidationErrors().RequireText(reason, "reason", 500, required: false).ThrowIfAny();
+
+        // A whole refund racing a partial one on the same payment must not both read the same remainder and each write a
+        // refund row from it, so the payment's row is locked for the length of this transaction, exactly as the partial
+        // refund does: the second call waits its turn, then reads what the first one left (Ahmed, Dec 21, 2026).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM payments WHERE id = {0} FOR UPDATE", [paymentId], ct);
+
         var payment = await VisiblePayments()
             .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
             .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
@@ -450,6 +457,7 @@ public sealed class PaymentService(
         await EnsureMayRefundAsync(ct);
 
         // The whole refund is the special case of a partial one: what is still on the payment after any part given back.
+        // Read under the lock, so a part given back a moment ago is already off it.
         var remaining = payment.AmountEgp - payment.RefundedEgp;
 
         // Cash never reaches the provider, so it stays refundable with the online switch off; an online refund cannot.
@@ -484,6 +492,7 @@ public sealed class PaymentService(
             CreatedAt = Now,
         });
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return ToDashboard(payment, await PatientRefAsync(payment, ct));
     }
 
