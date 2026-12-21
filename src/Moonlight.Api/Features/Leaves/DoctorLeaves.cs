@@ -289,6 +289,7 @@ public sealed class DoctorLeaveService(
     {
         await scope.RequireClinicAdminAsync(ct);
         var doctor = await scope.RequireDoctorAsync(doctorId, ct);
+        features.Require(FeatureKeys.DoctorLeave, doctor.ClinicId);
         var leave = await db.DoctorLeaves.AsNoTracking()
             .FirstOrDefaultAsync(l => l.Id == leaveId && l.DoctorId == doctorId && l.ClinicId == doctor.ClinicId, ct)
             ?? throw ApiException.NotFound();
@@ -305,6 +306,9 @@ public sealed class DoctorLeaveService(
 
     // The clinic admin works every doctor's leaves; a doctor works his own. Reception reads the calendar but not this,
     // so the role is checked before the id: a refused caller learns nothing from a 404.
+    // The switch is read last, once the doctor is scoped to the caller's clinic: another clinic's doctor answers 404
+    // like every other route instead of FEATURE_DISABLED, and only the clinic's own doctor answers the switch
+    // (Ahmed, Dec 21, 2026).
     private async Task<Doctor> RequireAccessAsync(Guid doctorId, CancellationToken ct)
     {
         var actsAsDoctor = scope.IsDoctor && !scope.IsClinicAdmin;
@@ -313,7 +317,9 @@ public sealed class DoctorLeaveService(
             await scope.RequireClinicAdminAsync(ct);
         }
 
-        return await scope.RequireDoctorAsync(doctorId, ct);
+        var doctor = await scope.RequireDoctorAsync(doctorId, ct);
+        features.Require(FeatureKeys.DoctorLeave, doctor.ClinicId);
+        return doctor;
     }
 
     private static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -335,7 +341,6 @@ public sealed class DoctorLeaveService(
 [ApiController]
 [Route("api/v1/dashboard/doctors/{doctorId:guid}/leaves")]
 [Authorize(Roles = Roles.Dashboard)]
-[RequireFeature(FeatureKeys.DoctorLeave)]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]

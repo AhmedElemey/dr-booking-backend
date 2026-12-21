@@ -112,6 +112,28 @@ public class DoctorLeaveTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(404, (await LeaveAsync(ClinicAdmin, foreign.Id, from, to)).StatusCode);
     }
 
+    // The switch is the clinic's own, so it is read only for the clinic's own doctor: another clinic's doctor is not
+    // found even while the switch is off, and only the clinic's own doctor answers FEATURE_DISABLED (Ahmed, Dec 21, 2026).
+    [Fact]
+    public async Task Another_clinics_doctor_is_not_found_while_the_switch_is_off()
+    {
+        Disable(FeatureKeys.DoctorLeave);
+        var elsewhere = await World.NewClinicAsync("Elsewhere");
+        var foreign = await World.NewDoctorAsync(elsewhere);
+
+        var list = await ClinicAdmin.GetAsync(Leaves(foreign.Id));
+        Assert.Equal(404, list.StatusCode);
+
+        var create = await LeaveAsync(ClinicAdmin, foreign.Id, await DayAsync(3), await DayAsync(4));
+        Assert.Equal(404, create.StatusCode);
+
+        // The clinic's own doctor still answers the switch, which is what the switch is for.
+        var own = await ClinicAdmin.GetAsync(Leaves(Doctor.Id));
+        Assert.Equal(403, own.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", own.Code);
+        Assert.Equal(403, (await LeaveAsync(ClinicAdmin, Doctor.Id, await DayAsync(3), await DayAsync(4))).StatusCode);
+    }
+
     [Fact]
     public async Task The_clinic_list_shows_every_doctors_leave_to_the_admin_only()
     {
