@@ -10,6 +10,7 @@
   "website": { "domain": "drbooking.example" },
   "mobile": { "androidApplicationId": "com.drbooking.app", "iosBundleId": "com.drbooking.app" },
   "features": {
+    "clinicReports": false,
     "mobileApp": true,
     "website": true,
     "guestBrowsing": true,

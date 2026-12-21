@@ -231,6 +231,7 @@ public static class ServiceRegistration
         services.AddScoped<TemplateService>();
         services.AddScoped<WaitingListService>();
         services.AddScoped<Moonlight.Api.Features.PatientBlocks.PatientBlockService>();
+        services.AddScoped<Moonlight.Api.Features.ClinicReports.ClinicReportService>();
         services.AddScoped<Moonlight.Api.Features.ClinicSettings.ClinicFeatureService>();
         services.AddScoped<Moonlight.Api.Features.LabOrders.LabOrderService>();
 
@@ -330,6 +331,7 @@ public static class ServiceRegistration
         services.AddScoped<PlatformAdminService>();
         services.AddScoped<AuditLog>();
         services.AddScoped<HomeOfferAdminService>();
+        services.AddScoped<Moonlight.Api.Console.Features.Reports.ClinicReportAdminService>();
         services.AddScoped<HomeOfferBannerService>();
         services.AddScoped<PlatformCouponAdminService>();
         services.AddAuthentication().AddJwtBearer(ConsoleOptions.Scheme);

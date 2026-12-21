@@ -91,7 +91,8 @@ public sealed class CatalogService(
             clinic.Timezone,
             clinic.LogoUrl,
             clinic.CoverImageUrl,
-            doctors);
+            doctors,
+            features.IsEnabled(FeatureKeys.ClinicReports, clinic.Id));
     }
 
     public async Task<PagedResult<DoctorSummaryDto>> SearchDoctorsAsync(

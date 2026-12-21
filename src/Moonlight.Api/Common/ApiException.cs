@@ -82,6 +82,12 @@ public static class ErrorCodes
 
     /// <summary>The patient is already blocked at this clinic, so the block is not written twice.</summary>
     public const string PatientAlreadyBlocked = "PATIENT_ALREADY_BLOCKED";
+
+    /// <summary>The patient already reported this clinic this week: one report per patient per clinic per week.</summary>
+    public const string ReportAlreadySent = "REPORT_ALREADY_SENT";
+
+    /// <summary>The account reached the five reports a day the platform accepts from it, across every clinic.</summary>
+    public const string ReportDailyLimit = "REPORT_DAILY_LIMIT";
     public const string RateLimited = "RATE_LIMITED";
     public const string InternalError = "INTERNAL_ERROR";
     public const string ClinicClosed = "CLINIC_CLOSED";
@@ -154,6 +160,8 @@ public static class ErrorCodes
         [BookingUnavailable] = new(403, "Booking not available", "الحجز غير متاح", "Booking is not available at this clinic right now. You can contact the clinic or try another clinic.", "الحجز مش متاح في العيادة دي دلوقتي. تقدر تتواصل مع العيادة أو تجرّب عيادة تانية."),
         [PatientBlockedAtClinic] = new(409, "Patient is blocked here", "المريض محظور في العيادة", "This patient is blocked at this clinic, so a new booking cannot be made here. Lift the block first.", "المريض محظور في العيادة دي، فمش ينفع يتعمل حجز جديد هنا. فك الحظر الأول."),
         [PatientAlreadyBlocked] = new(409, "Already blocked", "المريض محظور بالفعل", "This patient is already blocked at this clinic.", "المريض محظور في العيادة دي بالفعل."),
+        [ReportAlreadySent] = new(409, "Report already sent", "البلاغ اتبعت بالفعل", "You have already reported this clinic this week. It is one report per clinic per week.", "أنت بلّغت عن العيادة دي الأسبوع ده بالفعل. البلاغ مرة واحدة لكل عيادة في الأسبوع."),
+        [ReportDailyLimit] = new(429, "Too many reports today", "بلاغات كثيرة النهارده", "You have sent five reports today. You can report again tomorrow.", "أرسلت خمس بلاغات النهارده. تقدر تبلّغ تاني بكره."),
         [RateLimited] = new(429, "Too many requests", "طلبات كثيرة", "Too many requests. Please try again later.", "طلبات كثيرة جدا. حاول مرة أخرى لاحقا."),
         [ClinicClosed] = new(409, "Clinic closed", "العيادة مغلقة", "The clinic is closed on this date. Please pick another day.", "العيادة مغلقة في هذا اليوم. من فضلك اختر يوما آخر."),
         [CouponInvalid] = new(422, "Coupon not valid", "الكوبون غير صالح", "This coupon cannot be applied to the booking.", "لا يمكن تطبيق هذا الكوبون على الحجز."),
