@@ -120,7 +120,16 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
                 || await db.PatientRecordEntries.IgnoreQueryFilters().AnyAsync(r => r.PatientUserId == id || r.AuthorUserId == id, ct)
                 || await db.ToothEntries.IgnoreQueryFilters().AnyAsync(r => r.PatientUserId == id || r.AuthorUserId == id, ct)
                 || await db.MedicalRecordAccesses.IgnoreQueryFilters().AnyAsync(a => a.PatientUserId == id || a.ActorUserId == id, ct)
-                || await db.Memberships.AnyAsync(m => m.UserId == id, ct))
+                || await db.Memberships.AnyAsync(m => m.UserId == id, ct)
+                // Money is never deleted with the account. A desk payment that sits on the patient rather than on one visit
+                // has no appointment to be found through, and it would be left behind pointing at a user that no longer
+                // exists (Ahmed, Dec 22, 2026).
+                || await db.Payments.IgnoreQueryFilters().AnyAsync(p => p.PatientUserId == id && p.AppointmentId == null, ct)
+                // A plan payment is money the clinic took, whatever its state, and the plan cascade would delete it.
+                || await db.TreatmentPlanPayments.IgnoreQueryFilters().AnyAsync(p => p.Installment!.Plan!.PatientUserId == id, ct)
+                // A plan is part of the patient's medical file and dies with the account, so it keeps the account here even
+                // with no money on it.
+                || await db.TreatmentPlans.IgnoreQueryFilters().AnyAsync(p => p.PatientUserId == id, ct))
             {
                 throw new ApiException(ErrorCodes.AccountDeleteRequiresSupport);
             }
