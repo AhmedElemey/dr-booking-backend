@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Moonlight.Api.Features.Dashboard;
 
 public sealed record ManagedDoctorDto(
@@ -19,19 +21,25 @@ public sealed record ManagedDoctorDto(
     IReadOnlyList<Features.Insurance.InsuranceProviderRefDto> InsuranceProviders,
     bool ShowPrices);
 
+/// <summary>
+/// One doctor edit as the body carries it. Every field is read as the raw JSON it arrived as, so the service can tell a
+/// field the body left out (which keeps its stored value) from a field it sent as null (which clears a nullable column).
+/// A partial body is a normal edit: the dashboard sends the whole row, and a client that sends one field changes that one
+/// field only (Ahmed, Dec 21, 2026).
+/// </summary>
 public sealed record UpdateDoctorDto(
-    string? NameAr,
-    string? NameEn,
-    string? BioAr,
-    string? BioEn,
-    int? YearsExperience,
-    decimal? ConsultationFeeEgp,
-    Guid? SpecialtyId,
-    bool? IsPublished,
-    bool? OffersVideo = null,
+    JsonElement NameAr,
+    JsonElement NameEn,
+    JsonElement BioAr,
+    JsonElement BioEn,
+    JsonElement YearsExperience,
+    JsonElement ConsultationFeeEgp,
+    JsonElement SpecialtyId,
+    JsonElement IsPublished,
+    JsonElement OffersVideo = default,
     // His own switch: the doctor sets it himself, and the clinic admin may set it for any doctor of the clinic.
     // Reception may not touch it.
-    bool? ShowPrices = null);
+    JsonElement ShowPrices = default);
 
 /// <summary>
 /// A doctor the clinic admin adds to his own clinic from the dashboard: the phone number decides whether this is a new
