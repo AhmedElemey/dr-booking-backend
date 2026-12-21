@@ -90,16 +90,29 @@ public class PatientBlockTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
-    public async Task Rescheduling_an_existing_booking_stays_allowed_and_the_waiting_list_refuses()
+    public async Task Rescheduling_is_refused_too_and_the_waiting_list_refuses()
     {
-        Enable(FeatureKeys.PatientBlock, FeatureKeys.WaitingList);
+        Enable(FeatureKeys.PatientBlock, FeatureKeys.WaitingList, FeatureKeys.PatientSelfService);
         var patient = await World.NewPatientAsync();
         var kept = await World.BookAsync(patient, await LocalSlotAsync(2, 9));
+        var keptSlotId = (await AppointmentAsync(kept)).SlotId;
         Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
 
-        // Moving a booking the patient already has is not a new booking, so it still works.
-        var moved = await ClinicAdmin.PostAsync($"{Dash(kept)}/reschedule", new { slotId = (await LocalSlotAsync(3, 9)).Id });
-        Assert.Equal(200, moved.StatusCode);
+        // The block covers the visit the account already has, not only the next one: the desk's reschedule is refused
+        // with the code that tells reception the account is blocked (Ahmed, Dec 21, 2026).
+        var deskMove = await ClinicAdmin.PostAsync($"{Dash(kept)}/reschedule", new { slotId = (await LocalSlotAsync(3, 9)).Id });
+        Assert.Equal(409, deskMove.StatusCode);
+        Assert.Equal("PATIENT_BLOCKED_AT_CLINIC", deskMove.Code);
+
+        // The patient's own reschedule gets the booking's generic code, which says nothing about a block.
+        var patientMove = await patient.PostAsync($"{Patient(kept)}/reschedule", new { slotId = (await LocalSlotAsync(4, 9)).Id });
+        Assert.Equal(403, patientMove.StatusCode);
+        Assert.Equal("BOOKING_UNAVAILABLE", patientMove.Code);
+
+        // The booking itself is left where it was: cancelling it is the clinic's call.
+        var unchanged = await AppointmentAsync(kept);
+        Assert.Equal(AppointmentStatus.Confirmed, unchanged.Status);
+        Assert.Equal(keptSlotId, unchanged.SlotId);
 
         // Waiting for a slot at the clinic that blocked the account is refused with the same generic code.
         var joined = await patient.PostAsync("/api/v1/waiting-list", new { doctorId = Doctor.Id, date = Today(Now).AddDays(10).ToString("yyyy-MM-dd") });
