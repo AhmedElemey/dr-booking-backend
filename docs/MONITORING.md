@@ -48,6 +48,6 @@ The body below is the details endpoint's:
 
 - `sinceStart`: 5xx responses this host has produced since it started.
 - `lastHour`: 5xx responses in the rolling hour, kept in 60 one-minute slots that are reused as their minute passes, so the window needs no timers.
-- Counted are responses that end in a 5xx status, including ones that threw and were turned into a 500 by the exception handler. 2xx and 4xx are not counted, and the counting happens after the response is written, so a failing request's own body reports the count from before it.
+- Counted are responses that end in a 5xx status, including ones that threw and were turned into a 500 by the exception handler, and the 503 `SERVICE_BUSY` a database timeout answers with. 2xx and 4xx are not counted, and the counting happens after the response is written, so a failing request's own body reports the count from before it.
 
 Both numbers live in memory and reset when the host restarts, which on the free plan includes every sleep. They are a smoke signal for "errors since this instance started", not an audit trail; the durable record is the alert issue plus the workflow history.
