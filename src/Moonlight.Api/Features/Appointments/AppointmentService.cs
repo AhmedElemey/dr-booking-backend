@@ -632,6 +632,15 @@ public sealed class AppointmentService(
             CreatedAt = Now,
         });
         await SaveTransitionAsync(ct);
+
+        // A correction into a no-show feeds the clinic's rule exactly like a no-show recorded at the desk: the count reads
+        // every NoShow visit, and the automatic block has to fire on this path too (Ahmed, Dec 21, 2026). The rule runs
+        // after the visit is saved, so a rule that cannot write its block never turns the correction into a failure.
+        if (to == AppointmentStatus.NoShow)
+        {
+            await ApplyNoShowRuleAsync(appointment, ct);
+        }
+
         return await GetDashboardAsync(id, ct);
     }
 

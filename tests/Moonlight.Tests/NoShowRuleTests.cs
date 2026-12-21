@@ -185,6 +185,34 @@ public class NoShowRuleTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_correction_into_a_no_show_feeds_the_rule_like_a_no_show_at_the_desk()
+    {
+        Enable(FeatureKeys.NoShowRule, FeatureKeys.PatientBlock, FeatureKeys.PatientRecords);
+        await SetRuleAsync(limit: 2, windowMonths: 6, autoBlock: true);
+        var patient = await World.NewPatientAsync();
+        await VisitAsync(patient, 30, AppointmentStatus.NoShow);
+
+        // The desk closed the visit as completed, then corrected it to a no-show: that is the second one, and it has to
+        // count and block exactly like a visit the desk closed as a no-show itself.
+        var (id, _, _) = await CompletedVisitAsync(patient);
+        var corrected = await ClinicAdmin.PostAsync($"{Dash(id)}/correct-status", new { toStatus = "NoShow", reason = "the patient never came" });
+        Assert.Equal(200, corrected.StatusCode);
+
+        var block = await BlockAsync(patient.User!.Id);
+        Assert.NotNull(block);
+        Assert.True(block!.IsActive);
+        Assert.Equal(PatientBlockSource.AutoNoShow, block.Source);
+        Assert.Equal("غياب متكرر: 2 في آخر 6 شهور", block.Reason);
+        Assert.Single(await AuditAsync(patient.User!.Id));
+
+        // And the patient file counts the corrected visit with the others.
+        var file = await ClinicAdmin.GetAsync($"{Patients}/{patient.User!.Id}");
+        Assert.Equal(200, file.StatusCode);
+        Assert.Equal(2, IntOrNull(file.Body, "noShowInWindow"));
+        Assert.True(BoolOrNull(file.Body, "noShowAlert"));
+    }
+
+    [Fact]
     public async Task The_rule_writes_no_second_block_while_the_block_is_active()
     {
         Enable(FeatureKeys.NoShowRule, FeatureKeys.PatientBlock, FeatureKeys.PatientRecords);
