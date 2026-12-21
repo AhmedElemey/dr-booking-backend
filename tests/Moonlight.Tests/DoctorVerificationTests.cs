@@ -126,6 +126,32 @@ public class DoctorVerificationTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task Two_uploads_for_the_same_doctor_at_once_answer_409_not_500()
+    {
+        Enable(FeatureKeys.DoctorVerification);
+
+        // Both requests can pass the "is anything pending" check before either row lands, so the database is what decides:
+        // the one that loses has to read the same 409 as a doctor who sends his papers while the first is still waiting,
+        // never a 500 (Ahmed, Dec 21, 2026).
+        var results = await Task.WhenAll(Enumerable.Range(0, 4)
+            .Select(_ => Task.Run(() => SubmitAsync(ClinicAdmin, Papers(Doctor.Id)))));
+
+        Assert.Single(results.Where(r => r.StatusCode == 200));
+        var refused = results.Where(r => r.StatusCode != 200).ToList();
+        Assert.Equal(3, refused.Count);
+        Assert.All(refused, r =>
+        {
+            Assert.Equal(409, r.StatusCode);
+            Assert.Equal("DOCTOR_VERIFICATION_PENDING", r.Code);
+        });
+
+        // One submission stands, and it is the one that answered 200.
+        var pending = await World.WithDbAsync(d => d.DoctorVerificationRequests.AsNoTracking()
+            .CountAsync(r => r.DoctorUserId == Doctor.UserId && r.Status == DoctorVerificationStatus.Pending));
+        Assert.Equal(1, pending);
+    }
+
+    [Fact]
     public async Task Another_clinics_doctor_is_a_404()
     {
         Enable(FeatureKeys.DoctorVerification);
