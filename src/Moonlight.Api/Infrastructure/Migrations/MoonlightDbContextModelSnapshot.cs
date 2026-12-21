@@ -960,29 +960,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("clinic_reports", (string)null);
                 });
 
-            modelBuilder.Entity("Moonlight.Api.Domain.ClinicReport", b =>
-                {
-                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
-                        .WithMany()
-                        .HasForeignKey("ClinicId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_clinic_reports_clinics_clinic_id");
-
-                    b.HasOne("Moonlight.Api.Domain.User", null)
-                        .WithMany()
-                        .HasForeignKey("HandledByPlatformAdminId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .HasConstraintName("fk_clinic_reports_users_handled_by_platform_admin_id");
-
-                    b.HasOne("Moonlight.Api.Domain.User", null)
-                        .WithMany()
-                        .HasForeignKey("PatientUserId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_clinic_reports_users_patient_user_id");
-                });
-
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicRolePermission", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1444,6 +1421,70 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasDatabaseName("ix_doctor_insurance_providers_insurance_provider_id");
 
                     b.ToTable("doctor_insurance_providers", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.DoctorLeave", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CancelNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("cancel_note");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("cancelled_at");
+
+                    b.Property<Guid?>("CancelledByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cancelled_by_user_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<Guid>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<DateOnly>("FromDate")
+                        .HasColumnType("date")
+                        .HasColumnName("from_date");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateOnly>("ToDate")
+                        .HasColumnType("date")
+                        .HasColumnName("to_date");
+
+                    b.HasKey("Id")
+                        .HasName("pk_doctor_leaves");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_doctor_leaves_clinic_id");
+
+                    b.HasIndex("DoctorId", "FromDate")
+                        .HasDatabaseName("ix_doctor_leaves_doctor_id_from_date");
+
+                    b.ToTable("doctor_leaves", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_doctor_leaves_range", "to_date >= from_date");
+                        });
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.FamilyMember", b =>
@@ -4524,6 +4565,29 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_clinic_holidays_clinics_clinic_id");
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicReport", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_reports_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("HandledByPlatformAdminId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_clinic_reports_users_handled_by_platform_admin_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_reports_users_patient_user_id");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicRolePermission", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.Clinic", null)
@@ -4686,6 +4750,23 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_doctor_insurance_providers_insurance_providers_insurance_pr");
 
                     b.Navigation("InsuranceProvider");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.DoctorLeave", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_doctor_leaves_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Doctor", null)
+                        .WithMany()
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_doctor_leaves_doctors_doctor_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.FamilyMember", b =>

@@ -69,6 +69,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<ClinicHoliday> ClinicHolidays => Set<ClinicHoliday>();
 
+    public DbSet<DoctorLeave> DoctorLeaves => Set<DoctorLeave>();
+
     public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
 
     public DbSet<WorkSchedule> WorkSchedules => Set<WorkSchedule>();
@@ -670,6 +672,17 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<Clinic>().WithMany().HasForeignKey(h => h.ClinicId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<DoctorLeave>(e =>
+        {
+            e.Property(l => l.Reason).HasMaxLength(300);
+            e.Property(l => l.CancelNote).HasMaxLength(300);
+            e.HasIndex(l => new { l.DoctorId, l.FromDate });
+            e.HasIndex(l => l.ClinicId);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(l => l.ClinicId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Doctor>().WithMany().HasForeignKey(l => l.DoctorId).OnDelete(DeleteBehavior.Cascade);
+            e.ToTable(t => t.HasCheckConstraint("ck_doctor_leaves_range", "to_date >= from_date"));
+        });
+
         modelBuilder.Entity<WorkingHoursTemplate>(e =>
         {
             e.Property(t => t.Name).HasMaxLength(200);
@@ -960,6 +973,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<PayslipLine>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<AttendanceEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicHoliday>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<DoctorLeave>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WorkingHoursTemplate>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Doctor>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Service>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);

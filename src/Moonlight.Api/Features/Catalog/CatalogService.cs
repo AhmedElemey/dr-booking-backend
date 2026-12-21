@@ -6,6 +6,7 @@ using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Holidays;
 using Moonlight.Api.Features.Insurance;
+using Moonlight.Api.Features.Leaves;
 using Moonlight.Api.Features.Reviews;
 using Moonlight.Api.Infrastructure;
 
@@ -18,6 +19,7 @@ public sealed class CatalogService(
     IOptions<BookingOptions> booking,
     FeatureService features,
     HolidayService holidays,
+    DoctorLeaveService leaves,
     InsuranceService insurance,
     ReviewService reviews)
 {
@@ -243,6 +245,13 @@ public sealed class CatalogService(
             slots = slots.Where(s => !closed.ContainsKey(ClinicTime.LocalDate(s.StartsAt, zone))).ToList();
         }
 
+        // The doctor's own leave (doctorLeave) hides his slots the same way, and the day says why in closedDays.
+        var leave = await leaves.ActiveDatesAsync(doctor.ClinicId, doctor.Id, fromDate, toDate, ct);
+        if (leave.Count > 0)
+        {
+            slots = slots.Where(s => !leave.Contains(ClinicTime.LocalDate(s.StartsAt, zone))).ToList();
+        }
+
         var days = slots
             .GroupBy(s => ClinicTime.LocalDate(s.StartsAt, zone))
             .OrderBy(g => g.Key)
@@ -251,7 +260,7 @@ public sealed class CatalogService(
                 g.Select(s => new PublicSlotDto(s.Id, s.StartsAt, s.EndsAt, ClinicTime.ToLocal(s.StartsAt, zone).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture))).ToList()))
             .ToList();
         var closedDates = closed.Values.OrderBy(h => h.Date).Select(h => new ClosedDateDto(h.Date, lang.Pick(h.NameAr, h.NameEn))).ToList();
-        var closedDays = await ClosedDaysAsync(doctor, fromDate, toDate, start, end, zone, now, days, closed, ct);
+        var closedDays = await ClosedDaysAsync(doctor, fromDate, toDate, start, end, zone, now, days, closed, leave, ct);
         return new DoctorSlotsDto(doctor.Id, doctor.Clinic.Timezone, days, closedDates, closedDays);
     }
 
@@ -267,6 +276,7 @@ public sealed class CatalogService(
         DateTime now,
         IReadOnlyCollection<SlotDayDto> days,
         IReadOnlyDictionary<DateOnly, ClinicHoliday> closed,
+        IReadOnlySet<DateOnly> leave,
         CancellationToken ct)
     {
         var today = ClinicTime.LocalDate(now, zone);
@@ -293,7 +303,12 @@ public sealed class CatalogService(
 
             if (closed.TryGetValue(date, out var holiday))
             {
+                // A day that is both a clinic holiday and a doctor's leave is the clinic's: the whole clinic is shut.
                 result.Add(new ClosedDayDto(date, ClosedDayReasons.Holiday, lang.Pick(holiday.NameAr, holiday.NameEn)));
+            }
+            else if (leave.Contains(date))
+            {
+                result.Add(new ClosedDayDto(date, ClosedDayReasons.DoctorLeave, null));
             }
             else if (anySlotDays.Contains(date))
             {
@@ -340,7 +355,7 @@ public sealed class CatalogService(
 
     // The nearest slot each card could book, so a list can say when the doctor is next free without a request per card.
     // The rules are the slots endpoint's own: open slots only, past the booking lead time, and never a date the clinic
-    // keeps closed for a holiday.
+    // keeps closed for a holiday or the doctor himself is away.
     private async Task<Dictionary<Guid, DateTime?>> NextAvailableAsync(IReadOnlyList<Doctor> rows, CancellationToken ct)
     {
         var ids = rows.Select(d => d.Id).ToList();
@@ -353,6 +368,7 @@ public sealed class CatalogService(
         var next = candidates.ToDictionary(c => c.DoctorId, c => (DateTime?)c.StartsAt);
 
         var closedByClinic = new Dictionary<Guid, HashSet<DateOnly>>();
+        var leaveByDoctor = new Dictionary<Guid, HashSet<DateOnly>>();
         foreach (var doctor in rows.Where(d => next.ContainsKey(d.Id) && next[d.Id] is not null))
         {
             if (!closedByClinic.TryGetValue(doctor.ClinicId, out var closed))
@@ -364,13 +380,22 @@ public sealed class CatalogService(
                 closedByClinic[doctor.ClinicId] = closed;
             }
 
-            if (closed.Count == 0)
+            if (!leaveByDoctor.TryGetValue(doctor.Id, out var away))
+            {
+                var leaveFrom = ClinicTime.LocalDate(earliest, zoneOf(doctor));
+                away = await leaves.ActiveDatesAsync(doctor.ClinicId, doctor.Id, leaveFrom, leaveFrom.AddDays(MaxSlotRangeDays - 1), ct);
+                leaveByDoctor[doctor.Id] = away;
+            }
+
+            if (closed.Count == 0 && away.Count == 0)
             {
                 continue;
             }
 
-            // A holiday is rare, so walking past one costs at most a read or two.
-            while (next[doctor.Id] is { } candidate && closed.Contains(ClinicTime.LocalDate(candidate, zoneOf(doctor))))
+            // A holiday or a leave is rare, so walking past one costs at most a read or two.
+            while (next[doctor.Id] is { } candidate
+                && (closed.Contains(ClinicTime.LocalDate(candidate, zoneOf(doctor)))
+                    || away.Contains(ClinicTime.LocalDate(candidate, zoneOf(doctor)))))
             {
                 var date = ClinicTime.LocalDate(candidate, zoneOf(doctor));
                 var (_, endOfDay) = ClinicTime.DayRangeUtc(date, date, zoneOf(doctor));

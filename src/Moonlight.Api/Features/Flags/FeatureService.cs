@@ -31,6 +31,9 @@ public static class FeatureKeys
     public const string PublicPrices = "publicPrices";
     public const string TeamManagement = "teamManagement";
 
+    // A doctor's own days away from the clinic: the switch is off unless the clinic keeps them in the dashboard.
+    public const string DoctorLeave = "doctorLeave";
+
     // The clinic's own list of patients it takes no new bookings from. Off unless the clinic asks for it: while it is off
     // nothing is blocked, the block screens and endpoints answer FEATURE_DISABLED, and booking works for everyone
     // (Ahmed, Dec 21, 2026). The console opens it, like teamManagement.
@@ -114,6 +117,7 @@ public static class FeatureKeys
         TeamManagement,
         PatientBlock,
         ClinicReports,
+        DoctorLeave,
         ClinicFinance,
         CustomPermissions,
         LabOrders,

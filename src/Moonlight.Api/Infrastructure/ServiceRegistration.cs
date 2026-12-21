@@ -228,6 +228,7 @@ public static class ServiceRegistration
         services.AddScoped<AdminService>();
         services.AddScoped<PlacesService>();
         services.AddScoped<HolidayService>();
+        services.AddScoped<Moonlight.Api.Features.Leaves.DoctorLeaveService>();
         services.AddScoped<TemplateService>();
         services.AddScoped<WaitingListService>();
         services.AddScoped<Moonlight.Api.Features.PatientBlocks.PatientBlockService>();

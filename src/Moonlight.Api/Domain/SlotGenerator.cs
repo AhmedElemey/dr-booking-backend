@@ -16,6 +16,9 @@ public enum SkipReason
     Overlap,
     NonexistentLocalTime,
     Holiday,
+
+    /// <summary>The doctor is away that day: his own leave, not the clinic's holiday.</summary>
+    DoctorLeave,
 }
 
 public sealed record SkippedSlot(DateTime LocalStart, DateTime? StartsAt, DateTime? EndsAt, SkipReason Reason);
@@ -38,7 +41,8 @@ public static class SlotGenerator
         TimeZoneInfo zone,
         DateTime nowUtc,
         IReadOnlyCollection<TimeRange> existing,
-        IReadOnlySet<DateOnly>? closedDates = null)
+        IReadOnlySet<DateOnly>? closedDates = null,
+        IReadOnlySet<DateOnly>? leaveDates = null)
     {
         Validate(spec);
 
@@ -82,6 +86,10 @@ public static class SlotGenerator
                 else if (closedDates is not null && closedDates.Contains(date))
                 {
                     skipped.Add(new SkippedSlot(localStart, startsAt, endsAt, SkipReason.Holiday));
+                }
+                else if (leaveDates is not null && leaveDates.Contains(date))
+                {
+                    skipped.Add(new SkippedSlot(localStart, startsAt, endsAt, SkipReason.DoctorLeave));
                 }
                 else if (Overlaps(startsAt, endsAt, existing) || Overlaps(startsAt, endsAt, created))
                 {

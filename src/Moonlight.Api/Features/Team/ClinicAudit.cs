@@ -34,6 +34,15 @@ public static class ClinicAudit
     /// <summary>Money recorded at the desk: correcting which way it came in is a books change to look back at.</summary>
     public const string PaymentEntity = "payment";
 
+    /// <summary>A doctor's own days away from the clinic, and the day the leave was called off.</summary>
+    public const string DoctorLeaveEntity = "doctorLeave";
+
+    /// <summary>The admin entered a leave for a doctor, or the doctor blocked out his own days.</summary>
+    public const string DoctorLeaveCreatedAction = "doctorLeave.created";
+
+    /// <summary>The leave was called off; the row stays with its note and its days are bookable again.</summary>
+    public const string DoctorLeaveCancelledAction = "doctorLeave.cancelled";
+
     /// <summary>A patient the clinic blocked, and every time it blocked or lifted the block.</summary>
     public const string PatientBlockEntity = "patientBlock";
 
