@@ -9,6 +9,12 @@ public interface INotificationService
 
     Task AppointmentCancelledByClinicAsync(Guid appointmentId, CancellationToken ct = default);
 
+    /// <summary>
+    /// "The clinic did not accept the booking." A pending request the clinic turned down was never confirmed, so it is
+    /// not a cancelled appointment and the message does not say it was (Ahmed, Dec 21, 2026).
+    /// </summary>
+    Task AppointmentDeclinedAsync(Guid appointmentId, CancellationToken ct = default);
+
     Task AppointmentReminderAsync(Guid appointmentId, CancellationToken ct = default);
 
     /// <summary>"A slot opened with Dr X on date. Book now." for one waiting-list entry.</summary>

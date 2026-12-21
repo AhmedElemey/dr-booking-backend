@@ -159,10 +159,44 @@ public class PendingApprovalTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal("no capacity", appointment.CancelReason);
         Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(slot.Id));
         Assert.Equal(before + 1, Factory.Push.Sent.Count);
-        Assert.Equal("appointment.cancelled", Factory.Push.Sent[^1].Message.Data["type"]);
+        // The request was never confirmed, so the patient hears that the clinic did not take it, not that an appointment
+        // was cancelled (Ahmed, Dec 21, 2026).
+        Assert.Equal("appointment.declined", Factory.Push.Sent[^1].Message.Data["type"]);
+        Assert.Contains("no capacity", Factory.Push.Sent[^1].Message.Body);
+        Assert.NotEqual("appointment.cancelled", Factory.Push.Sent[^1].Message.Data["type"]);
 
         // The freed slot is bookable right away.
         Assert.Equal(201, (await (await World.NewPatientAsync()).PostAsync("/api/v1/appointments", new { slotId = slot.Id })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rejecting_a_pending_booking_tells_the_patient_the_clinic_did_not_take_it_not_that_it_was_cancelled()
+    {
+        var (id, _, patient) = await BookPendingAsync(TimeSpan.FromDays(1));
+        await patient.PutAsync("/api/v1/me", new { preferredLanguage = "en" });
+        await RegisterDeviceAsync(patient);
+        var before = Factory.Push.Sent.Count;
+
+        Assert.Equal(200, (await Staff.PostAsync($"{Dash(id)}/reject", new { reason = "no capacity" })).StatusCode);
+
+        var (_, message) = Factory.Push.Sent[^1];
+        Assert.Equal(before + 1, Factory.Push.Sent.Count);
+        Assert.Equal("appointment.declined", message.Data["type"]);
+        Assert.Equal("The clinic did not accept the booking", message.Title);
+        // It says the request was never confirmed, and it does not read as a cancelled appointment.
+        Assert.Contains("still waiting for the clinic to confirm", message.Body);
+        Assert.Contains("no confirmed appointment was cancelled", message.Body);
+        Assert.Contains("no capacity", message.Body);
+        Assert.DoesNotContain("Appointment cancelled", message.Title);
+
+        // The same rejection for an Arabic patient says the same thing in Arabic.
+        var (arabicId, _, arabicPatient) = await BookPendingAsync(TimeSpan.FromDays(2));
+        await RegisterDeviceAsync(arabicPatient);
+        Assert.Equal(200, (await Staff.PostAsync($"{Dash(arabicId)}/reject", new { reason = "مفيش مكان" })).StatusCode);
+        var (_, arabic) = Factory.Push.Sent[^1];
+        Assert.Equal("appointment.declined", arabic.Data["type"]);
+        Assert.Equal("العيادة ما قبلتش الحجز", arabic.Title);
+        Assert.Contains("مفيش موعد مؤكد اتلغى", arabic.Body);
     }
 
     [Fact]

@@ -27,6 +27,9 @@ public sealed class NotificationService(
     public Task AppointmentCancelledByClinicAsync(Guid appointmentId, CancellationToken ct = default) =>
         SendAsync(appointmentId, NotificationKind.CancelledByClinic, ct);
 
+    public Task AppointmentDeclinedAsync(Guid appointmentId, CancellationToken ct = default) =>
+        SendAsync(appointmentId, NotificationKind.Declined, ct);
+
     public Task AppointmentReminderAsync(Guid appointmentId, CancellationToken ct = default) =>
         SendAsync(appointmentId, NotificationKind.Reminder, ct);
 
@@ -138,8 +141,9 @@ public sealed class NotificationService(
             var patient = appointment.Patient!;
             var content = Compose(appointment, patient.PreferredLanguage, kind);
 
-            // pushReminders gates the confirmation and reminder pushes; a clinic cancellation is always pushed.
-            var pushEnabled = kind is NotificationKind.CancelledByClinic or NotificationKind.ReviewPrompt
+            // pushReminders gates the confirmation and reminder pushes; a clinic cancellation, and the clinic turning a
+            // request down, are always pushed: the patient is waiting to hear about that booking.
+            var pushEnabled = kind is NotificationKind.CancelledByClinic or NotificationKind.Declined or NotificationKind.ReviewPrompt
                 || features.IsEnabled(FeatureKeys.PushReminders, appointment.Slot!.ClinicId);
             await dispatcher.SendAsync(patient, appointment.Slot!.ClinicId, content, pushEnabled, ct);
         }
@@ -186,6 +190,14 @@ public sealed class NotificationService(
                 (english ? $"{doctorName}, {when}." : $"{doctorName}، {when}.")
                     + (string.IsNullOrWhiteSpace(appointment.CancelReason) ? "" : (english ? $" Reason: {appointment.CancelReason}." : $" السبب: {appointment.CancelReason}."))
                     + (english ? " Tap to book another time." : " اضغط لحجز موعد آخر.")),
+            NotificationKind.Declined => (
+                "appointment.declined",
+                english ? "The clinic did not accept the booking" : "العيادة ما قبلتش الحجز",
+                (english
+                    ? $"{doctorName}, {when}. It was still waiting for the clinic to confirm, so no confirmed appointment was cancelled."
+                    : $"{doctorName}، {when}. الحجز كان لسه مستني تأكيد العيادة، فمفيش موعد مؤكد اتلغى.")
+                    + (string.IsNullOrWhiteSpace(appointment.CancelReason) ? "" : (english ? $" Reason: {appointment.CancelReason}." : $" السبب: {appointment.CancelReason}."))
+                    + (english ? " Tap to book another time." : " اضغط لحجز موعد تاني.")),
             NotificationKind.ReviewPrompt => (
                 "review.prompt",
                 english ? "Rate your visit" : "قيّم زيارتك",
@@ -209,6 +221,7 @@ public sealed class NotificationService(
         Received,
         Confirmed,
         CancelledByClinic,
+        Declined,
         Reminder,
         ReviewPrompt,
     }
