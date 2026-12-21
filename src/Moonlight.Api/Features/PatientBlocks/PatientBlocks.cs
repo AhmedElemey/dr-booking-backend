@@ -75,6 +75,9 @@ public sealed class PatientBlockService(
     AppointmentService appointments,
     TimeProvider clock)
 {
+    // The unique index that keeps one row per patient per clinic; a second block racing the first hits it.
+    private const string BlockIndex = "ux_patient_clinic_blocks_clinic_patient";
+
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
     public async Task<List<BlockedPatientDto>> ListAsync(CancellationToken ct)
@@ -197,7 +200,16 @@ public sealed class PatientBlockService(
             clinicId, current.Id, ClinicAudit.PatientBlockEntity, patientUserId, ClinicAudit.PatientBlockedAction, now,
             after: new { reason, source = PatientBlockSource.Manual.ToString() },
             reason: reason));
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation(BlockIndex))
+        {
+            // Two blocks for one patient landed at once and the unique index refused the second: it is the same answer the
+            // read above gives a moment later, not a 500.
+            throw new ApiException(ErrorCodes.PatientAlreadyBlocked);
+        }
 
         var patient = await db.Users.AsNoTracking().Where(u => u.Id == patientUserId).Select(u => new { u.FullName, u.Phone, u.IsActive }).FirstOrDefaultAsync(ct);
         return new BlockedPatientDto(
