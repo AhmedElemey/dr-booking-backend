@@ -79,12 +79,39 @@ public class BookingTests(PostgresFixture db) : AppointmentTestBase(db)
         Assert.Equal("SLOT_TAKEN", (await (await World.NewPatientAsync()).PostAsync("/api/v1/appointments", new { slotId = slot.Id })).Code);
     }
 
-    [Theory]
-    [InlineData(-120)]
-    [InlineData(30)]
-    public async Task Past_slots_and_slots_inside_the_lead_time_are_slot_unavailable(int minutesFromNow)
+    // A slot whose time has gone is not a slot somebody took: the patient is told the time has passed, so the one thing
+    // he can act on is picking a later slot (Ahmed, Dec 21, 2026).
+    [Fact]
+    public async Task A_past_slot_is_slot_in_past()
     {
-        var slot = await SlotAsync(TimeSpan.FromMinutes(minutesFromNow));
+        var slot = await SlotAsync(TimeSpan.FromMinutes(-120));
+
+        var response = await (await World.NewPatientAsync()).PostAsync("/api/v1/appointments", new { slotId = slot.Id });
+
+        Assert.Equal(409, response.StatusCode);
+        Assert.Equal("SLOT_IN_PAST", response.Code);
+        Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(slot.Id));
+    }
+
+    // A slot that is both past and held by someone else answers the time, not the race: nothing can be booked there either
+    // way, and a "someone just booked this" would send the desk looking for the wrong thing.
+    [Fact]
+    public async Task A_past_slot_that_is_taken_is_still_slot_in_past()
+    {
+        var slot = await World.NewSlotAsync(Doctor, TimeSpan.FromMinutes(-90), status: SlotStatus.Reserved);
+
+        var response = await (await World.NewPatientAsync()).PostAsync("/api/v1/appointments", new { slotId = slot.Id });
+
+        Assert.Equal(409, response.StatusCode);
+        Assert.Equal("SLOT_IN_PAST", response.Code);
+    }
+
+    // A slot that has not started yet but is inside the lead time is SLOT_UNAVAILABLE: its time has not passed, it is only
+    // too close to book online.
+    [Fact]
+    public async Task A_slot_inside_the_lead_time_is_slot_unavailable()
+    {
+        var slot = await SlotAsync(TimeSpan.FromMinutes(30));
 
         var response = await (await World.NewPatientAsync()).PostAsync("/api/v1/appointments", new { slotId = slot.Id });
 

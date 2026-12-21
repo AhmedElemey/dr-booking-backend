@@ -1023,10 +1023,26 @@ public sealed class AppointmentService(
             return;
         }
 
-        var status = await db.Slots.AsNoTracking().Where(s => s.Id == slotId).Select(s => (SlotStatus?)s.Status).FirstOrDefaultAsync(ct);
-        throw status switch
+        // The UPDATE refuses a slot whose time has passed as well as one somebody else holds, and those are two different
+        // things to the desk: a passed time is answered SLOT_IN_PAST, so it goes looking for a later slot instead of for
+        // whoever took this one (Ahmed, Dec 21, 2026). The start time is read before the status, so a slot that is both past
+        // and taken still answers SLOT_IN_PAST: nothing can be booked there, and the time is the part the desk acts on.
+        var slot = await db.Slots.AsNoTracking()
+            .Where(s => s.Id == slotId)
+            .Select(s => new { s.Status, s.StartsAt })
+            .FirstOrDefaultAsync(ct);
+        if (slot is null)
         {
-            null => ApiException.NotFound(),
+            throw ApiException.NotFound();
+        }
+
+        if (slot.StartsAt <= Now)
+        {
+            throw new ApiException(ErrorCodes.SlotInPast);
+        }
+
+        throw slot.Status switch
+        {
             SlotStatus.Open => new ApiException(ErrorCodes.SlotUnavailable),
             _ => new ApiException(ErrorCodes.SlotTaken),
         };

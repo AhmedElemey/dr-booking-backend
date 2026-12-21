@@ -48,6 +48,12 @@ public static class ErrorCodes
     public const string Forbidden = "FORBIDDEN";
     public const string NotFound = "NOT_FOUND";
     public const string SlotTaken = "SLOT_TAKEN";
+
+    /// <summary>
+    /// The slot's time has already passed. Its own code, because a desk told SLOT_TAKEN goes looking for whoever took the
+    /// slot instead of for a later time, which is the only thing it can act on.
+    /// </summary>
+    public const string SlotInPast = "SLOT_IN_PAST";
     public const string SlotUnavailable = "SLOT_UNAVAILABLE";
 
     /// <summary>
@@ -180,7 +186,8 @@ public static class ErrorCodes
         [Forbidden] = new(403, "Forbidden", "ممنوع", "Your account is not allowed to perform this action.", "حسابك غير مسموح له بتنفيذ هذا الإجراء."),
         [NotFound] = new(404, "Not found", "غير موجود", "The requested resource was not found.", "المورد المطلوب غير موجود."),
         [SlotTaken] = new(409, "Slot no longer available", "الموعد لم يعد متاحا", "Someone just booked this time. Please pick another slot.", "تم حجز هذا الموعد للتو. من فضلك اختر موعدا آخر."),
-        [SlotUnavailable] = new(409, "Slot unavailable", "الموعد غير متاح", "This time is in the past or too close to now to be booked.", "هذا الموعد قد مضى أو قريب جدا من الوقت الحالي."),
+        [SlotInPast] = new(409, "Slot time has passed", "الموعد فات", "This slot's time has already passed. Please pick a later slot.", "وقت هذا الموعد قد مضى. من فضلك اختر موعدا لاحقا."),
+        [SlotUnavailable] = new(409, "Slot unavailable", "الموعد غير متاح", "This time is too close to now to be booked. Please pick a later slot.", "هذا الموعد قريب جدا من الوقت الحالي. من فضلك اختر موعدا لاحقا."),
         [SlotOtherDoctor] = new(409, "Slot belongs to another doctor", "الموعد لدكتور آخر", "This slot belongs to another doctor. Pick a slot of the doctor this appointment is with.", "الموعد ده لدكتور تاني. اختر موعدا من مواعيد نفس الدكتور اللي الحجز معاه."),
         [SlotReserved] = new(409, "Slot is reserved", "الموعد محجوز", "This slot has an appointment. Cancel the appointment first.", "هذا الموعد محجوز. ألغِ الحجز أولا."),
         [SlotHasVisit] = new(409, "Slot holds a visit", "الخانة عليها زيارة", "A visit still points at this slot, so the slot cannot be deleted: deleting it would erase the visit and its payments and refunds. Only a slot with no visit at all can be removed.", "في زيارة لسه على الخانة دي، فمش ينفع تتمسح: مسحها هيمسح الزيارة ومدفوعاتها واسترداداتها. الخانة اللي مفيهاش زيارة خالص هي بس اللي تتمسح."),
