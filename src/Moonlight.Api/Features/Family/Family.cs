@@ -53,10 +53,30 @@ public sealed class FamilyService(MoonlightDbContext db, CurrentUser current, Ti
     }
 
     // Soft delete: the clinic's records and the appointments keep pointing at the member; only the patient's own lists and booking forget them.
+    // A booking the clinic is still expecting is not history yet: while the member holds one, the account keeps them and
+    // the delete answers 409 until that booking is cancelled (Ahmed, Dec 21, 2026).
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
         var owner = current.Id;
         var now = clock.GetUtcNow().UtcDateTime;
+        if (!await db.FamilyMembers.AnyAsync(f => f.Id == id && f.OwnerUserId == owner && f.DeletedAt == null, ct))
+        {
+            throw ApiException.NotFound();
+        }
+
+        // Upcoming is the same rule the patient's own list and the booking caps already use: a booking the clinic still
+        // expects - Confirmed or Pending - whose slot has not started. A visit that came and went, and a cancelled one,
+        // are history and block nothing.
+        var upcoming = await db.Appointments.CountAsync(
+            a => a.FamilyMemberId == id
+                && (a.Status == AppointmentStatus.Confirmed || a.Status == AppointmentStatus.Pending)
+                && a.Slot!.StartsAt >= now,
+            ct);
+        if (upcoming > 0)
+        {
+            throw new ApiException(ErrorCodes.FamilyMemberHasAppointments);
+        }
+
         var deleted = await db.FamilyMembers.Where(f => f.Id == id && f.OwnerUserId == owner && f.DeletedAt == null)
             .ExecuteUpdateAsync(u => u.SetProperty(f => f.DeletedAt, now), ct);
         if (deleted == 0)
@@ -121,10 +141,11 @@ public class FamilyController(FamilyService family) : ControllerBase
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<FamilyMemberDto> Update(Guid id, FamilyMemberInputDto request, CancellationToken ct) => family.UpdateAsync(id, request, ct);
 
-    /// <summary>Remove a family member from the account (a soft delete: clinic records and appointments keep pointing at them; they disappear from the list and from booking).</summary>
+    /// <summary>Remove a family member from the account (a soft delete: clinic records and appointments keep pointing at them; they disappear from the list and from booking). Refused with 409 while they hold an upcoming booking.</summary>
     [HttpDelete("{id:guid}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
         await family.DeleteAsync(id, ct);

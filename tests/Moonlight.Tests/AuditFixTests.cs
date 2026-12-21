@@ -414,6 +414,9 @@ public class FamilySoftDeleteTests(PostgresFixture db) : Phase2TestBase(db)
         await Staff.PutAsync($"/api/v1/dashboard/patients/{userId}/medical-info", new { familyMemberId = member.Id, bloodType = "A-" });
         Assert.Equal(201, (await patient.PostAsync("/api/v1/waiting-list", new { doctorId = Doctor.Id, date = Today(Now).AddDays(5).ToString("yyyy-MM-dd"), familyMemberId = member.Id })).StatusCode);
 
+        // The booking has to be behind us before the member can go (Ahmed, Dec 21, 2026): an upcoming one blocks the delete.
+        Factory.Clock.Advance(TimeSpan.FromDays(3));
+
         var delete = await patient.DeleteAsync($"/api/v1/me/family/{member.Id}");
 
         Assert.Equal(204, delete.StatusCode);
