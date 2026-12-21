@@ -10,6 +10,7 @@ using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Holidays;
 using Moonlight.Api.Features.Notifications;
+using Moonlight.Api.Features.PatientBlocks;
 using Moonlight.Api.Features.Payments;
 using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Features.WaitingList;
@@ -63,6 +64,13 @@ public sealed class AppointmentService(
         var slot = await FindBookableSlotAsync(slotId, patient: true, ct);
         // Every feature check below answers for the clinic of this slot (the platform admin may override switches per clinic).
         using var clinicScope = features.UseClinic(slot.ClinicId);
+        // A clinic that blocks this account takes no new booking from it, here or through the desk, and a booking for a
+        // family member is the same account. The answer is the one generic refusal, so it never says why.
+        if (features.IsEnabled(FeatureKeys.PatientBlock) && await PatientBlockGuard.IsBlockedAsync(db, slot.ClinicId, current.Id, ct))
+        {
+            throw new ApiException(ErrorCodes.BookingUnavailable);
+        }
+
         await EnsureClinicOpenAsync(slot, ct);
         var service = await ValidateServiceAsync(request.ServiceId, slot.DoctorId, ct);
         var extras = await BuildExtrasAsync(slot, service, current.Id, request, ct);
@@ -325,6 +333,12 @@ public sealed class AppointmentService(
         await EnsureClinicOpenAsync(slot, ct);
         var service = await ValidateServiceAsync(request.ServiceId, slot.DoctorId, ct);
         var patient = await FindOrCreatePatientAsync(phone, request.PatientName!.Trim(), ct);
+        // The desk books for the patient, so the block is on the patient's account: it refuses here with its own code, which
+        // tells reception the patient is blocked without saying why (Ahmed, Dec 21, 2026).
+        if (features.IsEnabled(FeatureKeys.PatientBlock) && await PatientBlockGuard.IsBlockedAsync(db, slot.ClinicId, patient.Id, ct))
+        {
+            throw new ApiException(ErrorCodes.PatientBlockedAtClinic);
+        }
         var extras = await BuildExtrasAsync(slot, service, patient.Id, new BookAppointmentDto(slotId, request.ServiceId, request.PatientNote, null, request.Insurance, null, request.Mode), ct);
 
         var appointment = await CreateAsync(

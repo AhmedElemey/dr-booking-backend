@@ -70,6 +70,18 @@ public static class ErrorCodes
     public const string BookingLimit = "BOOKING_LIMIT";
     public const string FeatureDisabled = "FEATURE_DISABLED";
     public const string FeatureLocked = "FEATURE_LOCKED";
+
+    /// <summary>
+    /// The one answer a patient gets when a clinic will not take their booking. It says nothing about why: a block must
+    /// not be distinguishable from any other refusal, so a patient can never learn from a code that they were blocked.
+    /// </summary>
+    public const string BookingUnavailable = "BOOKING_UNAVAILABLE";
+
+    /// <summary>The desk is told the patient is blocked at this clinic. It never carries the clinic's reason.</summary>
+    public const string PatientBlockedAtClinic = "PATIENT_BLOCKED_AT_CLINIC";
+
+    /// <summary>The patient is already blocked at this clinic, so the block is not written twice.</summary>
+    public const string PatientAlreadyBlocked = "PATIENT_ALREADY_BLOCKED";
     public const string RateLimited = "RATE_LIMITED";
     public const string InternalError = "INTERNAL_ERROR";
     public const string ClinicClosed = "CLINIC_CLOSED";
@@ -139,6 +151,9 @@ public static class ErrorCodes
         [BookingLimit] = new(409, "Booking limit reached", "تم الوصول للحد الأقصى للحجوزات", "You have reached the booking limit. Cancel an upcoming booking or pick another day.", "وصلت للحد الأقصى للحجوزات. ألغِ حجزا قادما أو اختر يوما آخر."),
         [FeatureLocked] = new(409, "Switch set by the platform", "المفتاح مقفول من المنصة", "The platform set this switch for your clinic, so it cannot be changed from the clinic settings. Ask the platform admin to change it.", "المنصة هي اللي ظبطت المفتاح ده لعيادتك، فمش بيتغير من إعدادات العيادة. اطلب من مشرف المنصة تغييره."),
         [FeatureDisabled] = new(403, "Feature unavailable", "الخدمة غير متاحة", "This feature is turned off for this clinic. Please call the clinic.", "هذه الخدمة غير مفعلة لدى العيادة. من فضلك اتصل بالعيادة."),
+        [BookingUnavailable] = new(403, "Booking not available", "الحجز غير متاح", "Booking is not available at this clinic right now. You can contact the clinic or try another clinic.", "الحجز مش متاح في العيادة دي دلوقتي. تقدر تتواصل مع العيادة أو تجرّب عيادة تانية."),
+        [PatientBlockedAtClinic] = new(409, "Patient is blocked here", "المريض محظور في العيادة", "This patient is blocked at this clinic, so a new booking cannot be made here. Lift the block first.", "المريض محظور في العيادة دي، فمش ينفع يتعمل حجز جديد هنا. فك الحظر الأول."),
+        [PatientAlreadyBlocked] = new(409, "Already blocked", "المريض محظور بالفعل", "This patient is already blocked at this clinic.", "المريض محظور في العيادة دي بالفعل."),
         [RateLimited] = new(429, "Too many requests", "طلبات كثيرة", "Too many requests. Please try again later.", "طلبات كثيرة جدا. حاول مرة أخرى لاحقا."),
         [ClinicClosed] = new(409, "Clinic closed", "العيادة مغلقة", "The clinic is closed on this date. Please pick another day.", "العيادة مغلقة في هذا اليوم. من فضلك اختر يوما آخر."),
         [CouponInvalid] = new(422, "Coupon not valid", "الكوبون غير صالح", "This coupon cannot be applied to the booking.", "لا يمكن تطبيق هذا الكوبون على الحجز."),

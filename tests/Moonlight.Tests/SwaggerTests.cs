@@ -88,6 +88,12 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}/payments",
         "POST /api/v1/dashboard/treatment-plans/{id}/installments/{installmentId}/payments/{paymentId}/cancel",
         "GET /api/v1/dashboard/patients/{userId}/plan-balance",
+        // Patient blocking (Ahmed, Dec 21, 2026): the clinic's own list, one patient's state, and the three writes.
+        "GET /api/v1/dashboard/patient-blocks",
+        "GET /api/v1/dashboard/patient-blocks/{patientUserId}",
+        "POST /api/v1/dashboard/patient-blocks/{patientUserId}",
+        "POST /api/v1/dashboard/patient-blocks/{patientUserId}/unblock",
+        "POST /api/v1/dashboard/patient-blocks/{patientUserId}/cancel-upcoming",
         "GET /api/v1/dashboard/patients/{userId}/treatment-plans",
         "POST /api/v1/dashboard/patients/{userId}/treatment-plans",
         "GET /api/v1/dashboard/treatment-plans/{id}",

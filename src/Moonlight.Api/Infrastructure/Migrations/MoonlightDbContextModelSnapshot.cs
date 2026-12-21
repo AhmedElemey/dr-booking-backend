@@ -2004,6 +2004,80 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("outbound_messages", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.PatientClinicBlock", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("BlockedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("blocked_at");
+
+                    b.Property<Guid?>("BlockedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("blocked_by_user_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<Guid>("PatientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_user_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("RevokeNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("revoke_note");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid?>("RevokedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revoked_by_user_id");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id")
+                        .HasName("pk_patient_clinic_blocks");
+
+                    b.HasIndex("BlockedByUserId")
+                        .HasDatabaseName("ix_patient_clinic_blocks_blocked_by_user_id");
+
+                    b.HasIndex("PatientUserId")
+                        .HasDatabaseName("ix_patient_clinic_blocks_patient_user_id");
+
+                    b.HasIndex("RevokedByUserId")
+                        .HasDatabaseName("ix_patient_clinic_blocks_revoked_by_user_id");
+
+                    b.HasIndex("ClinicId", "PatientUserId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_patient_clinic_blocks_clinic_patient");
+
+                    b.HasIndex("ClinicId", "PatientUserId", "IsActive")
+                        .HasDatabaseName("ix_patient_clinic_blocks_active");
+
+                    b.ToTable("patient_clinic_blocks", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.PatientMedicalInfo", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4648,6 +4722,35 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_membership_permissions_memberships_membership_id");
 
                     b.Navigation("Membership");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.PatientClinicBlock", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("BlockedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_patient_clinic_blocks_users_blocked_by_user_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_clinic_blocks_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_patient_clinic_blocks_users_patient_user_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("RevokedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_patient_clinic_blocks_users_revoked_by_user_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.PatientMedicalInfo", b =>

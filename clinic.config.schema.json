@@ -53,7 +53,7 @@
     "features": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "clinicFinance", "inventory", "customPermissions", "dentalPlans", "dentalInstallments", "labOrders", "dentalChart"],
+      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "patientBlock", "clinicFinance", "inventory", "customPermissions", "dentalPlans", "dentalInstallments", "labOrders", "dentalChart"],
       "properties": {
         "mobileApp": { "type": "boolean" },
         "website": { "type": "boolean" },
@@ -81,6 +81,7 @@
         "manualReview": { "type": "boolean" },
         "publicPrices": { "type": "boolean" },
         "teamManagement": { "type": "boolean" },
+        "patientBlock": { "type": "boolean" },
         "clinicFinance": { "type": "boolean" },
         "inventory": { "type": "boolean" },
         "customPermissions": { "type": "boolean" },
