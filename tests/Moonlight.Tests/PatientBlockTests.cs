@@ -248,7 +248,9 @@ public class PatientBlockTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task The_agenda_and_the_patient_list_mark_a_blocked_patient()
     {
-        Enable(FeatureKeys.PatientBlock);
+        // patientRecords gates the patient list itself: with it off the list answers FEATURE_DISABLED to everyone, and the
+        // badge would never be reachable there.
+        Enable(FeatureKeys.PatientBlock, FeatureKeys.PatientRecords);
         var patient = await World.NewPatientAsync();
         var kept = await World.BookAsync(patient, await LocalSlotAsync(2, 9));
         Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
