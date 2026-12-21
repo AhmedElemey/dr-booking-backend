@@ -437,12 +437,11 @@ public sealed class PaymentService(
     /// <summary>
     /// A manual refund from the dashboard. A cash payment is reversed in the ledger alone, so it works even with online
     /// payments switched off; an online payment needs the provider and is refused with a clear 409 while the switch is off.
-    /// Clinic admin or the visit's own doctor only (reception gets 403); every refund leaves an audit row.
+    /// Clinic admin only (reception gets 403); every refund leaves an audit row, and the reason it explains the money by is
+    /// required, as it is for a partial refund (Ahmed, Dec 21, 2026).
     /// </summary>
     public async Task<DashboardPaymentDto> RefundAsync(Guid paymentId, string? reason, CancellationToken ct)
     {
-        new ValidationErrors().RequireText(reason, "reason", 500, required: false).ThrowIfAny();
-
         // A whole refund racing a partial one on the same payment must not both read the same remainder and each write a
         // refund row from it, so the payment's row is locked for the length of this transaction, exactly as the partial
         // refund does: the second call waits its turn, then reads what the first one left (Ahmed, Dec 21, 2026).
@@ -455,6 +454,11 @@ public sealed class PaymentService(
             .FirstOrDefaultAsync(p => p.Id == paymentId, ct) ?? throw ApiException.NotFound();
 
         await EnsureMayRefundAsync(ct);
+
+        // The reason is what the audit row explains the money by, so a whole refund asks for it exactly as a partial one
+        // does (Ahmed, Dec 21, 2026). Checked after the payment and the permission, so a payment this desk may not see is
+        // still a 404 and a desk member who may not refund is still a 403, whatever the body carries.
+        new ValidationErrors().RequireText(reason, "reason", 500).ThrowIfAny();
 
         // The whole refund is the special case of a partial one: what is still on the payment after any part given back.
         // Read under the lock, so a part given back a moment ago is already off it.
@@ -488,7 +492,7 @@ public sealed class PaymentService(
             Method = payment.Method,
             AmountEgp = remaining,
             AppointmentId = payment.AppointmentId,
-            Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),
+            Reason = reason!.Trim(),
             CreatedAt = Now,
         });
         await db.SaveChangesAsync(ct);
