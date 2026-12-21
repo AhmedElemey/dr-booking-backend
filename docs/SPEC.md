@@ -320,7 +320,7 @@ RFC 7807 `application/problem+json` with a stable machine `code`:
 | 401 | `UNAUTHORIZED` (missing/expired token) |
 | 403 | `FORBIDDEN` (wrong role) |
 | 404 | `NOT_FOUND` |
-| 409 | `SLOT_TAKEN` (slot is Reserved or Blocked), `SLOT_UNAVAILABLE` (slot in the past or inside the lead time), `SLOT_RESERVED` (block/remove a reserved slot), `SLOT_OVERLAP`, `INVALID_TRANSITION`, `CANCEL_WINDOW_PASSED`, `PHONE_IN_USE`, `BOOKING_LIMIT` |
+| 409 | `SLOT_TAKEN` (slot is Reserved or Blocked), `SLOT_UNAVAILABLE` (slot in the past or inside the lead time), `SLOT_OTHER_DOCTOR` (reschedule onto another doctor's slot), `SLOT_RESERVED` (block/remove a reserved slot), `SLOT_OVERLAP`, `INVALID_TRANSITION`, `CANCEL_WINDOW_PASSED`, `PHONE_IN_USE`, `BOOKING_LIMIT` |
 | 429 | `RATE_LIMITED` |
 | 500 | `INTERNAL_ERROR` (no internals leaked) |
 

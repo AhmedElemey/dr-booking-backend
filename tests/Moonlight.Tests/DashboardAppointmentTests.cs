@@ -458,6 +458,11 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         Assert.Equal(SlotStatus.Open, await World.SlotStatusAsync(oldSlot.Id));
         Assert.Equal(SlotStatus.Reserved, await World.SlotStatusAsync(newSlot.Id));
         Assert.Equal("SLOT_TAKEN", (await Staff.PostAsync($"{Dash(id)}/reschedule", new { slotId = newSlot.Id })).Code);
+
+        // A slot of a colleague's day is its own refusal, so the desk knows it picked the wrong doctor's slot.
+        var otherDoctor = await World.NewDoctorAsync(Clinic, "Other");
+        var otherSlot = await SlotAsync(TimeSpan.FromDays(3), otherDoctor);
+        Assert.Equal("SLOT_OTHER_DOCTOR", (await Staff.PostAsync($"{Dash(id)}/reschedule", new { slotId = otherSlot.Id })).Code);
     }
 
     [Fact]

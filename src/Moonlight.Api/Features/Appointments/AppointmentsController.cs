@@ -52,6 +52,7 @@ public class AppointmentsController(AppointmentService appointments) : Controlle
         appointments.PatientCancelAsync(id, request?.Reason, ct);
 
     /// <summary>Move an appointment to another open slot of the same doctor (cancel window applies).</summary>
+    /// <remarks>A slot of another doctor is 409 SLOT_OTHER_DOCTOR, not a field error.</remarks>
     [HttpPost("{id:guid}/reschedule")]
     [ProducesResponseType(typeof(AppointmentDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]

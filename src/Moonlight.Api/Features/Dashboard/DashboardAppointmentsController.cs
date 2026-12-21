@@ -76,6 +76,7 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
     }
 
     /// <summary>Move an appointment to another open slot of the same doctor.</summary>
+    /// <remarks>A slot of another doctor is 409 SLOT_OTHER_DOCTOR, so the desk is told which doctor's day the slot came from.</remarks>
     [HttpPost("{id:guid}/reschedule")]
     [ProducesResponseType(typeof(DashboardAppointmentDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
