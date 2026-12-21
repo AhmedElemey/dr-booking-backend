@@ -59,6 +59,9 @@ public sealed record SlotDayDto(DateOnly Date, IReadOnlyList<PublicSlotDto> Slot
 public static class ClosedDayReasons
 {
     public const string Holiday = "Holiday";
+
+    /// <summary>The doctor himself is away that day, so his calendar is closed even when the clinic is open.</summary>
+    public const string DoctorLeave = "DoctorLeave";
     public const string WeeklyClosed = "WeeklyClosed";
     public const string Full = "Full";
     public const string NotPublished = "NotPublished";

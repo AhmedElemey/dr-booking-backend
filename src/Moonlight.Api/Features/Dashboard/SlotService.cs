@@ -6,6 +6,7 @@ using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Holidays;
+using Moonlight.Api.Features.Leaves;
 using Moonlight.Api.Features.Me;
 using Moonlight.Api.Features.Templates;
 using Moonlight.Api.Features.WaitingList;
@@ -14,7 +15,13 @@ using Moonlight.Api.Infrastructure;
 namespace Moonlight.Api.Features.Dashboard;
 
 // Slot authoring for doctors / staff (spec section 3, "Slots: lifecycle and authoring").
-public sealed class SlotService(MoonlightDbContext db, DashboardScope scope, TimeProvider clock, HolidayService holidays, WaitingListService waitingList)
+public sealed class SlotService(
+    MoonlightDbContext db,
+    DashboardScope scope,
+    TimeProvider clock,
+    HolidayService holidays,
+    DoctorLeaveService leaves,
+    WaitingListService waitingList)
 {
     public const int MaxCalendarDays = 31;
     public const int MaxDeleteRangeDays = SlotGenerator.MaxDays;
@@ -135,6 +142,9 @@ public sealed class SlotService(MoonlightDbContext db, DashboardScope scope, Tim
             .Select(s => new TimeRange(s.StartsAt, s.EndsAt))
             .ToListAsync(ct);
         var closed = (await holidays.ClosedAsync(doctor.ClinicId, from, to, ct)).Keys.ToHashSet();
+        // The doctor's own days away (doctorLeave) are skipped with their own reason, so the desk can tell a leave from a
+        // clinic holiday in the report the repeat helper answers with.
+        var leave = await leaves.ActiveDatesAsync(doctor.ClinicId, doctor.Id, from, to, ct);
 
         var created = new List<TimeRange>();
         var skipped = new List<SkippedSlot>();
@@ -142,7 +152,7 @@ public sealed class SlotService(MoonlightDbContext db, DashboardScope scope, Tim
         {
             foreach (var spec in specs)
             {
-                var result = SlotGenerator.Generate(spec, zone, Now, [.. existing, .. created], closed);
+                var result = SlotGenerator.Generate(spec, zone, Now, [.. existing, .. created], closed, leave);
                 created.AddRange(result.Created);
                 skipped.AddRange(result.Skipped);
             }
@@ -161,7 +171,12 @@ public sealed class SlotService(MoonlightDbContext db, DashboardScope scope, Tim
             s.StartsAt,
             s.EndsAt,
             s.LocalStart.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
-            s.Reason == SkipReason.Holiday ? "holiday" : s.Reason.ToString())).ToList();
+            s.Reason switch
+            {
+                SkipReason.Holiday => "holiday",
+                SkipReason.DoctorLeave => "doctorLeave",
+                _ => s.Reason.ToString(),
+            })).ToList();
         return new BulkSlotsResultDto(created.Count, dtos.Count, dtos);
     }
 

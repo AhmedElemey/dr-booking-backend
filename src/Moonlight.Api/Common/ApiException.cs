@@ -91,6 +91,12 @@ public static class ErrorCodes
     public const string RateLimited = "RATE_LIMITED";
     public const string InternalError = "INTERNAL_ERROR";
     public const string ClinicClosed = "CLINIC_CLOSED";
+
+    /// <summary>The doctor is away on that day. The patient is told the day is not available and never why.</summary>
+    public const string DoctorOnLeave = "DOCTOR_ON_LEAVE";
+
+    /// <summary>A leave that touches one already on: a doctor's calendar is one calendar.</summary>
+    public const string LeaveOverlap = "LEAVE_OVERLAP";
     public const string CouponInvalid = "COUPON_INVALID";
     public const string CouponExpired = "COUPON_EXPIRED";
     public const string CouponNotStarted = "COUPON_NOT_STARTED";
@@ -164,6 +170,8 @@ public static class ErrorCodes
         [ReportDailyLimit] = new(429, "Too many reports today", "بلاغات كثيرة النهارده", "You have sent five reports today. You can report again tomorrow.", "أرسلت خمس بلاغات النهارده. تقدر تبلّغ تاني بكره."),
         [RateLimited] = new(429, "Too many requests", "طلبات كثيرة", "Too many requests. Please try again later.", "طلبات كثيرة جدا. حاول مرة أخرى لاحقا."),
         [ClinicClosed] = new(409, "Clinic closed", "العيادة مغلقة", "The clinic is closed on this date. Please pick another day.", "العيادة مغلقة في هذا اليوم. من فضلك اختر يوما آخر."),
+        [DoctorOnLeave] = new(409, "Doctor is away", "الدكتور في إجازة", "The doctor is away on this date. Please pick another day.", "الدكتور في إجازة في هذا اليوم. من فضلك اختر يوما آخر."),
+        [LeaveOverlap] = new(409, "Leave overlaps another leave", "الإجازة تتداخل مع إجازة أخرى", "These days touch a leave that is already on. Cancel that leave first, or pick other days.", "الأيام دي بتتداخل مع إجازة شغالة بالفعل. ألغِ الإجازة الأولى، أو اختار أيام تانية."),
         [CouponInvalid] = new(422, "Coupon not valid", "الكوبون غير صالح", "This coupon cannot be applied to the booking.", "لا يمكن تطبيق هذا الكوبون على الحجز."),
         [CouponExpired] = new(422, "Coupon expired", "انتهت صلاحية الكوبون", "This coupon has expired. Ask the clinic for a current one.", "انتهت صلاحية هذا الكوبون. اسأل العيادة عن كوبون ساري."),
         [CouponNotStarted] = new(422, "Coupon not valid yet", "الكوبون لم يبدأ بعد", "This coupon is not valid yet. It works from its first valid day.", "هذا الكوبون غير ساري بعد. يعمل من أول يوم صلاحية له."),

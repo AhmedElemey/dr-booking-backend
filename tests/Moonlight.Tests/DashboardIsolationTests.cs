@@ -65,6 +65,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // The clinic's logo and cover are an admin's call: the admin may change them, reception and the doctor are refused.
     private static readonly HashSet<string> ClinicAdminOnlyRoutes =
     [
+        // doctorLeave: every doctor's leaves are the clinic admin's own screen.
+        "GET /api/v1/dashboard/doctor-leaves",
         "POST /api/v1/dashboard/expenses/categories",
         "PUT /api/v1/dashboard/clinic/logo",
         "DELETE /api/v1/dashboard/clinic/logo",
@@ -111,6 +113,10 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // a doctor asking for clinic B's row gets the same 404 the admin gets.
     private static readonly HashSet<string> ClinicAdminOrOwnDoctorByIdRoutes =
     [
+        // doctorLeave: the clinic admin works every doctor's leaves, a doctor his own.
+        "GET /api/v1/dashboard/doctors/{doctorId}/leaves",
+        "POST /api/v1/dashboard/doctors/{doctorId}/leaves",
+        "POST /api/v1/dashboard/doctors/{doctorId}/leaves/{leaveId}/cancel",
         "PUT /api/v1/dashboard/doctors/{id}",
         "PUT /api/v1/dashboard/doctors/{id}/photo",
         "DELETE /api/v1/dashboard/doctors/{id}/photo",
@@ -133,6 +139,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // The staff routes that take an id: the clinic admin gets 404 for clinic B's id, everyone else is refused by role.
     private static readonly HashSet<string> ClinicAdminOnlyByIdRoutes =
     [
+        "GET /api/v1/dashboard/doctors/{doctorId}/leaves/{leaveId}/conflicts",
         // The doctor's photo follows his row (Ahmed, Dec 20, 2026): the admin gets 404 for clinic B's id, everyone else 403.
         "PUT /api/v1/dashboard/procedures/{id}",
         "POST /api/v1/dashboard/expenses",
@@ -820,6 +827,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/recall-campaigns/{id}/sends"] = s => s.GetAsync($"/api/v1/dashboard/recall-campaigns/{_campaignB}/sends"),
 
             // patient blocks: the clinic's own list, and one patient of the clinic
+            ["GET /api/v1/dashboard/doctor-leaves"] = s => s.GetAsync("/api/v1/dashboard/doctor-leaves"),
+            ["GET /api/v1/dashboard/doctors/{doctorId}/leaves"] = s => s.GetAsync($"{DoctorB}/leaves"),
+            ["POST /api/v1/dashboard/doctors/{doctorId}/leaves"] = s => s.PostAsync($"{DoctorB}/leaves", new { fromDate = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(3).ToString("yyyy-MM-dd"), toDate = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(4).ToString("yyyy-MM-dd"), reason = "clinic A was here" }),
+            ["POST /api/v1/dashboard/doctors/{doctorId}/leaves/{leaveId}/cancel"] = s => s.PostAsync($"{DoctorB}/leaves/{Guid.NewGuid()}/cancel", new { note = "clinic A was here" }),
+            ["GET /api/v1/dashboard/doctors/{doctorId}/leaves/{leaveId}/conflicts"] = s => s.GetAsync($"{DoctorB}/leaves/{Guid.NewGuid()}/conflicts"),
             ["GET /api/v1/dashboard/patient-blocks"] = s => s.GetAsync("/api/v1/dashboard/patient-blocks"),
             ["GET /api/v1/dashboard/patient-blocks/{patientUserId}"] = s => s.GetAsync($"/api/v1/dashboard/patient-blocks/{_patientB.User!.Id}"),
             ["POST /api/v1/dashboard/patient-blocks/{patientUserId}"] = s => s.PostAsync($"/api/v1/dashboard/patient-blocks/{_patientB.User!.Id}", new { reason = "clinic A was here" }),

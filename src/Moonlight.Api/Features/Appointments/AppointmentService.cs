@@ -9,6 +9,7 @@ using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Holidays;
+using Moonlight.Api.Features.Leaves;
 using Moonlight.Api.Features.Notifications;
 using Moonlight.Api.Features.PatientBlocks;
 using Moonlight.Api.Features.Payments;
@@ -72,6 +73,7 @@ public sealed class AppointmentService(
         }
 
         await EnsureClinicOpenAsync(slot, ct);
+        await EnsureDoctorNotOnLeaveAsync(slot, ct);
         var service = await ValidateServiceAsync(request.ServiceId, slot.DoctorId, ct);
         var extras = await BuildExtrasAsync(slot, service, current.Id, request, ct);
 
@@ -331,6 +333,7 @@ public sealed class AppointmentService(
         var slot = await FindBookableSlotAsync(slotId, patient: false, ct);
         using var clinicScope = features.UseClinic(slot.ClinicId);
         await EnsureClinicOpenAsync(slot, ct);
+        await EnsureDoctorNotOnLeaveAsync(slot, ct);
         var service = await ValidateServiceAsync(request.ServiceId, slot.DoctorId, ct);
         var patient = await FindOrCreatePatientAsync(phone, request.PatientName!.Trim(), ct);
         // The desk books for the patient, so the block is on the patient's account: it refuses here with its own code, which
@@ -783,6 +786,7 @@ public sealed class AppointmentService(
         }
 
         await EnsureClinicOpenAsync(target, ct);
+        await EnsureDoctorNotOnLeaveAsync(target, ct);
 
         var now = Now;
         var minStart = patient ? now.AddMinutes(Booking.MinLeadMinutes) : now;
@@ -976,6 +980,26 @@ public sealed class AppointmentService(
             throw new ApiException(
                 ErrorCodes.ClinicClosed,
                 extensions: new Dictionary<string, object?> { ["date"] = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), ["holiday"] = holiday.NameEn });
+        }
+    }
+
+    // The doctor's own leave (doctorLeave) closes his calendar too: booking into one is DOCTOR_ON_LEAVE, with the same
+    // generic words for the patient whoever asked and whatever the clinic wrote as the reason. The clinic's holiday is
+    // asked first, so a day that is both says the clinic is closed.
+    private async Task EnsureDoctorNotOnLeaveAsync(Slot slot, CancellationToken ct)
+    {
+        if (!features.IsEnabled(FeatureKeys.DoctorLeave, slot.ClinicId))
+        {
+            return;
+        }
+
+        var timezone = await db.Clinics.Where(c => c.Id == slot.ClinicId).Select(c => c.Timezone).FirstAsync(ct);
+        var date = ClinicTime.LocalDate(slot.StartsAt, ClinicTime.FindZone(timezone));
+        if (await DoctorLeaveGuard.IsOnLeaveAsync(db, slot.DoctorId, date, ct))
+        {
+            throw new ApiException(
+                ErrorCodes.DoctorOnLeave,
+                extensions: new Dictionary<string, object?> { ["date"] = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) });
         }
     }
 

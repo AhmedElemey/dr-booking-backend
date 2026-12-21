@@ -8,6 +8,7 @@ using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Family;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Holidays;
+using Moonlight.Api.Features.Leaves;
 using Moonlight.Api.Features.Notifications;
 using Moonlight.Api.Features.PatientBlocks;
 using Moonlight.Api.Infrastructure;
@@ -104,6 +105,15 @@ public sealed class WaitingListService(
         // the clinic is not closed, so a patient who sees no slot on that day is never refused, and one who sees slots is
         // told to book one.
         var date = request.Date!.Value;
+
+        // A day the doctor is away on (doctorLeave) is not a day to wait for either: it answers the same 409 a booking on
+        // it does, and it is asked before the open-slot question so a hidden leave day never reads as a full day.
+        if (features.IsEnabled(FeatureKeys.DoctorLeave, doctor.ClinicId)
+            && await DoctorLeaveGuard.IsOnLeaveAsync(db, doctor.Id, date, ct))
+        {
+            throw new ApiException(ErrorCodes.DoctorOnLeave);
+        }
+
         var closed = await holidays.ClosedAsync(doctor.ClinicId, date, date, ct);
         if (!closed.ContainsKey(date))
         {

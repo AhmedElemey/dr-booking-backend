@@ -52,6 +52,7 @@
     "publicPrices": true,
     "teamManagement": false,
     "patientBlock": false,
+    "doctorLeave": false,
     "clinicFinance": false,
     "customPermissions": false,
     "labOrders": false,
