@@ -183,6 +183,55 @@ public class PatientBlockTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_block_at_one_clinic_does_not_follow_the_account_to_another()
+    {
+        Enable(FeatureKeys.PatientBlock);
+        var patient = await World.NewPatientAsync();
+        await World.BookAsync(patient, await LocalSlotAsync(2, 9));
+        Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
+
+        var otherClinic = await World.NewClinicAsync("Other");
+        var otherDoctor = await World.NewDoctorAsync(otherClinic);
+        var otherAdmin = await World.LoginAsync(await World.NewStaffAsync(otherClinic, isAdmin: true));
+
+        // Before this patient is one of its own, the other clinic can neither see nor touch a block it never made.
+        Assert.Equal(404, (await otherAdmin.GetAsync($"{Blocks}/{patient.User!.Id}")).StatusCode);
+        Assert.Equal(404, (await otherAdmin.PostAsync($"{Blocks}/{patient.User!.Id}", new { reason = "x" })).StatusCode);
+        Assert.Equal(404, (await otherAdmin.PostAsync($"{Blocks}/{patient.User!.Id}/unblock", new { })).StatusCode);
+
+        // The block belongs to the first clinic: the same account books the other clinic's slot normally.
+        var otherSlot = await World.NewSlotAsync(otherDoctor, TimeSpan.FromDays(3));
+        Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = otherSlot.Id })).StatusCode);
+
+        // And the clinic that has now seen the patient reads no block of its own for them.
+        var seen = await otherAdmin.GetAsync($"{Blocks}/{patient.User!.Id}");
+        Assert.Equal(200, seen.StatusCode);
+        Assert.False(seen["blocked"].GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_blocked_account_is_not_told_about_a_freed_slot()
+    {
+        Enable(FeatureKeys.PatientBlock, FeatureKeys.WaitingList);
+        var patient = await World.NewPatientAsync();
+        await World.BookAsync(patient, await LocalSlotAsync(2, 9));
+        var day = Today(Now).AddDays(10);
+        Assert.Equal(201, (await patient.PostAsync("/api/v1/waiting-list", new { doctorId = Doctor.Id, date = day.ToString("yyyy-MM-dd") })).StatusCode);
+        Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
+
+        // Someone else books a slot on that day and the desk cancels it, which is what tells the waiting list a slot opened.
+        var other = await World.NewPatientAsync();
+        var otherAppointment = await World.BookAsync(other, await LocalSlotAsync(10, 9));
+        Assert.Equal(200, (await ClinicAdmin.PostAsync($"{Dash(otherAppointment)}/cancel")).StatusCode);
+
+        // The blocked patient is still Waiting: nothing was sent to them about a booking they cannot make.
+        var status = await World.WithDbAsync(d => d.WaitingListEntries.AsNoTracking()
+            .Where(w => w.PatientUserId == patient.User!.Id)
+            .Select(w => w.Status).FirstAsync());
+        Assert.Equal(WaitingListStatus.Waiting, status);
+    }
+
+    [Fact]
     public async Task Reception_sees_the_badge_but_not_the_reason()
     {
         Enable(FeatureKeys.PatientBlock);
