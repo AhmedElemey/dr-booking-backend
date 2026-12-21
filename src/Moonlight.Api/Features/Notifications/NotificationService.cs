@@ -192,12 +192,12 @@ public sealed class NotificationService(
                     + (english ? " Tap to book another time." : " اضغط لحجز موعد آخر.")),
             NotificationKind.Declined => (
                 "appointment.declined",
-                english ? "The clinic did not accept the booking" : "العيادة ما قبلتش الحجز",
+                english ? "The clinic did not accept the booking" : "لم تقبل العيادة الحجز",
                 (english
                     ? $"{doctorName}, {when}. It was still waiting for the clinic to confirm, so no confirmed appointment was cancelled."
-                    : $"{doctorName}، {when}. الحجز كان لسه مستني تأكيد العيادة، فمفيش موعد مؤكد اتلغى.")
+                    : $"{doctorName}، {when}. كان الحجز بانتظار تأكيد العيادة، لذلك لم يُلغَ أي موعد مؤكد.")
                     + (string.IsNullOrWhiteSpace(appointment.CancelReason) ? "" : (english ? $" Reason: {appointment.CancelReason}." : $" السبب: {appointment.CancelReason}."))
-                    + (english ? " Tap to book another time." : " اضغط لحجز موعد تاني.")),
+                    + (english ? " Tap to book another time." : " اضغط لحجز موعد آخر.")),
             NotificationKind.ReviewPrompt => (
                 "review.prompt",
                 english ? "Rate your visit" : "قيّم زيارتك",
