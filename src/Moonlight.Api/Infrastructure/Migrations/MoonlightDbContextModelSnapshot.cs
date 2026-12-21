@@ -885,6 +885,104 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("clinic_procedures", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("details");
+
+                    b.Property<DateTime?>("HandledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("handled_at");
+
+                    b.Property<Guid?>("HandledByPlatformAdminId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handled_by_platform_admin_id");
+
+                    b.Property<string>("InternalNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("internal_note");
+
+                    b.Property<Guid>("PatientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_user_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateOnly>("WeekStart")
+                        .HasColumnType("date")
+                        .HasColumnName("week_start");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_reports");
+
+                    b.HasIndex("HandledByPlatformAdminId")
+                        .HasDatabaseName("ix_clinic_reports_handled_by_platform_admin_id");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_clinic_reports_status");
+
+                    b.HasIndex("ClinicId", "CreatedAt")
+                        .HasDatabaseName("ix_clinic_reports_clinic_created");
+
+                    b.HasIndex("PatientUserId", "CreatedAt")
+                        .HasDatabaseName("ix_clinic_reports_patient_day");
+
+                    b.HasIndex("ClinicId", "PatientUserId", "WeekStart")
+                        .IsUnique()
+                        .HasDatabaseName("ux_clinic_reports_clinic_patient_week");
+
+                    b.ToTable("clinic_reports", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicReport", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_reports_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("HandledByPlatformAdminId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_clinic_reports_users_handled_by_platform_admin_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_reports_users_patient_user_id");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicRolePermission", b =>
                 {
                     b.Property<Guid>("Id")

@@ -6,6 +6,7 @@ using Moonlight.Api.Console.Features.Offers;
 using Moonlight.Api.Console.Features.Places;
 using Moonlight.Api.Console.Features.Platform;
 using Moonlight.Api.Console.Features.Promotions;
+using Moonlight.Api.Console.Features.Reports;
 
 namespace Moonlight.Api.Console;
 
@@ -39,5 +40,6 @@ public static class ConsoleRegistration
         api.MapOfferBanners();
         api.MapPlatformCoupons();
         api.MapAudit();
+        api.MapClinicReports();
     }
 }

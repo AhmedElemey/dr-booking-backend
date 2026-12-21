@@ -34,6 +34,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<PatientClinicBlock> PatientClinicBlocks => Set<PatientClinicBlock>();
 
+    public DbSet<ClinicReport> ClinicReports => Set<ClinicReport>();
+
     public DbSet<ClinicProcedure> ClinicProcedures => Set<ClinicProcedure>();
 
     public DbSet<TreatmentPlan> TreatmentPlans => Set<TreatmentPlan>();
@@ -391,6 +393,26 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<User>().WithMany().HasForeignKey(b => b.PatientUserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(b => b.BlockedByUserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(b => b.RevokedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ClinicReport>(e =>
+        {
+            e.Property(r => r.Reason).HasConversion<string>().HasMaxLength(40);
+            e.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(r => r.Details).HasMaxLength(1000);
+            e.Property(r => r.InternalNote).HasMaxLength(1000);
+            // One report per patient per clinic per week: the week's own date is in the index, so a second report in the
+            // same week is refused by the database and not only by the check before it.
+            e.HasIndex(r => new { r.ClinicId, r.PatientUserId, r.WeekStart }).IsUnique().HasDatabaseName("ux_clinic_reports_clinic_patient_week");
+            // The five-a-day cap counts one account's reports since midnight, so that is its own index.
+            e.HasIndex(r => new { r.PatientUserId, r.CreatedAt }).HasDatabaseName("ix_clinic_reports_patient_day");
+            // The console's list: newest first, for one clinic or across all of them, filtered by state.
+            e.HasIndex(r => new { r.ClinicId, r.CreatedAt }).HasDatabaseName("ix_clinic_reports_clinic_created");
+            e.HasIndex(r => r.Status).HasDatabaseName("ix_clinic_reports_status");
+            e.HasIndex(r => r.HandledByPlatformAdminId).HasDatabaseName("ix_clinic_reports_handled_by_platform_admin_id");
+            e.HasOne<Clinic>().WithMany().HasForeignKey(r => r.ClinicId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(r => r.PatientUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(r => r.HandledByPlatformAdminId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<PaymentRefund>(e =>

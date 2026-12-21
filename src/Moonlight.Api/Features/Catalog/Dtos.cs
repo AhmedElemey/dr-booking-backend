@@ -87,7 +87,9 @@ public sealed record ClinicPageDto(
     string Timezone,
     string? LogoUrl,
     string? CoverImageUrl,
-    int Doctors);
+    int Doctors,
+    // Whether this clinic takes patient reports right now: the site and the app show the report link only when it does.
+    bool ReportsEnabled);
 
 /// <summary>
 /// One city or markaz. <c>Name</c> is in the language the caller is reading; both names travel with it because the site

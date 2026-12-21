@@ -94,6 +94,8 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/dashboard/patient-blocks/{patientUserId}",
         "POST /api/v1/dashboard/patient-blocks/{patientUserId}/unblock",
         "POST /api/v1/dashboard/patient-blocks/{patientUserId}/cancel-upcoming",
+        // Patient reports about a clinic (Ahmed, Dec 21, 2026): the patient's one write, and nothing for the dashboard.
+        "POST /api/v1/clinics/{idOrSlug}/reports",
         "GET /api/v1/dashboard/patients/{userId}/treatment-plans",
         "POST /api/v1/dashboard/patients/{userId}/treatment-plans",
         "GET /api/v1/dashboard/treatment-plans/{id}",

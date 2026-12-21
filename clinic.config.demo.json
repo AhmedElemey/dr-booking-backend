@@ -24,6 +24,7 @@
     "iosBundleId": "com.drbooking.app"
   },
   "features": {
+    "clinicReports": false,
     "mobileApp": true,
     "website": true,
     "guestBrowsing": true,
