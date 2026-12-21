@@ -1503,6 +1503,112 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.DoctorVerificationRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("CardBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("card_bytes");
+
+                    b.Property<string>("CardContentType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("card_content_type");
+
+                    b.Property<string>("CardFileKey")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("card_file_key");
+
+                    b.Property<string>("CardFileName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("card_file_name");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<Guid>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<Guid>("DoctorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_user_id");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<string>("RejectReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reject_reason");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedByPlatformAdminId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by_platform_admin_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid>("SubmittedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by_user_id");
+
+                    b.Property<string>("SyndicateNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("syndicate_number");
+
+                    b.HasKey("Id")
+                        .HasName("pk_doctor_verification_requests");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_doctor_verification_requests_clinic_id");
+
+                    b.HasIndex("DoctorId")
+                        .HasDatabaseName("ix_doctor_verification_requests_doctor_id");
+
+                    b.HasIndex("DoctorUserId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_doctor_verification_requests_pending")
+                        .HasFilter("status = 'Pending'");
+
+                    b.HasIndex("ReviewedByPlatformAdminId")
+                        .HasDatabaseName("ix_doctor_verification_requests_reviewed_by_platform_admin_id");
+
+                    b.HasIndex("SubmittedByUserId")
+                        .HasDatabaseName("ix_doctor_verification_requests_submitted_by_user_id");
+
+                    b.HasIndex("DoctorUserId", "Status")
+                        .HasDatabaseName("ix_doctor_verification_requests_doctor_status");
+
+                    b.ToTable("doctor_verification_requests", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.FamilyMember", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4799,6 +4905,43 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_doctor_leaves_doctors_doctor_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.DoctorVerificationRequest", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_doctor_verification_requests_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Doctor", null)
+                        .WithMany()
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_doctor_verification_requests_doctors_doctor_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("DoctorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_doctor_verification_requests_users_doctor_user_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("ReviewedByPlatformAdminId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_doctor_verification_requests_users_reviewed_by_platform_adm");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("SubmittedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_doctor_verification_requests_users_submitted_by_user_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.FamilyMember", b =>

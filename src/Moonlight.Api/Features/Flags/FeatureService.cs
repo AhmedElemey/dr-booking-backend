@@ -52,6 +52,9 @@ public static class FeatureKeys
     // console opens it, and only the console: a report is read by the platform, never by the clinic it is about
     // (Ahmed, Dec 21, 2026).
     public const string ClinicReports = "clinicReports";
+    // The doctor's papers: his syndicate number and card photo, reviewed by the console, and the badge the public site
+    // and the app show while they hold. Off unless the clinic asks for it, and the console opens it (Ahmed, Dec 21, 2026).
+    public const string DoctorVerification = "doctorVerification";
 
     // Dental labs: the work a clinic sends out. Off unless the clinic asks for it.
     public const string LabOrders = "labOrders";
@@ -128,6 +131,7 @@ public static class FeatureKeys
         DoctorLeave,
         NoShowRule,
         PartialRefund,
+        DoctorVerification,
         ClinicFinance,
         CustomPermissions,
         LabOrders,

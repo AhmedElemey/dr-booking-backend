@@ -187,6 +187,10 @@ public sealed class StorageOptions
 
     public string RecordsRegion { get; set; } = "auto";
 
+    // A doctor's syndicate card lives in a folder of the patient-files bucket above: no bucket of its own and no second
+    // key (Ahmed, Dec 21, 2026). The folder name is configuration so a deployment can move it without a code change.
+    public string VerificationFolder { get; set; } = "doctor-verification";
+
     // Doctor photos in an S3-compatible bucket, streamed back through the API. Leave all four empty to keep them on local
     // disk, which is wiped on every deploy; set all four to use the bucket. Region defaults to "auto" (Cloudflare R2).
     public string PhotosBucket { get; set; } = "";

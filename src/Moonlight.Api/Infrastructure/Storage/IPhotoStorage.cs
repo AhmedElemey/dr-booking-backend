@@ -157,8 +157,11 @@ public sealed class S3PhotoStorage(IAmazonS3 client, string bucket, string reque
 // Patient record attachments: kept outside the public uploads root and only ever read back through the authorized endpoints.
 public interface IRecordFileStorage
 {
-    /// <summary>Stores the file and returns its key (a file name).</summary>
-    Task<string> SaveAsync(string fileName, Stream content, CancellationToken ct);
+    /// <summary>
+    /// Stores the file and returns its key. A patient's file is a plain file name; a doctor's syndicate card sits in its
+    /// own folder in the same private bucket, so its key is "doctor-verification/name" (Ahmed, Dec 21, 2026).
+    /// </summary>
+    Task<string> SaveAsync(string fileName, Stream content, CancellationToken ct, string folder = "");
 
     /// <summary>Opens the file, or returns null when the key does not exist.</summary>
     Task<Stream?> OpenAsync(string key, CancellationToken ct);
@@ -171,25 +174,26 @@ public sealed class LocalDiskRecordFileStorage(IOptions<StorageOptions> options,
     public static string Root(StorageOptions options, IHostEnvironment environment) =>
         Path.IsPathRooted(options.RecordsPath) ? options.RecordsPath : Path.Combine(environment.ContentRootPath, options.RecordsPath);
 
-    public async Task<string> SaveAsync(string fileName, Stream content, CancellationToken ct)
+    public async Task<string> SaveAsync(string fileName, Stream content, CancellationToken ct, string folder = "")
     {
-        var directory = Root(options.Value, environment);
+        var (directory, key) = RecordKeys.Locate(Root(options.Value, environment), folder, fileName);
         Directory.CreateDirectory(directory);
-        var key = Path.GetFileName(fileName);
-        await using var file = File.Create(Path.Combine(directory, key));
+        await using var file = File.Create(Path.Combine(directory, RecordKeys.Split(key).File));
         await content.CopyToAsync(file, ct);
         return key;
     }
 
     public Task<Stream?> OpenAsync(string key, CancellationToken ct)
     {
-        var path = Path.Combine(Root(options.Value, environment), Path.GetFileName(key));
+        var (directory, _) = RecordKeys.LocateKey(Root(options.Value, environment), key);
+        var path = Path.Combine(directory, RecordKeys.Split(key).File);
         return Task.FromResult<Stream?>(File.Exists(path) ? File.OpenRead(path) : null);
     }
 
     public Task DeleteAsync(string key, CancellationToken ct)
     {
-        var path = Path.Combine(Root(options.Value, environment), Path.GetFileName(key));
+        var (directory, _) = RecordKeys.LocateKey(Root(options.Value, environment), key);
+        var path = Path.Combine(directory, RecordKeys.Split(key).File);
         if (File.Exists(path))
         {
             File.Delete(path);

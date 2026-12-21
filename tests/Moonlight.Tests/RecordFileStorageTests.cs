@@ -42,7 +42,8 @@ public sealed class RecordFileStorageTests
         var storage = S3RecordFileStorage.TryCreate(options)!;
         var payload = Encoding.UTF8.GetBytes("%PDF-1.4 hello");
 
-        var key = await storage.SaveAsync("../../evil/abc.pdf", new MemoryStream(payload), CancellationToken.None);
+        // A name is one segment: the storage is handed "abc.pdf", never a path (see the test below for what a path gets).
+        var key = await storage.SaveAsync("abc.pdf", new MemoryStream(payload), CancellationToken.None);
         Assert.Equal("abc.pdf", key);
         Assert.True(s3.Objects.ContainsKey("/patient-files/abc.pdf"));
 
@@ -56,6 +57,34 @@ public sealed class RecordFileStorageTests
 
         await storage.DeleteAsync(key, CancellationToken.None);
         Assert.Null(await storage.OpenAsync(key, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task A_key_that_walks_out_of_its_folder_is_refused()
+    {
+        using var s3 = new FakeS3();
+        var storage = S3RecordFileStorage.TryCreate(new StorageOptions
+        {
+            RecordsBucket = "patient-files",
+            RecordsEndpoint = s3.Endpoint,
+            RecordsAccessKeyId = "test-id",
+            RecordsSecretAccessKey = "test-secret",
+        })!;
+        var cards = new FolderVerificationCardStorage(storage, "doctor-verification");
+
+        // "." and ".." are not file names, in either direction: a card cannot be written outside its folder or read from
+        // outside it, and a path is refused rather than trimmed down to its last segment (Ahmed, Dec 21, 2026).
+        await Assert.ThrowsAsync<ArgumentException>(() => cards.SaveAsync("../patient-notes.pdf", new MemoryStream(new byte[] { 1 }), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => storage.SaveAsync("../../evil/abc.pdf", new MemoryStream(new byte[] { 1 }), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => cards.SaveAsync("..", new MemoryStream(new byte[] { 1 }), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => storage.SaveAsync("card.png", new MemoryStream(new byte[] { 1 }), CancellationToken.None, ".."));
+        await Assert.ThrowsAsync<ArgumentException>(() => storage.OpenAsync("doctor-verification/../patient-notes.pdf", CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => new FolderVerificationCardStorage(storage, "..").SaveAsync("card.png", new MemoryStream(new byte[] { 1 }), CancellationToken.None));
+        Assert.Empty(s3.Objects);
+
+        // The ordinary key still lands one folder deep.
+        Assert.Equal("doctor-verification/card.png", await cards.SaveAsync("card.png", new MemoryStream(new byte[] { 1 }), CancellationToken.None));
+        Assert.True(s3.Objects.ContainsKey("/patient-files/doctor-verification/card.png"));
     }
 
     [Fact]

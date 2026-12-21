@@ -60,6 +60,17 @@ public static class ClinicAudit
 
     /// <summary>The no-show rule blocked the account on its own: there is no person behind it, only the count.</summary>
     public const string PatientBlockAutoAction = "autoCreated";
+    /// <summary>A doctor's papers, sent from the clinic: the clinic's side of his verification.</summary>
+    public const string DoctorVerificationEntity = "doctorVerification";
+
+    /// <summary>The doctor or the clinic admin sent the syndicate number and the card photo; the console decides next.</summary>
+    public const string DoctorVerificationSubmittedAction = "doctor.verification.submitted";
+
+    /// <summary>
+    /// Someone opened the card photo. Every read is written down, from the clinic and from the console, under the same
+    /// action name, which the audit column's 30 characters hold.
+    /// </summary>
+    public const string DoctorVerificationCardViewedAction = "verification.card.viewed";
 
     /// <summary>One line of the clinic's price list: a treatment and what the clinic charges for it.</summary>
     public const string ProcedureEntity = "clinicProcedure";
