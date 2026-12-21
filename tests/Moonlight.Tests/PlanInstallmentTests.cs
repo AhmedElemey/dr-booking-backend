@@ -238,7 +238,8 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
         var installmentId = ok["installments"][0].GetProperty("id").GetGuid();
         Assert.Equal(200, (await Staff.PostAsync($"{Installments(planId)}/{installmentId}/payments", new { amountEgp = 200 })).StatusCode);
 
-        Assert.Equal(422, (await DoctorSession.DeleteAsync($"{Installments(planId)}/{installmentId}")).StatusCode);
+        Assert.Equal(409, (await DoctorSession.DeleteAsync($"{Installments(planId)}/{installmentId}")).StatusCode);
+        Assert.Equal("INSTALLMENT_HAS_PAYMENTS", (await DoctorSession.DeleteAsync($"{Installments(planId)}/{installmentId}")).Code);
         var second = await DoctorSession.PostAsync(Installments(planId), new { installments = new object[] { new { amountEgp = 400, dueOn = "2027-03-01" } } });
         var emptyId = second["installments"][1].GetProperty("id").GetGuid();
         Assert.Equal(200, (await DoctorSession.DeleteAsync($"{Installments(planId)}/{emptyId}")).StatusCode);
