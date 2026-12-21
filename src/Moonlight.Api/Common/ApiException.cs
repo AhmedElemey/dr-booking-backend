@@ -95,6 +95,12 @@ public static class ErrorCodes
     public const string DoctorVerificationReviewed = "DOCTOR_VERIFICATION_REVIEWED";
     public const string RateLimited = "RATE_LIMITED";
     public const string InternalError = "INTERNAL_ERROR";
+
+    /// <summary>
+    /// The request ran out of time in the database (the connection pool had no free connection, or a command ran past its
+    /// timeout). It is load rather than a bug, so it is told apart from INTERNAL_ERROR and carries a Retry-After.
+    /// </summary>
+    public const string ServiceBusy = "SERVICE_BUSY";
     public const string ClinicClosed = "CLINIC_CLOSED";
 
     /// <summary>The doctor is away on that day. The patient is told the day is not available and never why.</summary>
@@ -211,6 +217,7 @@ public static class ErrorCodes
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
         [MethodNotAllowed] = new(405, "Method not allowed", "العملية غير متاحة", "This operation is not available at this address.", "هذه العملية غير متاحة على هذا العنوان."),
         [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),
+        [ServiceBusy] = new(503, "Service is busy", "الخدمة مشغولة", "The service is busy right now. Please try again in a few seconds.", "الخدمة مشغولة دلوقتي. جرّب تاني بعد ثواني."),
     };
 
     public static int StatusOf(string code) => Catalog[code].Status;
@@ -226,6 +233,7 @@ public static class ErrorCodes
         404 => NotFound,
         405 => MethodNotAllowed,
         429 => RateLimited,
+        503 => ServiceBusy,
         >= 500 => InternalError,
         _ => ValidationFailed,
     };
