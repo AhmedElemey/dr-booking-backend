@@ -42,6 +42,7 @@ public class PatientBlockTests(PostgresFixture db) : Phase2TestBase(db)
     {
         Enable(FeatureKeys.PatientBlock);
         var patient = await World.NewPatientAsync();
+        await World.BookAsync(patient, await LocalSlotAsync(2, 9));
         Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
 
         var slot = await LocalSlotAsync(5, 10);
@@ -57,6 +58,7 @@ public class PatientBlockTests(PostgresFixture db) : Phase2TestBase(db)
         Enable(FeatureKeys.PatientBlock, FeatureKeys.FamilyAccounts);
         var patient = await World.NewPatientAsync();
         var member = await NewMemberAsync(patient);
+        await World.BookAsync(patient, await LocalSlotAsync(2, 9));
         Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
 
         var refused = await patient.PostAsync("/api/v1/appointments", new { slotId = (await LocalSlotAsync(6, 9)).Id, familyMemberId = member.Id });
@@ -150,8 +152,8 @@ public class PatientBlockTests(PostgresFixture db) : Phase2TestBase(db)
             Assert.Equal("FEATURE_DISABLED", response.Code);
         }
 
-        // Nothing was written while the switch was off.
-        var rows = await World.WithDbAsync(d => d.PatientClinicBlocks.AsNoTracking().CountAsync());
+        // Nothing was written for this clinic while the switch was off (the database is shared with the other tests).
+        var rows = await World.WithDbAsync(d => d.PatientClinicBlocks.AsNoTracking().CountAsync(b => b.ClinicId == Clinic.Id));
         Assert.Equal(0, rows);
     }
 
