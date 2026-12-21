@@ -17,7 +17,7 @@ namespace Moonlight.Api.Features.Appointments;
 public class AppointmentsController(AppointmentService appointments) : ControllerBase
 {
     /// <summary>Book an open slot. The appointment is Confirmed immediately and the slot becomes Reserved.</summary>
-    /// <remarks>Errors: SLOT_TAKEN, SLOT_UNAVAILABLE (past / inside the lead time), BOOKING_LIMIT (with <c>reason</c>: clinicLimit, accountLimit or sameDoctorDay), 404 for a slot that is not visible.</remarks>
+    /// <remarks>Errors: SLOT_TAKEN, SLOT_UNAVAILABLE (past / inside the lead time), BOOKING_LIMIT (with <c>reason</c>: clinicLimit, accountLimit or sameDoctorDay), 404 for a slot that is not visible. A booking with <c>mode</c> Video while the clinic's videoConsultation switch is off is 403 FEATURE_DISABLED (with <c>feature</c>), never an in-person booking.</remarks>
     [HttpPost]
     [ProducesResponseType(typeof(AppointmentDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]

@@ -218,7 +218,8 @@ Message placeholders `{name}`, `{doctor}`, `{clinic}`, `{link}`.
 
 ## 13. Video consultation — `videoConsultation`
 Doctor gains `offersVideo` (dashboard doctor edit; public DTOs expose `offersVideo`). Appointment gains `mode: InPerson|Video`
-(default InPerson; booking accepts `mode`; Video only if doctor offers it and feature on, else 422).
+(default InPerson; booking accepts `mode`; Video is 403 `FEATURE_DISABLED` with `feature: videoConsultation` while the switch is
+off, and 422 `VALIDATION_FAILED` for a doctor who does not offer video. It is never a quiet in-person booking).
 `IVideoProvider.CreateRoomAsync(appointment) → {roomName, patientUrl, hostUrl}`. `Video:Provider`: `Jitsi` (default;
 `Video:Jitsi:BaseUrl` default `https://meet.jit.si`, unguessable room name) | `Mock`. Room created lazily on first join.
 - `GET /api/v1/appointments/{id}/video` → `{joinUrl, opensAt, closesAt}`; window = start−15 min … end+30 min, else 409 `VIDEO_NOT_OPEN`.
