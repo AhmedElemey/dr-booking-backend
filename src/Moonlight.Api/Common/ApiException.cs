@@ -49,6 +49,12 @@ public static class ErrorCodes
     public const string NotFound = "NOT_FOUND";
     public const string SlotTaken = "SLOT_TAKEN";
     public const string SlotUnavailable = "SLOT_UNAVAILABLE";
+
+    /// <summary>
+    /// A reschedule asked for a slot of another doctor. Its own code, because the generic VALIDATION_FAILED only says that
+    /// some field is wrong, and the desk has to know it picked a slot from the wrong doctor's day.
+    /// </summary>
+    public const string SlotOtherDoctor = "SLOT_OTHER_DOCTOR";
     public const string SlotReserved = "SLOT_RESERVED";
     public const string SlotOverlap = "SLOT_OVERLAP";
     public const string InvalidTransition = "INVALID_TRANSITION";
@@ -162,6 +168,7 @@ public static class ErrorCodes
         [NotFound] = new(404, "Not found", "غير موجود", "The requested resource was not found.", "المورد المطلوب غير موجود."),
         [SlotTaken] = new(409, "Slot no longer available", "الموعد لم يعد متاحا", "Someone just booked this time. Please pick another slot.", "تم حجز هذا الموعد للتو. من فضلك اختر موعدا آخر."),
         [SlotUnavailable] = new(409, "Slot unavailable", "الموعد غير متاح", "This time is in the past or too close to now to be booked.", "هذا الموعد قد مضى أو قريب جدا من الوقت الحالي."),
+        [SlotOtherDoctor] = new(409, "Slot belongs to another doctor", "الموعد لدكتور آخر", "This slot belongs to another doctor. Pick a slot of the doctor this appointment is with.", "الموعد ده لدكتور تاني. اختر موعدا من مواعيد نفس الدكتور اللي الحجز معاه."),
         [SlotReserved] = new(409, "Slot is reserved", "الموعد محجوز", "This slot has an appointment. Cancel the appointment first.", "هذا الموعد محجوز. ألغِ الحجز أولا."),
         [SlotOverlap] = new(409, "Slot overlaps", "تداخل في المواعيد", "The slot overlaps another slot of this doctor.", "الموعد يتداخل مع موعد آخر لهذا الطبيب."),
         [InvalidTransition] = new(409, "Invalid status change", "تغيير حالة غير مسموح", "The appointment cannot move to that status.", "لا يمكن نقل الحجز إلى هذه الحالة."),

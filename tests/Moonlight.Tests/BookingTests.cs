@@ -323,7 +323,8 @@ public class BookingTests(PostgresFixture db) : AppointmentTestBase(db)
 
         Assert.Equal("SLOT_TAKEN", (await patient.PostAsync($"{Patient(id)}/reschedule", new { slotId = taken.Id })).Code);
         Assert.Equal("SLOT_TAKEN", (await patient.PostAsync($"{Patient(id)}/reschedule", new { slotId = current.Id })).Code);
-        Assert.Equal("VALIDATION_FAILED", (await patient.PostAsync($"{Patient(id)}/reschedule", new { slotId = otherSlot.Id })).Code);
+        Assert.Equal("SLOT_OTHER_DOCTOR", (await patient.PostAsync($"{Patient(id)}/reschedule", new { slotId = otherSlot.Id })).Code);
+        Assert.Equal(409, (await patient.PostAsync($"{Patient(id)}/reschedule", new { slotId = otherSlot.Id })).StatusCode);
         Assert.Equal("SLOT_UNAVAILABLE", (await patient.PostAsync($"{Patient(id)}/reschedule", new { slotId = tooSoon.Id })).Code);
         Assert.Equal(404, (await patient.PostAsync($"{Patient(id)}/reschedule", new { slotId = Guid.NewGuid() })).StatusCode);
 

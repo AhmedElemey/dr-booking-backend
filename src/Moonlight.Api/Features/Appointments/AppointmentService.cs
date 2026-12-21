@@ -918,7 +918,10 @@ public sealed class AppointmentService(
         var target = await FindBookableSlotAsync(targetId, patient, ct);
         if (target.DoctorId != oldSlot.DoctorId)
         {
-            throw ApiException.Validation("slotId", "The new slot must belong to the same doctor.");
+            // A slot of another doctor is a refusal the desk can act on, not a field error: VALIDATION_FAILED only tells it
+            // that some field is wrong. 409 keeps it in the slot family the clients already handle on reschedule
+            // (Ahmed, Dec 21, 2026).
+            throw new ApiException(ErrorCodes.SlotOtherDoctor);
         }
 
         await EnsureClinicOpenAsync(target, ct);
