@@ -36,10 +36,11 @@ public class DoctorLeaveRaceTests(PostgresFixture db) : Phase2TestBase(db)
         var from = Day(3);
         var to = Day(5);
 
-        // Five admins block out the same days together, two of them starting a day later: every one of them touches
-        // every other one.
+        // Five admins block out the same days at the same moment, all five asking for the same range: whichever call wins
+        // the lock the row it stores is that range, so the assertion below names it exactly and the four losers have to
+        // see the winner's leave and answer 409 (Ahmed, Dec 21, 2026).
         var results = await Task.WhenAll(Enumerable.Range(0, 5)
-            .Select(i => Task.Run(() => LeaveAsync(ClinicAdmin, Doctor.Id, from.AddDays(i % 2), to))));
+            .Select(_ => Task.Run(() => LeaveAsync(ClinicAdmin, Doctor.Id, from, to))));
 
         Assert.Equal(1, results.Count(r => r.StatusCode == 201));
         var refused = results.Where(r => r.StatusCode != 201).ToList();
