@@ -50,6 +50,7 @@ public static class ErrorCodes
     public const string SlotTaken = "SLOT_TAKEN";
     public const string SlotUnavailable = "SLOT_UNAVAILABLE";
     public const string SlotReserved = "SLOT_RESERVED";
+
     public const string SlotOverlap = "SLOT_OVERLAP";
     public const string InvalidTransition = "INVALID_TRANSITION";
     public const string CancelWindowPassed = "CANCEL_WINDOW_PASSED";
@@ -138,6 +139,15 @@ public static class ErrorCodes
     public const string PayslipExists = "PAYSLIP_EXISTS";
     public const string PayslipNotDraft = "PAYSLIP_NOT_DRAFT";
     public const string PayslipNotFinalized = "PAYSLIP_NOT_FINALIZED";
+
+    /// <summary>
+    /// Money is recorded against the plan, so the plan cannot be deleted. A recorded payment is cancelled, never deleted:
+    /// deleting the plan would cascade its installments and their payments away.
+    /// </summary>
+    public const string PlanHasPayments = "PLAN_HAS_PAYMENTS";
+
+    /// <summary>Money is recorded against the installment, whatever the payment's state, so the installment cannot be removed.</summary>
+    public const string InstallmentHasPayments = "INSTALLMENT_HAS_PAYMENTS";
     public const string ExpenseCategoryExists = "EXPENSE_CATEGORY_EXISTS";
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
 
@@ -208,6 +218,8 @@ public static class ErrorCodes
         [PayslipNotDraft] = new(409, "Payslip is not a draft", "كشف المرتب ليس مسودة", "Only a draft can be changed or finalized. Reopen it first.", "المسودة فقط هي التي تتعدل أو تتثبت. أعد فتح الكشف أولا."),
         [PayslipNotFinalized] = new(409, "Payslip is not finalized", "كشف المرتب غير مثبت", "Only a finalized payslip can be marked paid or reopened.", "الكشف المثبت فقط هو الذي يتعلم مدفوعا أو يعاد فتحه."),
         [ExpenseCategoryExists] = new(409, "Category already exists", "الفئة موجودة بالفعل", "This clinic already has an expense category with that name.", "توجد فئة مصاريف بنفس الاسم في هذه العيادة بالفعل."),
+        [PlanHasPayments] = new(409, "Plan has payments recorded", "الخطة عليها دفعات مسجلة", "Money is recorded against this plan, so it cannot be deleted. Cancel the plan instead: a recorded payment is cancelled, never deleted.", "في دفعات مسجلة على الخطة دي، فمش ينفع تتمسح. ألغِ الخطة بدل مسحها: الدفعة المسجلة بتتلغي، ومبتتمسحش أبدا."),
+        [InstallmentHasPayments] = new(409, "Installment has payments recorded", "القسط عليه دفعات مسجلة", "Money is recorded against this installment, so it cannot be removed. Cancel the payment instead: a recorded payment is cancelled, never deleted.", "في دفعات مسجلة على القسط ده، فمش ينفع يتشال. ألغِ الدفعة بدل ما تشيله: الدفعة المسجلة بتتلغي، ومبتتمسحش أبدا."),
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
         [MethodNotAllowed] = new(405, "Method not allowed", "العملية غير متاحة", "This operation is not available at this address.", "هذه العملية غير متاحة على هذا العنوان."),
         [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),
