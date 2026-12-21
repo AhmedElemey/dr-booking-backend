@@ -10,13 +10,13 @@ namespace Moonlight.Tests;
 // payment's state - refuses the delete with its own 409 instead of cascading the money rows away.
 public class PlanDeleteKeepsPaymentsTests(PostgresFixture db) : Phase2TestBase(db)
 {
-    private async Task<Guid> PlanAsync()
+    private async Task<Guid> PlanAsync(int daysAhead = 2)
     {
         Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
         var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "تاج", nameEn = "Crown", priceEgp = 3000m });
         Assert.Equal(201, procedure.StatusCode);
         var patient = await World.NewPatientAsync();
-        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(daysAhead)));
         var plan = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{patient.User!.Id}/treatment-plans", new
         {
             title = "خطة علاج",
@@ -107,7 +107,8 @@ public class PlanDeleteKeepsPaymentsTests(PostgresFixture db) : Phase2TestBase(d
         Assert.Equal("INSTALLMENT_HAS_PAYMENTS", paid.Code);
         Assert.NotNull(await World.WithDbAsync(d => d.TreatmentPlanPayments.AsNoTracking().FirstOrDefaultAsync(p => p.Id == paidPaymentId)));
 
-        var cancelledPlan = await PlanAsync();
+        // Another day: two plans booking the same doctor at the same hour would collide on no_overlapping_slots.
+        var cancelledPlan = await PlanAsync(daysAhead: 3);
         var (cancelledInstallment, cancelledPaymentId) = await PaidInstallmentAsync(cancelledPlan, cancel: true);
         var cancelled = await DoctorSession.DeleteAsync($"{Installments(cancelledPlan)}/{cancelledInstallment}");
         Assert.Equal(409, cancelled.StatusCode);
