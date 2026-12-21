@@ -438,7 +438,9 @@ public sealed class AppointmentService(
 
         var slot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
         await CancelAsync(appointment, slot, CancelledBy.Clinic, reason, ct);
-        await notifications.AppointmentCancelledByClinicAsync(id, ct);
+        // The request was never confirmed, so the patient hears that the clinic did not take it, not that an appointment
+        // was cancelled (Ahmed, Dec 21, 2026).
+        await notifications.AppointmentDeclinedAsync(id, ct);
         return await GetDashboardAsync(id, ct);
     }
 
