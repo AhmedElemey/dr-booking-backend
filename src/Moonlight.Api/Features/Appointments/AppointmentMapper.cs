@@ -73,7 +73,7 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             a.NoShowNote));
 
     /// <summary>The agenda's row of an appointment, mapped to the same shape the detail and the other lists return.</summary>
-    public DashboardAppointmentDto ToDashboardDto(DashboardListRow a, AppointmentPayments payments)
+    public DashboardAppointmentDto ToDashboardDto(DashboardListRow a, AppointmentPayments payments, bool blocked = false)
     {
         var (local, zone) = Local(a.StartsAt, a.Timezone);
         var price = PriceOf(a);
@@ -115,7 +115,9 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             a.CheckedInAt,
             a.StartedAt,
             a.NoShowReason,
-            a.NoShowNote);
+            a.NoShowNote,
+            // The badge only while the clinic's block switch is on: with it off nothing is blocked and no row is marked.
+            blocked && features.IsEnabled(FeatureKeys.PatientBlock));
     }
 
     // The price the visit carries: the snapshot taken at booking, else today's service price, else the doctor's fee.
