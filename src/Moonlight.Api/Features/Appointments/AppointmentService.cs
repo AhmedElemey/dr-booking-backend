@@ -382,13 +382,8 @@ public sealed class AppointmentService(
         var appointment = await LoadScopedAsync(id, ct);
         EnsureReschedulable(appointment);
         var oldSlot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
-        // The desk's refusal is its own code, the same one booking gives it: reception is told the account is blocked,
-        // without the reason (Ahmed, Dec 21, 2026).
-        if (features.IsEnabled(FeatureKeys.PatientBlock, oldSlot.ClinicId) && await PatientBlockGuard.IsBlockedAsync(db, oldSlot.ClinicId, appointment.PatientUserId, ct))
-        {
-            throw new ApiException(ErrorCodes.PatientBlockedAtClinic);
-        }
-
+        // The clinic may still move a blocked account's visit: the block stops the patient booking for himself, not the
+        // clinic deciding what happens to a visit it already has (Ahmed, Dec 21, 2026).
         await RescheduleAsync(appointment, oldSlot, targetId, patient: false, ct);
         await NotifyAfterRescheduleAsync(appointment, ct);
         return await GetDashboardAsync(id, ct);
