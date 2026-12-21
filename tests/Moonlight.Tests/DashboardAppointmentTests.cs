@@ -295,14 +295,14 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
     }
 
     [Fact]
-    public async Task On_behalf_booking_of_a_taken_slot_is_slot_taken_and_a_past_slot_unavailable()
+    public async Task On_behalf_booking_of_a_taken_slot_is_slot_taken_and_a_past_slot_is_slot_in_past()
     {
         var slot = await SlotAsync(TimeSpan.FromDays(1));
         await World.BookAsync(await World.NewPatientAsync(), slot);
         var past = await SlotAsync(TimeSpan.FromHours(-2));
 
         Assert.Equal("SLOT_TAKEN", (await Staff.PostAsync("/api/v1/dashboard/appointments", new { slotId = slot.Id, patientPhone = TestWorld.NewPhone(), patientName = "X" })).Code);
-        Assert.Equal("SLOT_UNAVAILABLE", (await Staff.PostAsync("/api/v1/dashboard/appointments", new { slotId = past.Id, patientPhone = TestWorld.NewPhone(), patientName = "X" })).Code);
+        Assert.Equal("SLOT_IN_PAST", (await Staff.PostAsync("/api/v1/dashboard/appointments", new { slotId = past.Id, patientPhone = TestWorld.NewPhone(), patientName = "X" })).Code);
     }
 
     [Fact]

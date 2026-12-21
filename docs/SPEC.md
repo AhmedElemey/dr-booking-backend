@@ -168,7 +168,7 @@ Authoritative guards are in the database, in three layers.
    UPDATE slots SET status = 'Reserved'
    WHERE id = @slotId AND status = 'Open' AND starts_at >= now() + @lead;   -- lead = 0 for staff
    ```
-   One row affected → insert the appointment in the same transaction. Zero rows → the slot is missing/not visible (`404`), Reserved or Blocked (`409 SLOT_TAKEN`), or past / inside the lead time (`409 SLOT_UNAVAILABLE`). The `UPDATE` takes a row lock, so concurrent bookers of the same slot serialize: the second sees `Reserved` and gets `SLOT_TAKEN`.
+   One row affected → insert the appointment in the same transaction. Zero rows → the slot is missing/not visible (`404`), Reserved or Blocked (`409 SLOT_TAKEN`), its time has passed (`409 SLOT_IN_PAST`), or it is inside the lead time (`409 SLOT_UNAVAILABLE`). The `UPDATE` takes a row lock, so concurrent bookers of the same slot serialize: the second sees `Reserved` and gets `SLOT_TAKEN`.
 2. **Unique partial index (backstop).** `CREATE UNIQUE INDEX ux_appointments_active_slot ON appointments (slot_id) WHERE status <> 'Cancelled';` — even a bug in layer 1 cannot create two active appointments for one slot; a violation (`23505`) maps to `SLOT_TAKEN`.
 3. **No overlapping slots.** Two different slots for the same doctor must not overlap in time, or one doctor could be double-booked through two slot rows:
    ```sql
@@ -320,7 +320,7 @@ RFC 7807 `application/problem+json` with a stable machine `code`:
 | 401 | `UNAUTHORIZED` (missing/expired token) |
 | 403 | `FORBIDDEN` (wrong role) |
 | 404 | `NOT_FOUND` |
-| 409 | `SLOT_TAKEN` (slot is Reserved or Blocked), `SLOT_UNAVAILABLE` (slot in the past or inside the lead time), `SLOT_OTHER_DOCTOR` (reschedule onto another doctor's slot), `SLOT_RESERVED` (block/remove a reserved slot), `SLOT_OVERLAP`, `INVALID_TRANSITION`, `CANCEL_WINDOW_PASSED`, `PHONE_IN_USE`, `BOOKING_LIMIT` |
+| 409 | `SLOT_TAKEN` (slot is Reserved or Blocked), `SLOT_IN_PAST` (the slot's time has passed), `SLOT_UNAVAILABLE` (slot inside the lead time), `SLOT_OTHER_DOCTOR` (reschedule onto another doctor's slot), `SLOT_RESERVED` (block/remove a reserved slot), `SLOT_OVERLAP`, `INVALID_TRANSITION`, `CANCEL_WINDOW_PASSED`, `PHONE_IN_USE`, `BOOKING_LIMIT` |
 | 429 | `RATE_LIMITED` |
 | 500 | `INTERNAL_ERROR` (no internals leaked) |
 
