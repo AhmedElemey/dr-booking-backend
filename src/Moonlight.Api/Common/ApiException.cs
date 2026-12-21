@@ -49,8 +49,20 @@ public static class ErrorCodes
     public const string NotFound = "NOT_FOUND";
     public const string SlotTaken = "SLOT_TAKEN";
     public const string SlotUnavailable = "SLOT_UNAVAILABLE";
+
+    /// <summary>
+    /// A reschedule asked for a slot of another doctor. Its own code, because the generic VALIDATION_FAILED only says that
+    /// some field is wrong, and the desk has to know it picked a slot from the wrong doctor's day.
+    /// </summary>
+    public const string SlotOtherDoctor = "SLOT_OTHER_DOCTOR";
     public const string SlotReserved = "SLOT_RESERVED";
 
+    /// <summary>
+    /// A visit still points at the slot, whatever state the visit is in (cancelled, completed, no-show). The slot stays:
+    /// appointments.slot_id is OnDelete(Cascade), so removing it would take the visit with it, and every money view reads
+    /// a payment through its visit.
+    /// </summary>
+    public const string SlotHasVisit = "SLOT_HAS_VISIT";
     public const string SlotOverlap = "SLOT_OVERLAP";
     public const string InvalidTransition = "INVALID_TRANSITION";
     public const string CancelWindowPassed = "CANCEL_WINDOW_PASSED";
@@ -65,6 +77,12 @@ public static class ErrorCodes
 
     /// <summary>Removing the membership would leave booked patients with no doctor to answer for them.</summary>
     public const string MemberHasAppointments = "MEMBER_HAS_APPOINTMENTS";
+
+    /// <summary>
+    /// The family member still has a booking the clinic is expecting. Removing them would leave that booking on a person
+    /// the account can no longer see, so it has to be cancelled first.
+    /// </summary>
+    public const string FamilyMemberHasAppointments = "FAMILY_MEMBER_HAS_APPOINTMENTS";
 
     /// <summary>The doctor is off the clinic's team: his row keeps the history, but he cannot go back on the public site.</summary>
     public const string DoctorNotOnClinic = "DOCTOR_NOT_ON_CLINIC";
@@ -96,6 +114,12 @@ public static class ErrorCodes
     public const string DoctorVerificationReviewed = "DOCTOR_VERIFICATION_REVIEWED";
     public const string RateLimited = "RATE_LIMITED";
     public const string InternalError = "INTERNAL_ERROR";
+
+    /// <summary>
+    /// The request ran out of time in the database (the connection pool had no free connection, or a command ran past its
+    /// timeout). It is load rather than a bug, so it is told apart from INTERNAL_ERROR and carries a Retry-After.
+    /// </summary>
+    public const string ServiceBusy = "SERVICE_BUSY";
     public const string ClinicClosed = "CLINIC_CLOSED";
 
     /// <summary>The doctor is away on that day. The patient is told the day is not available and never why.</summary>
@@ -139,7 +163,6 @@ public static class ErrorCodes
     public const string PayslipExists = "PAYSLIP_EXISTS";
     public const string PayslipNotDraft = "PAYSLIP_NOT_DRAFT";
     public const string PayslipNotFinalized = "PAYSLIP_NOT_FINALIZED";
-
     /// <summary>
     /// Money is recorded against the plan, so the plan cannot be deleted. A recorded payment is cancelled, never deleted:
     /// deleting the plan would cascade its installments and their payments away.
@@ -148,6 +171,7 @@ public static class ErrorCodes
 
     /// <summary>Money is recorded against the installment, whatever the payment's state, so the installment cannot be removed.</summary>
     public const string InstallmentHasPayments = "INSTALLMENT_HAS_PAYMENTS";
+
     public const string ExpenseCategoryExists = "EXPENSE_CATEGORY_EXISTS";
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
 
@@ -166,7 +190,9 @@ public static class ErrorCodes
         [NotFound] = new(404, "Not found", "غير موجود", "The requested resource was not found.", "المورد المطلوب غير موجود."),
         [SlotTaken] = new(409, "Slot no longer available", "الموعد لم يعد متاحا", "Someone just booked this time. Please pick another slot.", "تم حجز هذا الموعد للتو. من فضلك اختر موعدا آخر."),
         [SlotUnavailable] = new(409, "Slot unavailable", "الموعد غير متاح", "This time is in the past or too close to now to be booked.", "هذا الموعد قد مضى أو قريب جدا من الوقت الحالي."),
+        [SlotOtherDoctor] = new(409, "Slot belongs to another doctor", "الموعد لدكتور آخر", "This slot belongs to another doctor. Pick a slot of the doctor this appointment is with.", "الموعد ده لدكتور تاني. اختر موعدا من مواعيد نفس الدكتور اللي الحجز معاه."),
         [SlotReserved] = new(409, "Slot is reserved", "الموعد محجوز", "This slot has an appointment. Cancel the appointment first.", "هذا الموعد محجوز. ألغِ الحجز أولا."),
+        [SlotHasVisit] = new(409, "Slot holds a visit", "الخانة عليها زيارة", "A visit still points at this slot, so the slot cannot be deleted: deleting it would erase the visit and its payments and refunds. Only a slot with no visit at all can be removed.", "في زيارة لسه على الخانة دي، فمش ينفع تتمسح: مسحها هيمسح الزيارة ومدفوعاتها واسترداداتها. الخانة اللي مفيهاش زيارة خالص هي بس اللي تتمسح."),
         [SlotOverlap] = new(409, "Slot overlaps", "تداخل في المواعيد", "The slot overlaps another slot of this doctor.", "الموعد يتداخل مع موعد آخر لهذا الطبيب."),
         [InvalidTransition] = new(409, "Invalid status change", "تغيير حالة غير مسموح", "The appointment cannot move to that status.", "لا يمكن نقل الحجز إلى هذه الحالة."),
         [CancelWindowPassed] = new(409, "Cancellation window passed", "انتهت مهلة الإلغاء", "It is too late to change this appointment. Please call the clinic.", "فات وقت تعديل الحجز. من فضلك اتصل بالعيادة."),
@@ -177,6 +203,7 @@ public static class ErrorCodes
         [MembershipExists] = new(409, "Already on this clinic", "موجود في هذه العيادة بالفعل", "This person is already on this clinic's team.", "هذا الشخص موجود في فريق هذه العيادة بالفعل."),
         [PatientNameRequired] = new(400, "Your name is required", "الاسم مطلوب", "Add your name before booking: the clinic reads it on its list.", "من فضلك اكتب اسمك قبل الحجز، لأن العيادة بتشوفه في قائمة المواعيد."),
         [MemberHasAppointments] = new(409, "Appointments still booked", "لا تزال هناك مواعيد محجوزة", "This doctor still has appointments booked. Cancel or move them first.", "لا يزال لدى هذا الطبيب مواعيد محجوزة. ألغِها أو انقلها أولا."),
+        [FamilyMemberHasAppointments] = new(409, "Upcoming booking still open", "لسه فيه حجز قادم", "This family member still has an upcoming booking. Cancel it first, then remove them.", "فرد العيلة ده لسه عنده حجز قادم. ألغِ الحجز الأول، وبعدها امسحه."),
         [DoctorNotOnClinic] = new(409, "Doctor is off the clinic", "الطبيب خارج العيادة", "This doctor is no longer on the clinic's team, so he cannot be published. Add him back to the clinic first.", "هذا الطبيب لم يعد ضمن فريق العيادة، لذلك لا يمكن نشره. أضفه إلى العيادة أولا."),
         [BookingLimit] = new(409, "Booking limit reached", "تم الوصول للحد الأقصى للحجوزات", "You have reached the booking limit. Cancel an upcoming booking or pick another day.", "وصلت للحد الأقصى للحجوزات. ألغِ حجزا قادما أو اختر يوما آخر."),
         [FeatureLocked] = new(409, "Switch set by the platform", "المفتاح مقفول من المنصة", "The platform set this switch for your clinic, so it cannot be changed from the clinic settings. Ask the platform admin to change it.", "المنصة هي اللي ظبطت المفتاح ده لعيادتك، فمش بيتغير من إعدادات العيادة. اطلب من مشرف المنصة تغييره."),
@@ -223,6 +250,7 @@ public static class ErrorCodes
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
         [MethodNotAllowed] = new(405, "Method not allowed", "العملية غير متاحة", "This operation is not available at this address.", "هذه العملية غير متاحة على هذا العنوان."),
         [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),
+        [ServiceBusy] = new(503, "Service is busy", "الخدمة مشغولة", "The service is busy right now. Please try again in a few seconds.", "الخدمة مشغولة دلوقتي. جرّب تاني بعد ثواني."),
     };
 
     public static int StatusOf(string code) => Catalog[code].Status;
@@ -238,6 +266,7 @@ public static class ErrorCodes
         404 => NotFound,
         405 => MethodNotAllowed,
         429 => RateLimited,
+        503 => ServiceBusy,
         >= 500 => InternalError,
         _ => ValidationFailed,
     };
