@@ -65,6 +65,12 @@ public static class ErrorCodes
     /// <summary>Removing the membership would leave booked patients with no doctor to answer for them.</summary>
     public const string MemberHasAppointments = "MEMBER_HAS_APPOINTMENTS";
 
+    /// <summary>
+    /// The family member still has a booking the clinic is expecting. Removing them would leave that booking on a person
+    /// the account can no longer see, so it has to be cancelled first.
+    /// </summary>
+    public const string FamilyMemberHasAppointments = "FAMILY_MEMBER_HAS_APPOINTMENTS";
+
     /// <summary>The doctor is off the clinic's team: his row keeps the history, but he cannot go back on the public site.</summary>
     public const string DoctorNotOnClinic = "DOCTOR_NOT_ON_CLINIC";
     public const string BookingLimit = "BOOKING_LIMIT";
@@ -167,6 +173,7 @@ public static class ErrorCodes
         [MembershipExists] = new(409, "Already on this clinic", "موجود في هذه العيادة بالفعل", "This person is already on this clinic's team.", "هذا الشخص موجود في فريق هذه العيادة بالفعل."),
         [PatientNameRequired] = new(400, "Your name is required", "الاسم مطلوب", "Add your name before booking: the clinic reads it on its list.", "من فضلك اكتب اسمك قبل الحجز، لأن العيادة بتشوفه في قائمة المواعيد."),
         [MemberHasAppointments] = new(409, "Appointments still booked", "لا تزال هناك مواعيد محجوزة", "This doctor still has appointments booked. Cancel or move them first.", "لا يزال لدى هذا الطبيب مواعيد محجوزة. ألغِها أو انقلها أولا."),
+        [FamilyMemberHasAppointments] = new(409, "Upcoming booking still open", "لسه فيه حجز قادم", "This family member still has an upcoming booking. Cancel it first, then remove them.", "فرد العيلة ده لسه عنده حجز قادم. ألغِ الحجز الأول، وبعدها امسحه."),
         [DoctorNotOnClinic] = new(409, "Doctor is off the clinic", "الطبيب خارج العيادة", "This doctor is no longer on the clinic's team, so he cannot be published. Add him back to the clinic first.", "هذا الطبيب لم يعد ضمن فريق العيادة، لذلك لا يمكن نشره. أضفه إلى العيادة أولا."),
         [BookingLimit] = new(409, "Booking limit reached", "تم الوصول للحد الأقصى للحجوزات", "You have reached the booking limit. Cancel an upcoming booking or pick another day.", "وصلت للحد الأقصى للحجوزات. ألغِ حجزا قادما أو اختر يوما آخر."),
         [FeatureLocked] = new(409, "Switch set by the platform", "المفتاح مقفول من المنصة", "The platform set this switch for your clinic, so it cannot be changed from the clinic settings. Ask the platform admin to change it.", "المنصة هي اللي ظبطت المفتاح ده لعيادتك، فمش بيتغير من إعدادات العيادة. اطلب من مشرف المنصة تغييره."),
