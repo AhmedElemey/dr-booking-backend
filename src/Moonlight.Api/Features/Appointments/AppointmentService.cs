@@ -179,6 +179,14 @@ public sealed class AppointmentService(
         EnsureReschedulable(appointment);
         var oldSlot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
         using var clinicScope = features.UseClinic(oldSlot.ClinicId);
+        // A blocked account does not move its booking either: the block covers the visit it already has, not only the
+        // next one (Ahmed, Dec 21, 2026, which reverses the earlier answer that a reschedule stays allowed). The refusal
+        // is the booking's own generic code, so nothing here tells the patient the clinic blocked them.
+        if (features.IsEnabled(FeatureKeys.PatientBlock, oldSlot.ClinicId) && await PatientBlockGuard.IsBlockedAsync(db, oldSlot.ClinicId, userId, ct))
+        {
+            throw new ApiException(ErrorCodes.BookingUnavailable);
+        }
+
         // patientSelfService is a clinic switch: the appointment's clinic decides, not the deployment-wide default.
         features.Require(FeatureKeys.PatientSelfService);
         if (!AppointmentRules.IsInsidePatientWindow(Now, oldSlot.StartsAt, TimeSpan.FromHours(Booking.PatientCancelWindowHours)))
@@ -374,6 +382,13 @@ public sealed class AppointmentService(
         var appointment = await LoadScopedAsync(id, ct);
         EnsureReschedulable(appointment);
         var oldSlot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
+        // The desk's refusal is its own code, the same one booking gives it: reception is told the account is blocked,
+        // without the reason (Ahmed, Dec 21, 2026).
+        if (features.IsEnabled(FeatureKeys.PatientBlock, oldSlot.ClinicId) && await PatientBlockGuard.IsBlockedAsync(db, oldSlot.ClinicId, appointment.PatientUserId, ct))
+        {
+            throw new ApiException(ErrorCodes.PatientBlockedAtClinic);
+        }
+
         await RescheduleAsync(appointment, oldSlot, targetId, patient: false, ct);
         await NotifyAfterRescheduleAsync(appointment, ct);
         return await GetDashboardAsync(id, ct);
