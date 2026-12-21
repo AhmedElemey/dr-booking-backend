@@ -203,6 +203,13 @@ public sealed class DoctorLeaveService(
         }
 
         var clinicId = scope.ClinicId;
+
+        // Two overlapping leaves entered for the same doctor at the same moment must not both read "no overlap" and both
+        // land, so the doctor's row is locked for the length of this transaction: the second call waits its turn, then
+        // reads the leave the first one wrote and answers 409 (Ahmed, Dec 21, 2026).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM doctors WHERE id = {0} FOR UPDATE", [doctorId], ct);
+
         var overlapping = await db.DoctorLeaves.AsNoTracking()
             .AnyAsync(l => l.DoctorId == doctorId && l.CancelledAt == null && l.FromDate <= to && l.ToDate >= from, ct);
         if (overlapping)
@@ -228,6 +235,7 @@ public sealed class DoctorLeaveService(
             after: new { doctorId, from = Day(from), to = Day(to), reason },
             reason: reason));
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return ToDto(leave);
     }
 
@@ -241,6 +249,13 @@ public sealed class DoctorLeaveService(
         }
 
         var clinicId = scope.ClinicId;
+
+        // Cancelling the same leave from two screens at once must cancel it once: the leave's own row is locked for the
+        // length of this transaction, so the second caller waits, then reads the cancellation the first one wrote and is
+        // refused instead of writing a second one over it (Ahmed, Dec 21, 2026).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM doctor_leaves WHERE id = {0} FOR UPDATE", [leaveId], ct);
+
         var leave = await db.DoctorLeaves
             .FirstOrDefaultAsync(l => l.Id == leaveId && l.DoctorId == doctorId && l.ClinicId == clinicId, ct)
             ?? throw ApiException.NotFound();
@@ -259,6 +274,7 @@ public sealed class DoctorLeaveService(
             after: new { note },
             reason: note ?? leave.Reason));
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return ToDto(leave);
     }
 
