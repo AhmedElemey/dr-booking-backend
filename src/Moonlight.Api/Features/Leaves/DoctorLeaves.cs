@@ -206,9 +206,12 @@ public sealed class DoctorLeaveService(
 
         // Two overlapping leaves entered for the same doctor at the same moment must not both read "no overlap" and both
         // land, so the doctor's row is locked for the length of this transaction: the second call waits its turn, then
-        // reads the leave the first one wrote and answers 409 (Ahmed, Dec 21, 2026).
+        // reads the leave the first one wrote and answers 409 (Ahmed, Dec 21, 2026). The lock is FOR NO KEY UPDATE, not
+        // FOR UPDATE: this transaction never touches the doctor's key, and the weaker lock does not conflict with the
+        // foreign-key checks that bookings and other writes take on the doctor's row, so entering a leave does not hold
+        // up work that only references the doctor (Ahmed, Dec 21, 2026).
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM doctors WHERE id = {0} FOR UPDATE", [doctorId], ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM doctors WHERE id = {0} FOR NO KEY UPDATE", [doctorId], ct);
 
         var overlapping = await db.DoctorLeaves.AsNoTracking()
             .AnyAsync(l => l.DoctorId == doctorId && l.CancelledAt == null && l.FromDate <= to && l.ToDate >= from, ct);
