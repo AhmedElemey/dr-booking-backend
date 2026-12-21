@@ -150,18 +150,26 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
 
     public async Task<PlanMoneyDto> DeleteAsync(Guid planId, Guid installmentId, CancellationToken ct)
     {
+        // The check and the delete share one transaction holding the plan row, the same lock a payment takes when it is
+        // recorded, so a payment cannot land between the check and the delete.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockPlanAsync(planId, ct);
         var plan = await LoadForScheduleAsync(planId, ct);
         RequireOpen(plan);
         var installment = plan.Installments.FirstOrDefault(i => i.Id == installmentId) ?? throw ApiException.NotFound();
-        if (installment.Payments.Count > 0)
+        // Any payment row on the installment, whatever its state: a cancelled payment is still a row the clinic keeps, and
+        // the cascade would delete it with the installment. A recorded payment is cancelled, never deleted
+        // (Ahmed, Dec 22, 2026).
+        if (await db.TreatmentPlanPayments.AnyAsync(p => p.InstallmentId == installmentId, ct))
         {
-            throw ApiException.Unprocessable("installmentId", "Money was recorded against this installment; remove those payments first.");
+            throw new ApiException(ErrorCodes.InstallmentHasPayments);
         }
 
         plan.Installments.Remove(installment);
         db.TreatmentPlanInstallments.Remove(installment);
         Touch(plan, Now, InstallmentEntity, "deleted", installment.Id);
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return ToDto(plan);
     }
 
