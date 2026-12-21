@@ -102,14 +102,18 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/doctors",
     ];
 
-    // Writing a record entry is the doctor's work (Ahmed, Dec 13, 2026): reception and the clinic admin are refused by
-    // role, and a doctor asking about another clinic's patient gets the same 404 the scope check gives.
+    // Writing a record entry is the doctor's work (Ahmed, Dec 13, 2026), and so is recording a tooth in the dental chart,
+    // which is part of the same record (Ahmed, Dec 21, 2026): reception and the clinic admin are refused by role, and a
+    // doctor asking about another clinic's patient gets the same 404 the scope check gives.
     private static readonly HashSet<string> DoctorOnlyRecordRoutes =
     [
         "POST /api/v1/dashboard/patients/{userId}/records",
         "PUT /api/v1/dashboard/records/{id}",
         "DELETE /api/v1/dashboard/records/{id}",
         "PUT /api/v1/dashboard/records/{id}/attachment",
+        "POST /api/v1/dashboard/patients/{userId}/chart",
+        "PUT /api/v1/dashboard/chart/{id}",
+        "DELETE /api/v1/dashboard/chart/{id}",
     ];
 
     // Routes a doctor may call on his own row: the clinic admin reaches them too, everyone else is refused by role, and

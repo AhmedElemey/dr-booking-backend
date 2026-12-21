@@ -150,7 +150,8 @@ public sealed class ChartService(MoonlightDbContext db, CurrentUser current, Das
         await db.SaveChangesAsync(ct);
     }
 
-    // The author or clinic staff may change an entry; other doctors may read it only.
+    // Writing the chart is the doctor's work: chart.edit is a doctor-only permission (Ahmed, Dec 21, 2026), so a caller
+    // who reaches this point is a doctor and the only question left is whose entry it is. Another doctor reads it only.
     private async Task<ToothEntry> LoadEditableAsync(Guid id, CancellationToken ct)
     {
         var clinicId = scope.ClinicId;
@@ -160,7 +161,7 @@ public sealed class ChartService(MoonlightDbContext db, CurrentUser current, Das
             throw ApiException.NotFound();
         }
 
-        if (scope.IsDoctor && entry.AuthorUserId != current.Id)
+        if (entry.AuthorUserId != current.Id)
         {
             throw new ApiException(ErrorCodes.Forbidden);
         }
@@ -292,7 +293,7 @@ public class DashboardChartController(ChartService chart) : ControllerBase
         return Created($"/api/v1/dashboard/chart/{created.Id}", created);
     }
 
-    /// <summary>Edit a tooth entry (its author, or staff).</summary>
+    /// <summary>Edit a tooth entry (its author: the chart is the doctor's to write).</summary>
     [HttpPut("api/v1/dashboard/chart/{id:guid}")]
     [RequireFeature(FeatureKeys.DentalChart)]
     [RequirePermission(PermissionKeys.ChartEdit)]
@@ -301,7 +302,7 @@ public class DashboardChartController(ChartService chart) : ControllerBase
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<ToothEntryDto> Update(Guid id, ToothEntryInputDto request, CancellationToken ct) => chart.UpdateAsync(id, request, ct);
 
-    /// <summary>Delete a tooth entry (its author, or staff).</summary>
+    /// <summary>Delete a tooth entry (its author: the chart is the doctor's to write).</summary>
     [HttpDelete("api/v1/dashboard/chart/{id:guid}")]
     [RequireFeature(FeatureKeys.DentalChart)]
     [RequirePermission(PermissionKeys.ChartEdit)]

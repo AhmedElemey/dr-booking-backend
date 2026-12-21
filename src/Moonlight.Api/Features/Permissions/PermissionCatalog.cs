@@ -71,8 +71,13 @@ public static class PermissionCatalog
             "عرض مين فتح الملف الطبي وامتى.", "See who opened the medical file, and when.", false, false),
         new(PermissionKeys.ChartView, "chart", "عرض مخطط الأسنان", "View the dental chart",
             "فتح مخطط الأسنان.", "Open the dental chart.", true, true),
+        // The chart is part of the patient's medical record, so recording a tooth is the doctor's own work, the same
+        // shape as records.write above: reception never held it by intent and the clinic admin who is not a doctor was
+        // never meant to (Ahmed, Dec 21, 2026). Opening the chart is untouched - chart.view above keeps its defaults.
         new(PermissionKeys.ChartEdit, "chart", "تعديل مخطط الأسنان", "Edit the dental chart",
-            "تسجيل الأسنان والحالات عليها.", "Record teeth and their conditions.", true, true),
+            "تسجيل الأسنان والحالات عليها.", "Record teeth and their conditions.", true, false,
+            AdminHas: false,
+            DoctorOnly: true),
         new(PermissionKeys.PaymentsView, "payments", "عرض المدفوعات", "View payments",
             "فتح قائمة المدفوعات.", "Open the payments list.", true, true),
         new(PermissionKeys.PaymentsRecord, "payments", "تسجيل دفعة", "Record a payment",
