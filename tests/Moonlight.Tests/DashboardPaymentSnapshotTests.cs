@@ -22,7 +22,7 @@ public sealed class DashboardPaymentSnapshotTests(PostgresFixture db) : Phase2Te
         }
     }
 
-    private static string Today()
+    private string Today()
     {
         var today = ClinicTime.LocalDate(Now, Cairo);
         return $"from={today:yyyy-MM-dd}&to={today.AddDays(2):yyyy-MM-dd}";
