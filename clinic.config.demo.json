@@ -53,6 +53,7 @@
     "teamManagement": false,
     "patientBlock": false,
     "doctorLeave": false,
+    "noShowRule": false,
     "clinicFinance": false,
     "customPermissions": false,
     "labOrders": false,

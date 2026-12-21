@@ -44,6 +44,15 @@ public class Clinic
     // clinic.config.json amount applies.
     public decimal? DepositAmountEgp { get; set; }
 
+    // The clinic's no-show rule: how many no-shows inside the window put a patient on the red list, and whether the rule
+    // blocks the account by itself when the count reaches the limit. The clinic admin sets the three; the switch that
+    // turns the rule on is the platform's (console), like patientBlock.
+    public int NoShowLimit { get; set; } = 3;
+
+    public int NoShowWindowMonths { get; set; } = 6;
+
+    public bool NoShowAutoBlock { get; set; }
+
     // When false, public catalog responses hide consultation and service prices.
     public bool ShowPrices { get; set; } = true;
 

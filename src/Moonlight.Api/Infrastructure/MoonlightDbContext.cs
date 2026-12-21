@@ -174,6 +174,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(c => c.City).HasMaxLength(100);
             e.Property(c => c.Phone).HasMaxLength(30);
             e.Property(c => c.Timezone).HasMaxLength(64);
+            // The no-show rule's own defaults live in the database too, so a clinic created before the rule existed reads
+            // three no-shows in six months rather than a limit of zero that would put every patient on the red list.
+            e.Property(c => c.NoShowLimit).HasDefaultValue(3);
+            e.Property(c => c.NoShowWindowMonths).HasDefaultValue(6);
             // The place list is the clinic's canonical address; a governorate or a city that still has clinics in it is
             // never deleted, only switched off, so these two restrict instead of cascading.
             e.HasIndex(c => c.GovernorateId);

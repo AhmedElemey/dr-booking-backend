@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Auth;
+using Moonlight.Api.Features.ClinicSettings;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Holidays;
@@ -14,6 +15,7 @@ using Moonlight.Api.Features.Notifications;
 using Moonlight.Api.Features.PatientBlocks;
 using Moonlight.Api.Features.Payments;
 using Moonlight.Api.Features.Promotions;
+using Moonlight.Api.Features.Team;
 using Moonlight.Api.Features.WaitingList;
 using Moonlight.Api.Infrastructure;
 
@@ -691,7 +693,103 @@ public sealed class AppointmentService(
         apply?.Invoke(appointment);
 
         await SaveTransitionAsync(ct);
+
+        // The clinic's no-show rule runs after the visit is saved, so a rule that cannot write its block never turns the
+        // close-out into a failed request.
+        if (target == AppointmentStatus.NoShow)
+        {
+            await ApplyNoShowRuleAsync(appointment, ct);
+        }
+
         return await GetDashboardAsync(id, ct);
+    }
+
+    /// <summary>
+    /// The clinic's no-show rule: a visit just closed as a no-show can take the account over the limit, and a clinic that
+    /// asked for automatic blocking blocks it here, through the same table the manual block writes to, with the rule's own
+    /// reason and a clinic audit row. Nothing happens while the no-show switch or the patient block switch is off, when the
+    /// count is under the limit, or when the account already has an active block, so a second no-show never writes a second
+    /// row or a second audit line.
+    /// </summary>
+    private async Task ApplyNoShowRuleAsync(Appointment appointment, CancellationToken ct)
+    {
+        try
+        {
+            if (!features.IsEnabled(FeatureKeys.NoShowRule, appointment.ClinicId))
+            {
+                return;
+            }
+
+            // A block only means something while the clinic's patient block is on: that switch is what the booking paths
+            // read, so the rule writes nothing behind a block nobody enforces (Ahmed, Dec 21, 2026).
+            if (!features.IsEnabled(FeatureKeys.PatientBlock, appointment.ClinicId))
+            {
+                return;
+            }
+
+            var clinic = await db.Clinics.AsNoTracking().FirstOrDefaultAsync(c => c.Id == appointment.ClinicId, ct);
+            if (clinic is null || !clinic.NoShowAutoBlock)
+            {
+                return;
+            }
+
+            var count = await NoShowRule.CountAsync(db, clinic, appointment.PatientUserId, Now, ct);
+            if (count < clinic.NoShowLimit)
+            {
+                return;
+            }
+
+            var block = await db.PatientClinicBlocks
+                .FirstOrDefaultAsync(b => b.ClinicId == clinic.Id && b.PatientUserId == appointment.PatientUserId, ct);
+            if (block is { IsActive: true })
+            {
+                return;
+            }
+
+            var reason = NoShowRule.Reason(count, clinic.NoShowWindowMonths);
+            var now = Now;
+            if (block is null)
+            {
+                db.PatientClinicBlocks.Add(new PatientClinicBlock
+                {
+                    ClinicId = clinic.Id,
+                    PatientUserId = appointment.PatientUserId,
+                    Reason = reason,
+                    IsActive = true,
+                    Source = PatientBlockSource.AutoNoShow,
+                    // No person blocked this account: the rule did, and the audit row names who closed the visit.
+                    BlockedByUserId = null,
+                    BlockedAt = now,
+                });
+            }
+            else
+            {
+                // The same row takes the new block, exactly like a manual one, and the audit log keeps each round.
+                block.Reason = reason;
+                block.IsActive = true;
+                block.Source = PatientBlockSource.AutoNoShow;
+                block.BlockedByUserId = null;
+                block.BlockedAt = now;
+                block.RevokedByUserId = null;
+                block.RevokedAt = null;
+                block.RevokeNote = null;
+            }
+
+            db.ClinicAuditLog.Add(ClinicAudit.Record(
+                clinic.Id,
+                current.Id,
+                ClinicAudit.PatientBlockEntity,
+                appointment.PatientUserId,
+                ClinicAudit.PatientBlockAutoAction,
+                now,
+                after: new { reason, source = PatientBlockSource.AutoNoShow.ToString(), noShows = count, windowMonths = clinic.NoShowWindowMonths },
+                reason: reason));
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "The no-show rule could not block patient {PatientUserId} at clinic {ClinicId}.", appointment.PatientUserId, appointment.ClinicId);
+        }
     }
 
     // Phase 2 booking details, already validated: ignored fields stay at their defaults.

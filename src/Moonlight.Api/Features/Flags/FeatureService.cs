@@ -39,6 +39,11 @@ public static class FeatureKeys
     // (Ahmed, Dec 21, 2026). The console opens it, like teamManagement.
     public const string PatientBlock = "patientBlock";
 
+    // The clinic's own no-show rule: how many no-shows inside a window put a patient on the red list, and whether the
+    // rule blocks the account by itself when the count reaches the limit (Ahmed, Dec 21, 2026). Off unless the clinic
+    // asks for it; the console opens it, like patientBlock.
+    public const string NoShowRule = "noShowRule";
+
     // Patient reports about a clinic. Off unless the clinic asks for it: while it is off the site and the app show no
     // report link and the POST answers FEATURE_DISABLED, and the reports already sent stay readable in the console. The
     // console opens it, and only the console: a report is read by the platform, never by the clinic it is about
@@ -118,6 +123,7 @@ public static class FeatureKeys
         PatientBlock,
         ClinicReports,
         DoctorLeave,
+        NoShowRule,
         ClinicFinance,
         CustomPermissions,
         LabOrders,
