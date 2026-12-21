@@ -7,11 +7,24 @@ namespace Moonlight.Tests;
 
 // The agenda and the queue read a visit's money from two grouped queries now, not from its loaded payment rows. A visit
 // covered by a desk payment carries an allocation and no payment of its own, and it has to read Paid (Ahmed, Dec 20, 2026).
-public sealed class DashboardPaymentSnapshotTests(PostgresFixture db) : Phase2TestBase(db)
+public sealed class DashboardPaymentSnapshotTests(PostgresFixture db) : Phase2TestBase(
+    db,
+    new Dictionary<string, string?> { ["Jwt:AccessTokenMinutes"] = "2880" })
 {
-    private static string Today()
+    // Keep the queue appointment on the clinic-local day regardless of when CI runs.
+    protected override DateTimeOffset? PinnedNow
     {
-        var today = ClinicTime.LocalDate(DateTime.UtcNow, Cairo);
+        get
+        {
+            var cairoNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Cairo);
+            var noon = new DateTime(cairoNow.Year, cairoNow.Month, cairoNow.Day, 12, 0, 0, DateTimeKind.Unspecified);
+            return new DateTimeOffset(noon, Cairo.GetUtcOffset(noon));
+        }
+    }
+
+    private string Today()
+    {
+        var today = ClinicTime.LocalDate(Now, Cairo);
         return $"from={today:yyyy-MM-dd}&to={today.AddDays(2):yyyy-MM-dd}";
     }
 
