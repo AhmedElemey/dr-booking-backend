@@ -34,7 +34,10 @@ public sealed record PatientListItemDto(
     int AppointmentsCount,
     int NoShowCount,
     int? NoShowInWindow = null,
-    bool? NoShowAlert = null);
+    bool? NoShowAlert = null,
+    // Whether the clinic has this patient blocked right now, sent only while its block switch is on. The reason stays
+    // with the admin: the list only marks the row (Ahmed, Dec 21, 2026).
+    bool? Blocked = null);
 
 /// <summary>One no-show the clinic's count is made of: the day of the visit, the doctor, and the desk's reason.</summary>
 public sealed record PatientNoShowDto(Guid AppointmentId, DateOnly Date, string DoctorName, string? Reason, string? Note);
@@ -157,6 +160,7 @@ public sealed partial class RecordsService(
             .ToListAsync(ct);
         // The clinic's no-show rule, when the switch is on: the count inside the window and the red badge that follows it.
         var badges = await NoShowBadgesAsync(rows.Select(x => x.Id).ToList(), ct);
+        var blocked = await BlockedAsync(rows.Select(x => x.Id).ToList(), ct);
         return (rows.Select(x => new PatientListItemDto(
             x.Id,
             x.FullName,
@@ -165,7 +169,8 @@ public sealed partial class RecordsService(
             x.Count,
             x.NoShows,
             badges is null ? null : badges.Counts.GetValueOrDefault(x.Id),
-            badges is null ? null : badges.Counts.GetValueOrDefault(x.Id) >= badges.Clinic.NoShowLimit)).ToList(), total);
+            badges is null ? null : badges.Counts.GetValueOrDefault(x.Id) >= badges.Clinic.NoShowLimit,
+            blocked is null ? null : blocked.Contains(x.Id))).ToList(), total);
     }
 
     public async Task<PatientDetailDto> GetPatientAsync(Guid userId, Guid? familyMemberId, CancellationToken ct)
@@ -242,6 +247,21 @@ public sealed partial class RecordsService(
     }
 
     private sealed record NoShowBadges(Clinic Clinic, Dictionary<Guid, int> Counts);
+
+    // The patients on this page the clinic has blocked, read once. Null while the block switch is off, so a client that
+    // never turned it on is told nothing about blocking.
+    private async Task<HashSet<Guid>?> BlockedAsync(IReadOnlyCollection<Guid> patientIds, CancellationToken ct)
+    {
+        if (!features.IsEnabled(FeatureKeys.PatientBlock))
+        {
+            return null;
+        }
+
+        return (await db.PatientClinicBlocks.AsNoTracking()
+            .Where(b => b.ClinicId == scope.ClinicId && b.IsActive && patientIds.Contains(b.PatientUserId))
+            .Select(b => b.PatientUserId)
+            .ToListAsync(ct)).ToHashSet();
+    }
 
     public async Task<MedicalInfoDto> SaveMedicalInfoAsync(Guid userId, MedicalInfoInputDto request, CancellationToken ct)
     {
