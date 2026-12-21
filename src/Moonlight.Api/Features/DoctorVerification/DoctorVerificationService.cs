@@ -162,6 +162,9 @@ public sealed class DoctorVerificationService(
 
     public const int MaxSyndicateNumberLength = 30;
 
+    /// <summary>One pending submission per person, whichever clinic sends it: the index that decides the race.</summary>
+    public const string PendingIndex = "ux_doctor_verification_requests_pending";
+
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
     public async Task<DoctorVerificationDto> StateAsync(Guid doctorId, CancellationToken ct)
@@ -260,6 +263,14 @@ public sealed class DoctorVerificationService(
         try
         {
             await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation(PendingIndex))
+        {
+            // Two uploads for the same doctor at the same moment: both passed the check above, and the database kept one
+            // of them. The caller that lost the race gets the same answer as one that found the pending row first, not a
+            // 500 (Ahmed, Dec 21, 2026).
+            await TryDeleteAsync(key, ct);
+            throw new ApiException(ErrorCodes.DoctorVerificationPending);
         }
         catch
         {
