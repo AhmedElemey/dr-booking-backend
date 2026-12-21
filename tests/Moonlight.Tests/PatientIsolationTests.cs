@@ -112,6 +112,9 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
             ["POST /api/v1/waiting-list (family member of B)"] = () => _patientA.PostAsync("/api/v1/waiting-list", new { doctorId = _doctor.Id, date = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(4).ToString("yyyy-MM-dd"), familyMemberId = _memberB }),
             ["DELETE /api/v1/me/device-tokens/{id}"] = () => _patientA.DeleteAsync($"/api/v1/me/device-tokens/{_deviceTokenB}"),
             ["DELETE /api/v1/waiting-list/{id}"] = () => _patientA.DeleteAsync($"/api/v1/waiting-list/{_waitingB}"),
+            // A report names a clinic, never a patient: the id in the address is the clinic's, and one that is not on the
+            // platform is not found, so nothing of anyone else's can be reported through it.
+            ["POST /api/v1/clinics/{idOrSlug}/reports"] = () => _patientA.PostAsync($"/api/v1/clinics/{Guid.NewGuid()}/reports", new { reason = "LongWait" }),
         };
     }
 

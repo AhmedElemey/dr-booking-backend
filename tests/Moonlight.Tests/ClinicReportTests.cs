@@ -95,6 +95,21 @@ public class ClinicReportTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task Two_patients_may_report_the_same_clinic_in_the_same_week()
+    {
+        Enable(FeatureKeys.ClinicReports);
+        var first = await World.NewPatientAsync();
+        var second = await World.NewPatientAsync();
+
+        Assert.Equal(201, (await ReportAsync(first, Clinic)).StatusCode);
+        Assert.Equal(201, (await ReportAsync(second, Clinic)).StatusCode);
+
+        // The week holds one report per patient, not one per clinic.
+        Assert.Single(await RowsAsync(first.User!.Id));
+        Assert.Single(await RowsAsync(second.User!.Id));
+    }
+
+    [Fact]
     public async Task Five_reports_a_day_across_every_clinic_and_no_more()
     {
         Enable(FeatureKeys.ClinicReports);
