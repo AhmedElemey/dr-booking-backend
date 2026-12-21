@@ -90,14 +90,24 @@ public class PatientBlockTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
-    public async Task Rescheduling_an_existing_booking_stays_allowed_and_the_waiting_list_refuses()
+    public async Task The_patient_cannot_reschedule_a_blocked_booking_but_the_clinic_can()
     {
-        Enable(FeatureKeys.PatientBlock, FeatureKeys.WaitingList);
+        Enable(FeatureKeys.PatientBlock, FeatureKeys.WaitingList, FeatureKeys.PatientSelfService);
         var patient = await World.NewPatientAsync();
         var kept = await World.BookAsync(patient, await LocalSlotAsync(2, 9));
+        var keptSlotId = (await AppointmentAsync(kept)).SlotId;
         Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
 
-        // Moving a booking the patient already has is not a new booking, so it still works.
+        // The patient's own reschedule gets the booking's generic code, which says nothing about a block, and the booking
+        // stays where it was (Ahmed, Dec 21, 2026: the block covers the visit the account already has).
+        var patientMove = await patient.PostAsync($"{Patient(kept)}/reschedule", new { slotId = (await LocalSlotAsync(4, 9)).Id });
+        Assert.Equal(403, patientMove.StatusCode);
+        Assert.Equal("BOOKING_UNAVAILABLE", patientMove.Code);
+        var unchanged = await AppointmentAsync(kept);
+        Assert.Equal(AppointmentStatus.Confirmed, unchanged.Status);
+        Assert.Equal(keptSlotId, unchanged.SlotId);
+
+        // The clinic alone moves the visit: a blocked account's booking is still the clinic's to change.
         var moved = await ClinicAdmin.PostAsync($"{Dash(kept)}/reschedule", new { slotId = (await LocalSlotAsync(3, 9)).Id });
         Assert.Equal(200, moved.StatusCode);
 
