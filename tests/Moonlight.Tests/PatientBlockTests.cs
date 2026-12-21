@@ -246,6 +246,31 @@ public class PatientBlockTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task The_agenda_and_the_patient_list_mark_a_blocked_patient()
+    {
+        Enable(FeatureKeys.PatientBlock);
+        var patient = await World.NewPatientAsync();
+        var kept = await World.BookAsync(patient, await LocalSlotAsync(2, 9));
+        Assert.Equal(201, (await BlockAsync(ClinicAdmin, patient.User!.Id)).StatusCode);
+        var keptId = (await AppointmentAsync(kept)).Id;
+
+        // The agenda's row of the booking that was already made says the patient is blocked, and nothing else about it:
+        // the reason is the admin's to read.
+        var from = DateOnly.FromDateTime(DateTime.UtcNow);
+        var agenda = await Staff.GetAsync($"/api/v1/dashboard/appointments?from={from:yyyy-MM-dd}&to={from.AddDays(7):yyyy-MM-dd}");
+        Assert.Equal(200, agenda.StatusCode);
+        var row = agenda["items"].EnumerateArray().Single(r => r.GetProperty("id").GetGuid() == keptId);
+        Assert.True(row.GetProperty("blocked").GetBoolean());
+        Assert.DoesNotContain("reason", row.EnumerateObject().Select(f => f.Name));
+
+        // The desk's patient list marks the same account.
+        var list = await Staff.GetAsync("/api/v1/dashboard/patients");
+        Assert.Equal(200, list.StatusCode);
+        var listed = list.Body.EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == patient.User!.Id);
+        Assert.True(listed.GetProperty("blocked").GetBoolean());
+    }
+
+    [Fact]
     public async Task Lifting_the_block_lets_the_patient_book_again()
     {
         Enable(FeatureKeys.PatientBlock);
