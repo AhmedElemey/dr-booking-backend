@@ -65,12 +65,12 @@ public class ChartTests(PostgresFixture db) : Phase2TestBase(db)
         Enable(FeatureKeys.PatientRecords);
         var (_, userId) = await PatientWithVisitAsync();
         var url = $"/api/v1/dashboard/patients/{userId}/chart";
-        Assert.Equal(400, (await Staff.PostAsync(url, new { tooth = 19, condition = "Caries" })).StatusCode);
-        Assert.Equal(400, (await Staff.PostAsync(url, new { condition = "Caries" })).StatusCode);
-        Assert.Equal(400, (await Staff.PostAsync(url, new { tooth = 11 })).StatusCode);
-        Assert.Equal(400, (await Staff.PostAsync(url, new { tooth = 11, condition = "Caries", surfaces = "MX" })).StatusCode);
-        Assert.Equal(400, (await Staff.PostAsync(url, new { tooth = 11, condition = "Caries", surfaces = "MM" })).StatusCode);
-        Assert.Equal(400, (await Staff.PostAsync(url, new { tooth = 11, condition = "Nope" })).StatusCode);
+        Assert.Equal(400, (await DoctorSession.PostAsync(url, new { tooth = 19, condition = "Caries" })).StatusCode);
+        Assert.Equal(400, (await DoctorSession.PostAsync(url, new { condition = "Caries" })).StatusCode);
+        Assert.Equal(400, (await DoctorSession.PostAsync(url, new { tooth = 11 })).StatusCode);
+        Assert.Equal(400, (await DoctorSession.PostAsync(url, new { tooth = 11, condition = "Caries", surfaces = "MX" })).StatusCode);
+        Assert.Equal(400, (await DoctorSession.PostAsync(url, new { tooth = 11, condition = "Caries", surfaces = "MM" })).StatusCode);
+        Assert.Equal(400, (await DoctorSession.PostAsync(url, new { tooth = 11, condition = "Nope" })).StatusCode);
     }
 
     [Fact]
@@ -97,13 +97,15 @@ public class ChartTests(PostgresFixture db) : Phase2TestBase(db)
         var (patient, userId) = await PatientWithVisitAsync();
         var stranger = await World.LoginAsync(await World.NewStaffAsync(await World.NewClinicAsync("Other")));
         Assert.Equal(404, (await stranger.GetAsync($"/api/v1/dashboard/patients/{userId}/chart")).StatusCode);
-        Assert.Equal(404, (await stranger.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 11, condition = "Caries" })).StatusCode);
+        // Recording a tooth is the doctor's work (Ahmed, Dec 21, 2026), so the desk of the other clinic is refused by the
+        // permission before the scope is asked - the same order the record-entry routes already follow.
+        Assert.Equal(403, (await stranger.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 11, condition = "Caries" })).StatusCode);
 
         var byDoctor = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 46, condition = "RootCanal", status = "InProgress" });
         Assert.Equal(201, byDoctor.StatusCode);
         Assert.NotEqual(Guid.Empty, byDoctor["doctorId"].GetGuid());
-        Assert.Equal(404, (await stranger.PutAsync($"/api/v1/dashboard/chart/{byDoctor.Id}", new { tooth = 46, condition = "Crown" })).StatusCode);
-        Assert.Equal(404, (await stranger.DeleteAsync($"/api/v1/dashboard/chart/{byDoctor.Id}")).StatusCode);
+        Assert.Equal(403, (await stranger.PutAsync($"/api/v1/dashboard/chart/{byDoctor.Id}", new { tooth = 46, condition = "Crown" })).StatusCode);
+        Assert.Equal(403, (await stranger.DeleteAsync($"/api/v1/dashboard/chart/{byDoctor.Id}")).StatusCode);
 
         var colleague = await World.NewDoctorAsync(Clinic, "Dr Colleague");
         var colleagueSession = await World.LoginAsync((await World.WithDbAsync(d => d.Users.FindAsync(colleague.UserId).AsTask()))!);
