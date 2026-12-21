@@ -323,6 +323,9 @@ RFC 7807 `application/problem+json` with a stable machine `code`:
 | 409 | `SLOT_TAKEN` (slot is Reserved or Blocked), `SLOT_UNAVAILABLE` (slot in the past or inside the lead time), `SLOT_RESERVED` (block/remove a reserved slot), `SLOT_OVERLAP`, `INVALID_TRANSITION`, `CANCEL_WINDOW_PASSED`, `PHONE_IN_USE`, `BOOKING_LIMIT` |
 | 429 | `RATE_LIMITED` |
 | 500 | `INTERNAL_ERROR` (no internals leaked) |
+| 503 | `SERVICE_BUSY` (the database ran out of time: the pool had no free connection or a command passed its timeout) |
+
+A 503 is the only answer that carries `Retry-After`, in seconds: it is load rather than a fault, so a client waits that long and retries the same request instead of showing an error.
 
 ### Pagination
 
