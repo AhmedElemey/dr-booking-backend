@@ -20,7 +20,10 @@ public sealed record DoctorSummaryDto(
     bool OffersVideo,
     IReadOnlyList<InsuranceProviderRefDto> InsuranceProviders,
     RatingDto? Rating,
-    DateTime? NextAvailableAt);
+    DateTime? NextAvailableAt,
+    // The badge the patient sees next to the doctor's name. Always false while the clinic's doctorVerification switch is
+    // off, and it drops by itself when the doctor's name, syndicate number or card photo changes after approval.
+    bool Verified = false);
 
 public sealed record ClinicDetailDto(
     Guid Id,
@@ -48,7 +51,8 @@ public sealed record DoctorProfileDto(
     IReadOnlyList<PublicServiceDto> Services,
     bool OffersVideo,
     IReadOnlyList<InsuranceProviderRefDto> InsuranceProviders,
-    RatingDto? Rating);
+    RatingDto? Rating,
+    bool Verified = false);
 
 public sealed record PublicSlotDto(Guid Id, DateTime StartsAt, DateTime EndsAt, string Local);
 

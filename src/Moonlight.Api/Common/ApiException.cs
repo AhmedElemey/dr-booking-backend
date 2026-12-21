@@ -88,6 +88,11 @@ public static class ErrorCodes
 
     /// <summary>The account reached the five reports a day the platform accepts from it, across every clinic.</summary>
     public const string ReportDailyLimit = "REPORT_DAILY_LIMIT";
+    /// <summary>One pending submission per doctor: the console has not decided on the first one yet.</summary>
+    public const string DoctorVerificationPending = "DOCTOR_VERIFICATION_PENDING";
+
+    /// <summary>The console already approved or refused this submission; a decision is made once.</summary>
+    public const string DoctorVerificationReviewed = "DOCTOR_VERIFICATION_REVIEWED";
     public const string RateLimited = "RATE_LIMITED";
     public const string InternalError = "INTERNAL_ERROR";
     public const string ClinicClosed = "CLINIC_CLOSED";
@@ -171,6 +176,8 @@ public static class ErrorCodes
         [PatientAlreadyBlocked] = new(409, "Already blocked", "المريض محظور بالفعل", "This patient is already blocked at this clinic.", "المريض محظور في العيادة دي بالفعل."),
         [ReportAlreadySent] = new(409, "Report already sent", "البلاغ اتبعت بالفعل", "You have already reported this clinic this week. It is one report per clinic per week.", "أنت بلّغت عن العيادة دي الأسبوع ده بالفعل. البلاغ مرة واحدة لكل عيادة في الأسبوع."),
         [ReportDailyLimit] = new(429, "Too many reports today", "بلاغات كثيرة النهارده", "You have sent five reports today. You can report again tomorrow.", "أرسلت خمس بلاغات النهارده. تقدر تبلّغ تاني بكره."),
+        [DoctorVerificationPending] = new(409, "Verification already waiting", "طلب التوثيق مستني قرار بالفعل", "This doctor already has papers waiting for the console to decide. Wait for the decision before sending again.", "الطبيب عنده أوراق توثيق مستنية قرار الكونسول. استنى القرار قبل ما تبعت تاني."),
+        [DoctorVerificationReviewed] = new(409, "Verification already decided", "تم اتخاذ قرار في التوثيق بالفعل", "This submission was already approved or refused, so it cannot be decided again. Send the papers again for a new review.", "الطلب ده اتوافق عليه أو اترفض قبل كده، فمينفعش يتحكم عليه تاني. ابعت الأوراق تاني لمراجعة جديدة."),
         [RateLimited] = new(429, "Too many requests", "طلبات كثيرة", "Too many requests. Please try again later.", "طلبات كثيرة جدا. حاول مرة أخرى لاحقا."),
         [ClinicClosed] = new(409, "Clinic closed", "العيادة مغلقة", "The clinic is closed on this date. Please pick another day.", "العيادة مغلقة في هذا اليوم. من فضلك اختر يوما آخر."),
         [DoctorOnLeave] = new(409, "Doctor is away", "الدكتور في إجازة", "The doctor is away on this date. Please pick another day.", "الدكتور في إجازة في هذا اليوم. من فضلك اختر يوما آخر."),

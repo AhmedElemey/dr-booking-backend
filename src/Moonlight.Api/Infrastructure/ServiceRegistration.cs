@@ -190,6 +190,12 @@ public static class ServiceRegistration
         services.AddSingleton<IPhotoStorage>(sp =>
             S3PhotoStorage.TryCreate(sp.GetRequiredService<IOptions<StorageOptions>>().Value)
             ?? ActivatorUtilities.CreateInstance<LocalDiskPhotoStorage>(sp));
+        // The syndicate cards live in a folder of the patient-files bucket: the same private bucket, one folder deeper,
+        // so no second bucket and no second key (Ahmed, Dec 21, 2026).
+        services.AddSingleton<Moonlight.Api.Infrastructure.Storage.IVerificationCardStorage>(sp =>
+            new Moonlight.Api.Infrastructure.Storage.FolderVerificationCardStorage(
+                sp.GetRequiredService<IRecordFileStorage>(),
+                sp.GetRequiredService<IOptions<StorageOptions>>().Value.VerificationFolder));
         services.AddSingleton<IRecordFileStorage>(sp =>
             S3RecordFileStorage.TryCreate(sp.GetRequiredService<IOptions<StorageOptions>>().Value)
             ?? ActivatorUtilities.CreateInstance<LocalDiskRecordFileStorage>(sp));
@@ -233,6 +239,8 @@ public static class ServiceRegistration
         services.AddScoped<WaitingListService>();
         services.AddScoped<Moonlight.Api.Features.PatientBlocks.PatientBlockService>();
         services.AddScoped<Moonlight.Api.Features.ClinicReports.ClinicReportService>();
+        services.AddScoped<Moonlight.Api.Features.DoctorVerification.DoctorVerificationService>();
+        services.AddScoped<Moonlight.Api.Console.Features.Verifications.DoctorVerificationConsoleService>();
         services.AddScoped<Moonlight.Api.Features.ClinicSettings.ClinicFeatureService>();
         services.AddScoped<Moonlight.Api.Features.ClinicSettings.NoShowPolicyService>();
         services.AddScoped<Moonlight.Api.Features.LabOrders.LabOrderService>();

@@ -41,6 +41,7 @@
     "doctorLeave": false,
     "noShowRule": false,
     "partialRefund": false,
+    "doctorVerification": false,
     "clinicFinance": false,
     "customPermissions": false,
     "labOrders": false,

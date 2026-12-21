@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.DoctorVerification;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Holidays;
 using Moonlight.Api.Features.Insurance;
@@ -176,8 +177,9 @@ public sealed class CatalogService(
                     .ToDictionary(a => a.Key, a => a.Value);
                 var ratings = await reviews.RatingsAsync(ids, ct);
                 var next = await NextAvailableAsync(rows, ct);
+                var verified = await DoctorVerificationBadges.VerifiedDoctorIdsAsync(db, features, rows, ct);
                 return (IReadOnlyList<DoctorSummaryDto>)rows
-                    .Select(d => ToSummary(d, accepted.GetValueOrDefault(d.Id) ?? [], ratings.GetValueOrDefault(d.Id), next.GetValueOrDefault(d.Id)))
+                    .Select(d => ToSummary(d, accepted.GetValueOrDefault(d.Id) ?? [], ratings.GetValueOrDefault(d.Id), next.GetValueOrDefault(d.Id), verified.Contains(d.Id)))
                     .ToList();
             },
             ct);
@@ -215,7 +217,8 @@ public sealed class CatalogService(
             services.Select(s => new PublicServiceDto(s.Id, lang.Pick(s.NameAr, s.NameEn), s.DurationMinutes, PricesVisible(doctor) ? s.PriceEgp : null)).ToList(),
             OffersVideoPublic(doctor),
             accepted.GetValueOrDefault(doctor.Id) ?? [],
-            ratings.GetValueOrDefault(doctor.Id));
+            ratings.GetValueOrDefault(doctor.Id),
+            (await DoctorVerificationBadges.VerifiedDoctorIdsAsync(db, features, [doctor], ct)).Contains(doctor.Id));
     }
 
     public async Task<DoctorSlotsDto> GetOpenSlotsAsync(string idOrSlug, DateOnly? from, DateOnly? to, CancellationToken ct)
@@ -412,7 +415,7 @@ public sealed class CatalogService(
         static TimeZoneInfo zoneOf(Doctor d) => ClinicTime.FindZone(d.Clinic!.Timezone);
     }
 
-    private DoctorSummaryDto ToSummary(Doctor d, IReadOnlyList<InsuranceProviderRefDto> accepted, RatingDto? rating, DateTime? nextAvailableAt) => new(
+    private DoctorSummaryDto ToSummary(Doctor d, IReadOnlyList<InsuranceProviderRefDto> accepted, RatingDto? rating, DateTime? nextAvailableAt, bool verified) => new(
         d.Id,
         d.Slug,
         lang.Pick(d.NameAr, d.NameEn),
@@ -424,5 +427,6 @@ public sealed class CatalogService(
         OffersVideoPublic(d),
         accepted,
         rating,
-        nextAvailableAt);
+        nextAvailableAt,
+        verified);
 }

@@ -35,6 +35,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
     public DbSet<PatientClinicBlock> PatientClinicBlocks => Set<PatientClinicBlock>();
 
     public DbSet<ClinicReport> ClinicReports => Set<ClinicReport>();
+    public DbSet<DoctorVerificationRequest> DoctorVerificationRequests => Set<DoctorVerificationRequest>();
 
     public DbSet<ClinicProcedure> ClinicProcedures => Set<ClinicProcedure>();
 
@@ -419,6 +420,27 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<Clinic>().WithMany().HasForeignKey(r => r.ClinicId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(r => r.PatientUserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(r => r.HandledByPlatformAdminId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DoctorVerificationRequest>(e =>
+        {
+            e.Property(r => r.SyndicateNumber).HasMaxLength(30);
+            e.Property(r => r.CardFileKey).HasMaxLength(300);
+            e.Property(r => r.CardContentType).HasMaxLength(100);
+            e.Property(r => r.CardFileName).HasMaxLength(200);
+            e.Property(r => r.RejectReason).HasMaxLength(500);
+            e.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(r => r.Fingerprint).HasMaxLength(64);
+            // Verification belongs to the person: one pending submission per doctor, whichever clinic sends it.
+            e.HasIndex(r => r.DoctorUserId).IsUnique().HasFilter("status = 'Pending'").HasDatabaseName("ux_doctor_verification_requests_pending");
+            e.HasIndex(r => new { r.DoctorUserId, r.Status }).HasDatabaseName("ix_doctor_verification_requests_doctor_status");
+            e.HasIndex(r => r.DoctorId).HasDatabaseName("ix_doctor_verification_requests_doctor_id");
+            e.HasIndex(r => r.ClinicId).HasDatabaseName("ix_doctor_verification_requests_clinic_id");
+            e.HasOne<Clinic>().WithMany().HasForeignKey(r => r.ClinicId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(r => r.DoctorUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Doctor>().WithMany().HasForeignKey(r => r.DoctorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(r => r.SubmittedByUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(r => r.ReviewedByPlatformAdminId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<PaymentRefund>(e =>
@@ -987,6 +1009,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<Slot>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Appointment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<PatientClinicBlock>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<DoctorVerificationRequest>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicProcedure>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<TreatmentPlan>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<TreatmentPlanStage>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
