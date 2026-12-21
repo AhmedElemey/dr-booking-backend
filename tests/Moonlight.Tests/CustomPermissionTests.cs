@@ -45,6 +45,12 @@ public class CustomPermissionTests(PostgresFixture db) : Phase2TestBase(db)
             $"/api/v1/dashboard/patients/{userId}/records",
             new { kind = "Note", title = "Seen", visibleToPatient = true });
 
+    private Task<Resp> WriteToothAsync(Session session, Guid userId) =>
+        session.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 11, condition = "Caries" });
+
+    private Task<Resp> ReadChartAsync(Session session, Guid userId) =>
+        session.GetAsync($"/api/v1/dashboard/patients/{userId}/chart");
+
     private Task<List<ClinicAuditEntry>> AuditAsync() =>
         World.WithDbAsync(d => d.ClinicAuditLog
             .Where(a => a.Entity == ClinicAudit.RolePermissionEntity || a.Entity == ClinicAudit.MemberPermissionEntity)
@@ -73,17 +79,22 @@ public class CustomPermissionTests(PostgresFixture db) : Phase2TestBase(db)
         var staff = Keys(await Staff.GetAsync("/api/v1/dashboard/permissions/me"));
         Assert.Contains(PermissionKeys.PatientsView, staff);
         Assert.DoesNotContain(PermissionKeys.RecordsWrite, staff);
+        Assert.DoesNotContain(PermissionKeys.ChartEdit, staff);
+        Assert.Contains(PermissionKeys.ChartView, staff);
         Assert.DoesNotContain(PermissionKeys.AccessLogView, staff);
 
         var doctor = Keys(await DoctorSession.GetAsync("/api/v1/dashboard/permissions/me"));
         Assert.Contains(PermissionKeys.RecordsWrite, doctor);
+        Assert.Contains(PermissionKeys.ChartEdit, doctor);
         Assert.DoesNotContain(PermissionKeys.AccessLogView, doctor);
 
-        // The admin holds every permission before he sets anything, except the one he was never allowed: writing in the
-        // medical file stays the doctor's work (Ahmed, Dec 13, 2026).
+        // The admin holds every permission before he sets anything, except the ones he was never allowed: writing in the
+        // medical file stays the doctor's work (Ahmed, Dec 13, 2026), and so does recording a tooth in its chart
+        // (Ahmed, Dec 21, 2026).
         var admin = Keys(await ClinicAdmin.GetAsync("/api/v1/dashboard/permissions/me"));
         Assert.Equal(PermissionCatalog.AdminFloor().Count, admin.Length);
         Assert.DoesNotContain(PermissionKeys.RecordsWrite, admin);
+        Assert.DoesNotContain(PermissionKeys.ChartEdit, admin);
     }
 
     // The switch locks the API before any permission is asked (Ahmed, Dec 14, 2026, D-11): an endpoint of a feature that
@@ -151,6 +162,29 @@ public class CustomPermissionTests(PostgresFixture db) : Phase2TestBase(db)
         var set = await SetMemberAsync(ClinicAdmin, Doctor.UserId, new() { [PermissionKeys.RecordsWrite] = true });
         Assert.Equal(200, set.StatusCode);
         Assert.Equal(201, (await WriteEntryAsync(DoctorSession, patient)).StatusCode);
+    }
+
+    // Ahmed, Dec 21, 2026: the dental chart is part of the patient's medical record, so recording a tooth is a doctor's
+    // key as well - refused on reception's member row and on the role row, while opening the chart stays open to it.
+    [Fact]
+    public async Task Recording_a_tooth_is_never_given_to_reception()
+    {
+        var patient = await PatientAsync();
+        Enable(FeatureKeys.CustomPermissions);
+
+        var second = await World.LoginAsync(await World.NewStaffAsync(Clinic));
+        var onMember = await SetMemberAsync(ClinicAdmin, second.User!.Id, new() { [PermissionKeys.ChartEdit] = true });
+        Assert.Equal(422, onMember.StatusCode);
+        Assert.Equal(403, (await WriteToothAsync(second, patient)).StatusCode);
+        Assert.Equal(200, (await ReadChartAsync(second, patient)).StatusCode);
+
+        var onRole = await SetRoleAsync(ClinicAdmin, "ClinicStaff", new() { [PermissionKeys.ChartEdit] = true });
+        Assert.Equal(422, onRole.StatusCode);
+
+        // A doctor's row is the doctor's own work, so the same key there is accepted and lands.
+        var set = await SetMemberAsync(ClinicAdmin, Doctor.UserId, new() { [PermissionKeys.ChartEdit] = true });
+        Assert.Equal(200, set.StatusCode);
+        Assert.Equal(201, (await WriteToothAsync(DoctorSession, patient)).StatusCode);
     }
 
     // Ahmed, Dec 19, 2026: the admin is his floor plus his role's own permissions, so the doctor who owns the clinic

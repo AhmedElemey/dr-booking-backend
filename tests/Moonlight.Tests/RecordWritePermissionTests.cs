@@ -100,14 +100,29 @@ public class RecordWritePermissionTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(404, (int)(await Staff.Client.GetAsync($"/api/v1/dashboard/records/{entry}/attachment")).StatusCode);
     }
 
-    // Medical info and the dental chart are not record entries; they keep the clinic-scope rule they had.
+    // Medical info keeps the clinic-scope rule it had. The chart does not: it is part of the patient's medical record, so
+    // recording a tooth is the doctor's work too (Ahmed, Dec 21, 2026), while opening the chart stays open to staff.
     [Fact]
-    public async Task Medical_info_and_the_chart_stay_open_to_staff()
+    public async Task Medical_info_stays_open_to_staff_and_the_chart_is_written_by_the_doctor_only()
     {
         var (_, userId) = await PatientAsync();
         await EntryByDoctorAsync(userId);
 
         Assert.Equal(200, (await Staff.PutAsync($"/api/v1/dashboard/patients/{userId}/medical-info", new { bloodType = "A+" })).StatusCode);
-        Assert.Equal(201, (await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 11, condition = "Caries" })).StatusCode);
+        Assert.Equal(201, (await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 11, condition = "Caries" })).StatusCode);
+
+        foreach (var session in new[] { Staff, ClinicAdmin })
+        {
+            var refused = await session.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 12, condition = "Caries" });
+            Assert.Equal(403, refused.StatusCode);
+            Assert.Equal(ErrorCodes.Forbidden, refused.Code);
+
+            // Opening the chart is unchanged: the desk still reads what the doctor recorded.
+            var chart = await session.GetAsync($"/api/v1/dashboard/patients/{userId}/chart");
+            Assert.Equal(200, chart.StatusCode);
+            Assert.Single(chart["entries"].EnumerateArray());
+        }
+
+        Assert.Equal(1, await World.WithDbAsync(d => d.ToothEntries.CountAsync(t => t.PatientUserId == userId)));
     }
 }

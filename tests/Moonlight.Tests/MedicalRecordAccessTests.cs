@@ -69,7 +69,7 @@ public class MedicalRecordAccessTests(PostgresFixture db) : Phase2TestBase(db, n
         await UploadAsync(entry);
         Assert.Equal(200, (int)(await Staff.Client.GetAsync($"/api/v1/dashboard/records/{entry}/attachment")).StatusCode);
         Assert.Equal(200, (await Staff.PutAsync($"/api/v1/dashboard/patients/{userId}/medical-info", new { bloodType = "A-" })).StatusCode);
-        Assert.Equal(201, (await Staff.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 11, condition = "Caries" })).StatusCode);
+        Assert.Equal(201, (await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/chart", new { tooth = 11, condition = "Caries" })).StatusCode);
         Assert.Equal(200, (int)(await patient.Client.GetAsync("/api/v1/me/records")).StatusCode);
 
         var log = await LogAsync(userId);

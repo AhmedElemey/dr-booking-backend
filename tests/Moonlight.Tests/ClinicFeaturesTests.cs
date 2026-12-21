@@ -134,7 +134,7 @@ public class ClinicFeaturesTests(PostgresFixture db) : Phase2TestBase(db)
 
         await ClinicAdmin.PutAsync(Route, new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } });
 
-        var entry = await Staff.PostAsync(chart, new { tooth = 36, condition = "Caries" });
+        var entry = await DoctorSession.PostAsync(chart, new { tooth = 36, condition = "Caries" });
         Assert.Equal(201, entry.StatusCode);
         Assert.Equal(1, (await Staff.GetAsync(chart))["entries"].GetArrayLength());
     }
