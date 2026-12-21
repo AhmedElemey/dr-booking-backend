@@ -216,10 +216,12 @@ public class PatientBlockTests(PostgresFixture db) : Phase2TestBase(db)
 
         var audit = await World.WithDbAsync(d => d.ClinicAuditLog.AsNoTracking()
             .Where(a => a.ClinicId == Clinic.Id && a.Entity == "patientBlock" && a.EntityId == patient.User!.Id)
-            .OrderBy(a => a.CreatedAt).ThenBy(a => a.Id)
             .ToListAsync());
+        // Both rows carry the same instant (the clock does not move between the two calls), so the order is not the claim:
+        // the claim is that the block and the unblock are both written, and the unblock keeps the admin's note.
         Assert.Equal(2, audit.Count);
-        Assert.Equal("patient.unblocked", audit[1].Action);
-        Assert.Equal("اعتذر", audit[1].Reason);
+        Assert.Contains(audit, a => a.Action == "patient.blocked" && a.Reason == "إساءة للموظفين");
+        var unblocked = Assert.Single(audit, a => a.Action == "patient.unblocked");
+        Assert.Equal("اعتذر", unblocked.Reason);
     }
 }
