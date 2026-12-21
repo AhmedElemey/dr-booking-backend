@@ -45,6 +45,32 @@ public class MessageFallbackTests(PostgresFixture db) : IClassFixture<PostgresFi
         Assert.Equal("WhatsApp:Sent", await OutboxAsync(world, patient.User!.Id));
     }
 
+    // The pending booking the clinic turns down has its own approved WhatsApp template: the cancelled one would read to
+    // the patient as a cancelled appointment, which is exactly what a declined request was not (Ahmed, Dec 21, 2026).
+    [Fact]
+    public async Task A_pending_booking_turned_down_goes_by_the_declined_whatsapp_template()
+    {
+        await using var factory = NewFactory();
+        var features = factory.Services.GetRequiredService<FeatureService>();
+        var current = features.Current.Features.ToDictionary(f => f.Key, f => f.Value);
+        current[FeatureKeys.ManualReview] = true;
+        features.Apply(current, FeatureSources.Console, DateTime.UtcNow);
+        var world = new TestWorld(factory);
+        var patient = await world.NewPatientAsync();
+        var clinic = await world.NewClinicAsync();
+        var doctor = await world.NewDoctorAsync(clinic);
+        var booked = await world.BookAsync(patient, await world.NewSlotAsync(doctor, TimeSpan.FromDays(1)));
+        var staff = await world.LoginAsync(await world.NewStaffAsync(clinic, isAdmin: true));
+
+        var rejected = await staff.PostAsync($"/api/v1/dashboard/appointments/{booked}/reject", new { reason = "no capacity" });
+
+        Assert.Equal(200, rejected.StatusCode);
+        var last = factory.WhatsApp.Sent[^1];
+        Assert.Equal("appointment_declined", last.Template);
+        Assert.Equal(patient.User!.Phone, last.Phone);
+        Assert.Equal("WhatsApp:Sent", (await OutboxAsync(world, patient.User.Id)).Split(',')[^1]);
+    }
+
     [Fact]
     public async Task Booking_message_falls_back_to_sms_when_whatsapp_fails()
     {

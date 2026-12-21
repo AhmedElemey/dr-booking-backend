@@ -52,6 +52,8 @@ public class PendingApprovalTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(AppointmentStatus.Cancelled, appointment.Status);
         Assert.Equal(CancelledBy.Clinic, appointment.CancelledBy);
         Assert.Equal(before + 1, Factory.Push.Sent.Count);
+        // The unanswered request is told the clinic did not take it, not that an appointment was cancelled.
+        Assert.Equal("appointment.declined", Factory.Push.Sent[^1].Message.Data["type"]);
 
         // A second run does not expire it again or notify twice.
         await ExpireAsync();
