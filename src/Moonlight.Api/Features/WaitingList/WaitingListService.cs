@@ -267,10 +267,26 @@ public sealed class WaitingListService(
             var waiting = await db.WaitingListEntries.AsNoTracking()
                 .Where(w => w.DoctorId == doctorId && w.Status == WaitingListStatus.Waiting && dates.Contains(w.Date))
                 .OrderBy(w => w.CreatedAt).ThenBy(w => w.Id)
-                .Select(w => w.Id)
+                .Select(w => new { w.Id, w.PatientUserId })
                 .ToListAsync(ct);
-            foreach (var id in waiting)
+
+            // A patient the clinic blocked takes no new booking there, so a freed slot is not news for them: their entry
+            // stays Waiting and nobody is messaged about a booking they cannot make (Ahmed, Dec 21, 2026).
+            if (features.IsEnabled(FeatureKeys.PatientBlock, owner.ClinicId))
             {
+                var blocked = (await db.PatientClinicBlocks.AsNoTracking()
+                    .Where(b => b.ClinicId == owner.ClinicId && b.IsActive)
+                    .Select(b => b.PatientUserId)
+                    .ToListAsync(ct)).ToHashSet();
+                if (blocked.Count > 0)
+                {
+                    waiting = waiting.Where(w => !blocked.Contains(w.PatientUserId)).ToList();
+                }
+            }
+
+            foreach (var row in waiting)
+            {
+                var id = row.Id;
                 // The status guard makes the claim atomic: concurrent triggers notify each entry once.
                 var now = Now;
                 var claimed = await db.WaitingListEntries.Where(w => w.Id == id && w.Status == WaitingListStatus.Waiting)
