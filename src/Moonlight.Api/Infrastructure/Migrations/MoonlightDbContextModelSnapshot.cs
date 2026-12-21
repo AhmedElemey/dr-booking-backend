@@ -494,6 +494,22 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name_en");
 
+                    b.Property<bool>("NoShowAutoBlock")
+                        .HasColumnType("boolean")
+                        .HasColumnName("no_show_auto_block");
+
+                    b.Property<int>("NoShowLimit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(3)
+                        .HasColumnName("no_show_limit");
+
+                    b.Property<int>("NoShowWindowMonths")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(6)
+                        .HasColumnName("no_show_window_months");
+
                     b.Property<string>("Phone")
                         .IsRequired()
                         .HasMaxLength(30)

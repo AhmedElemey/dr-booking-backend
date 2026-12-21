@@ -52,6 +52,15 @@ public static class ClinicAudit
     /// <summary>The clinic lifted the block; the reason keeps the block's own reason unless the admin wrote a note.</summary>
     public const string PatientUnblockedAction = "patient.unblocked";
 
+    /// <summary>The clinic itself: its own settings, changed from the dashboard.</summary>
+    public const string ClinicEntity = "clinic";
+
+    /// <summary>The clinic's no-show rule changed. The row keeps the limit, the window and the automatic block, before and after.</summary>
+    public const string NoShowPolicyChangedAction = "noShowPolicy.changed";
+
+    /// <summary>The no-show rule blocked the account on its own: there is no person behind it, only the count.</summary>
+    public const string PatientBlockAutoAction = "autoCreated";
+
     /// <summary>One line of the clinic's price list: a treatment and what the clinic charges for it.</summary>
     public const string ProcedureEntity = "clinicProcedure";
 

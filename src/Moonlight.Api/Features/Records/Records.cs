@@ -11,6 +11,7 @@ using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Auth;
+using Moonlight.Api.Features.ClinicSettings;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Family;
 using Moonlight.Api.Features.Flags;
@@ -20,7 +21,23 @@ using Moonlight.Api.Infrastructure.Storage;
 
 namespace Moonlight.Api.Features.Records;
 
-public sealed record PatientListItemDto(Guid Id, string? FullName, string Phone, DateTime? LastVisitAt, int AppointmentsCount, int NoShowCount);
+/// <summary>
+/// One patient on the desk's list. <c>NoShowCount</c> is every no-show of the account at this clinic, all time; the two
+/// fields after it are the clinic's no-show rule and are sent only while its switch is on: the count inside the window,
+/// and whether it reaches the clinic's limit (the red badge).
+/// </summary>
+public sealed record PatientListItemDto(
+    Guid Id,
+    string? FullName,
+    string Phone,
+    DateTime? LastVisitAt,
+    int AppointmentsCount,
+    int NoShowCount,
+    int? NoShowInWindow = null,
+    bool? NoShowAlert = null);
+
+/// <summary>One no-show the clinic's count is made of: the day of the visit, the doctor, and the desk's reason.</summary>
+public sealed record PatientNoShowDto(Guid AppointmentId, DateOnly Date, string DoctorName, string? Reason, string? Note);
 
 public sealed record MedicalInfoDto(Guid? FamilyMemberId, string? BloodType, string? Allergies, string? ChronicConditions, string? Medications, DateTime UpdatedAt);
 
@@ -67,7 +84,12 @@ public sealed record PatientDetailDto(
     IReadOnlyList<FamilyMemberDto> FamilyMembers,
     MedicalInfoDto? MedicalInfo,
     IReadOnlyList<DashboardAppointmentDto> Appointments,
-    IReadOnlyList<RecordDto> Records);
+    IReadOnlyList<RecordDto> Records,
+    // The clinic's no-show rule, sent only while its switch is on: the count inside the window, the red alert, and the
+    // no-shows the count is made of, so the desk sees what the alert is about.
+    int? NoShowInWindow = null,
+    bool? NoShowAlert = null,
+    IReadOnlyList<PatientNoShowDto>? NoShowsInWindow = null);
 
 public sealed record PatientRecordDto(Guid Id, Guid? FamilyMemberId, RecordKind Kind, string Title, string? Body, string? AttachmentUrl, string? DoctorName, DateTime CreatedAt);
 
@@ -133,7 +155,17 @@ public sealed partial class RecordsService(
             .OrderByDescending(x => x.LastVisitAt).ThenBy(x => x.FullName).ThenBy(x => x.Id)
             .Skip(page.Skip).Take(page.PageSize)
             .ToListAsync(ct);
-        return (rows.Select(x => new PatientListItemDto(x.Id, x.FullName, !x.IsActive && x.Phone.StartsWith('~') ? "" : x.Phone, x.LastVisitAt, x.Count, x.NoShows)).ToList(), total);
+        // The clinic's no-show rule, when the switch is on: the count inside the window and the red badge that follows it.
+        var badges = await NoShowBadgesAsync(rows.Select(x => x.Id).ToList(), ct);
+        return (rows.Select(x => new PatientListItemDto(
+            x.Id,
+            x.FullName,
+            !x.IsActive && x.Phone.StartsWith('~') ? "" : x.Phone,
+            x.LastVisitAt,
+            x.Count,
+            x.NoShows,
+            badges is null ? null : badges.Counts.GetValueOrDefault(x.Id),
+            badges is null ? null : badges.Counts.GetValueOrDefault(x.Id) >= badges.Clinic.NoShowLimit)).ToList(), total);
     }
 
     public async Task<PatientDetailDto> GetPatientAsync(Guid userId, Guid? familyMemberId, CancellationToken ct)
@@ -168,14 +200,48 @@ public sealed partial class RecordsService(
 
         var noShows = await scope.Appointments().AsNoTracking().CountAsync(a => a.PatientUserId == userId && a.Status == AppointmentStatus.NoShow, ct);
 
+        // The clinic's no-show rule, when the switch is on: the count inside the window, the alert, and the visits behind it.
+        var badges = await NoShowBadgesAsync([userId], ct);
+        IReadOnlyList<PatientNoShowDto>? noShowsInWindow = null;
+        if (badges is not null)
+        {
+            var zone = ClinicTime.FindZone(badges.Clinic.Timezone);
+            noShowsInWindow = (await NoShowRule.InWindowAsync(db, badges.Clinic, userId, Now, ct))
+                .Select(a => new PatientNoShowDto(
+                    a.Id,
+                    ClinicTime.LocalDate(a.Slot!.StartsAt, zone),
+                    lang.Pick(a.Slot.Doctor!.NameAr, a.Slot.Doctor.NameEn),
+                    a.NoShowReason?.ToString(),
+                    a.NoShowNote))
+                .ToList();
+        }
+
         return new PatientDetailDto(
             mapper.ToPatientRef(patient),
             noShows,
             members.Select(m => new FamilyMemberDto(m.Id, m.FullName, m.Relation, m.DateOfBirth, m.Gender, m.CreatedAt)).ToList(),
             info is null ? null : ToDto(info),
             appointments.Select(mapper.ToDashboardDto).ToList(),
-            await ToRecordDtosAsync(records, ct));
+            await ToRecordDtosAsync(records, ct),
+            badges is null ? null : badges.Counts.GetValueOrDefault(userId),
+            badges is null ? null : badges.Counts.GetValueOrDefault(userId) >= badges.Clinic.NoShowLimit,
+            noShowsInWindow);
     }
+
+    // The clinic's limit and the per-patient counts inside the window, read once per page. Null while the switch is off,
+    // so nothing about the rule is sent to a client that never turned it on.
+    private async Task<NoShowBadges?> NoShowBadgesAsync(IReadOnlyCollection<Guid> patientIds, CancellationToken ct)
+    {
+        if (!features.IsEnabled(FeatureKeys.NoShowRule))
+        {
+            return null;
+        }
+
+        var clinic = await scope.RequireClinicAsync(ct);
+        return new NoShowBadges(clinic, await NoShowRule.CountsAsync(db, clinic, patientIds, Now, ct));
+    }
+
+    private sealed record NoShowBadges(Clinic Clinic, Dictionary<Guid, int> Counts);
 
     public async Task<MedicalInfoDto> SaveMedicalInfoAsync(Guid userId, MedicalInfoInputDto request, CancellationToken ct)
     {

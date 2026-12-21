@@ -234,6 +234,7 @@ public static class ServiceRegistration
         services.AddScoped<Moonlight.Api.Features.PatientBlocks.PatientBlockService>();
         services.AddScoped<Moonlight.Api.Features.ClinicReports.ClinicReportService>();
         services.AddScoped<Moonlight.Api.Features.ClinicSettings.ClinicFeatureService>();
+        services.AddScoped<Moonlight.Api.Features.ClinicSettings.NoShowPolicyService>();
         services.AddScoped<Moonlight.Api.Features.LabOrders.LabOrderService>();
 
         services.AddScoped<Moonlight.Api.Features.Inventory.InventoryService>();
