@@ -33,6 +33,9 @@ public class AccountDeleteMoneyTests(PostgresFixture db) : Phase2TestBase(db)
     public async Task A_desk_payment_with_no_appointment_keeps_the_account()
     {
         var patient = await World.NewPatientAsync();
+        // The desk records money for a patient the clinic knows: a booking is what puts them on its books. The booking
+        // itself carries no price, so the money sits on the patient as credit, with no appointment behind it.
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
         var paid = await Staff.PostAsync($"/api/v1/dashboard/patients/{patient.User!.Id}/payments", new { amountEgp = 200m });
         Assert.Equal(201, paid.StatusCode);
 
