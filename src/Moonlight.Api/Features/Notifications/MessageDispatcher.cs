@@ -49,6 +49,10 @@ public sealed class MessageDispatcher(
     {
         ["appointment.confirmed"] = ("confirmed", "appointment_confirmed"),
         ["appointment.cancelled"] = ("cancelled", "appointment_cancelled"),
+        // A pending booking the clinic turned down: its own approved template, because the cancelled one reads as a
+        // cancelled appointment. WhatsApp must not be switched on for a clinic until appointment_declined is approved at
+        // the provider (or WhatsApp:Templates:declined points at another approved template) (Ahmed, Dec 21, 2026).
+        ["appointment.declined"] = ("declined", "appointment_declined"),
         ["appointment.reminder"] = ("reminder", "appointment_reminder"),
         ["waitlist.slot-opened"] = ("waitlist", "waiting_list_slot_opened"),
         ["review.prompt"] = ("review", "review_prompt"),
