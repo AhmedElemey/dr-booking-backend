@@ -1,6 +1,9 @@
 using System.Diagnostics;
+using System.Globalization;
 
 using Microsoft.AspNetCore.Diagnostics;
+
+using Npgsql;
 
 namespace Moonlight.Api.Common;
 
@@ -13,7 +16,8 @@ public static class Problems
         string? detail = null,
         IDictionary<string, string[]>? errors = null,
         IDictionary<string, object?>? extensions = null,
-        int? statusOverride = null)
+        int? statusOverride = null,
+        int? retryAfterSeconds = null)
     {
         var lang = Language.FromRequest(context.Request);
         var status = statusOverride ?? ErrorCodes.StatusOf(code);
@@ -41,6 +45,13 @@ public static class Problems
             }
         }
 
+        if (retryAfterSeconds is { } seconds)
+        {
+            // Seconds until the caller may come back. It travels in the standard header rather than the body, so a client
+            // that already handles 429/503 waits without knowing this code.
+            context.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
+        }
+
         context.Response.StatusCode = status;
         await context.Response.WriteAsJsonAsync(body, (System.Text.Json.JsonSerializerOptions?)null, "application/problem+json");
     }
@@ -63,6 +74,16 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
         {
             logger.LogWarning("Refused {Method} {Path}: {Reason}", httpContext.Request.Method, httpContext.Request.Path, refused.Detail);
             await Problems.WriteAsync(httpContext, ErrorCodes.ValidationFailed, refused.Detail, statusOverride: refused.Status);
+            return true;
+        }
+
+        // The database ran out of time on this request: the pool had no free connection to hand it, or a command ran past
+        // its timeout. That is load, not a bug, so it answers 503 with a Retry-After and the client waits and comes back,
+        // instead of a 500 it cannot tell apart from a crash. Every other unhandled exception keeps the 500 below.
+        if (IsDatabaseTimeout(exception))
+        {
+            logger.LogWarning(exception, "Database timeout for {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
+            await Problems.WriteAsync(httpContext, ErrorCodes.ServiceBusy, retryAfterSeconds: RetryAfterSeconds);
             return true;
         }
 
@@ -89,6 +110,33 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
         }
 
         return null;
+    }
+
+    // One Npgsql pool window: Npgsql's own wait for a free connection is 15 seconds by default, so a client that comes
+    // back after this has let the requests it was queued behind finish their own wait, instead of re-joining the same
+    // queue immediately and taking a slot from the request ahead of it.
+    private const int RetryAfterSeconds = 15;
+
+    // Npgsql answers both a pool with no free connection and a command that ran past its timeout with an NpgsqlException
+    // whose inner exception is a TimeoutException (PoolingDataSource, NpgsqlReadBuffer, NpgsqlTimeout), and EF Core wraps
+    // the same thing in a DbUpdateException, so the chain is walked rather than the top exception read. A timeout that did
+    // not come out of the database (an HTTP client call to a provider, say) is left alone: it is not this pattern.
+    private static bool IsDatabaseTimeout(Exception exception)
+    {
+        var database = false;
+        for (Exception? current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is NpgsqlException)
+            {
+                database = true;
+            }
+            else if (database && current is TimeoutException)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
 
