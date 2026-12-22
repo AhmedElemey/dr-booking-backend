@@ -82,6 +82,20 @@ public class ClinicRosterTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_doctor_who_is_not_the_admin_sees_no_roster_rows_but_the_admin_and_staff_do()
+    {
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.PatientImport);
+        await AddRosterAsync("اسم الملف", "+201012345608");
+
+        var doctor = Rows(await DoctorSession.GetAsync(List));
+
+        Assert.DoesNotContain(doctor, r => r.TryGetProperty("rosterOnly", out var v) && v.ValueKind == System.Text.Json.JsonValueKind.True);
+        Assert.Empty(doctor);
+        Assert.Single(Rows(await Staff.GetAsync(List)));
+        Assert.Single(Rows(await ClinicAdmin.GetAsync(List)));
+    }
+
+    [Fact]
     public async Task A_phone_that_matches_a_visiting_account_shows_once_as_that_account()
     {
         Enable(FeatureKeys.PatientRecords, FeatureKeys.PatientImport);

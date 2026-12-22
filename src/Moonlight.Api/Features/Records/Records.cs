@@ -161,10 +161,11 @@ public sealed partial class RecordsService(
 
         // The clinic's own list sits next to the visits. A phone that belongs to an account with a visit here is that
         // account's row, shown once; the roster row only appears while nobody with that phone has been seen here. A doctor
-        // filter asks about visits, which a roster row has none of.
+        // filter asks about visits, which a roster row has none of. The roster is the clinic's own list, not a doctor's:
+        // a doctor who is not the clinic's admin sees the patients of his own visits only, as he always has.
         var rosterOn = features.IsEnabled(FeatureKeys.PatientImport);
         var combined = visitRows;
-        if (rosterOn && doctorId is null)
+        if (rosterOn && doctorId is null && scope.OwnDoctorId is null)
         {
             var clinicId = scope.ClinicId;
             var seen = scope.Appointments().AsNoTracking();
