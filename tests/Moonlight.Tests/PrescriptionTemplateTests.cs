@@ -148,4 +148,49 @@ public class PrescriptionTemplateTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(0, (await DoctorSession.GetAsync(Url)).Body.GetArrayLength());
     }
+
+    // Claude's review of F3.1: the same person is a doctor in two clinics, and each clinic keeps its own list. The token
+    // answers for one clinic at a time, and the doctor row it carries has to be that clinic's row.
+    [Fact]
+    public async Task One_person_who_is_a_doctor_in_two_clinics_keeps_a_list_in_each()
+    {
+        Enable(FeatureKeys.PrescriptionTemplates);
+        var mine = await DoctorSession.PostAsync(Url, Template("في العيادة أ", "Paracetamol"));
+        Assert.Equal(201, mine.StatusCode);
+
+        var second = await World.NewClinicAsync("Second clinic");
+        await World.WithDbAsync(async d =>
+        {
+            d.Doctors.Add(new Doctor
+            {
+                UserId = Doctor.UserId,
+                ClinicId = second.Id,
+                SpecialtyId = Doctor.SpecialtyId,
+                Slug = "two-clinic-" + Guid.NewGuid().ToString("N")[..6],
+                NameAr = "د",
+                NameEn = "Dr Two",
+                IsPublished = false,
+                CreatedAt = Now,
+            });
+            d.Memberships.Add(new Membership { UserId = Doctor.UserId, ClinicId = second.Id, Role = UserRole.Doctor, CreatedAt = Now });
+            await d.SaveChangesAsync();
+            return 0;
+        });
+
+        var inSecond = await SwitchToAsync(DoctorSession, second.Id);
+        Assert.Equal(0, (await inSecond.GetAsync(Url)).Body.GetArrayLength());
+        Assert.Equal(404, (await inSecond.PutAsync($"{Url}/{mine.Id}", Template("في العيادة أ", "Paracetamol"))).StatusCode);
+        Assert.Equal(404, (await inSecond.DeleteAsync($"{Url}/{mine.Id}")).StatusCode);
+        Assert.Equal(1, (await DoctorSession.GetAsync(Url)).Body.GetArrayLength());
+    }
+
+    // The same session, answering for another clinic it holds a membership in: the clinic switch mints the token.
+    private async Task<Session> SwitchToAsync(Session session, Guid clinicId)
+    {
+        var switched = await session.PostAsync("/api/v1/auth/clinic", new { clinicId });
+        Assert.Equal(200, switched.StatusCode);
+        var client = Factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", switched["accessToken"].GetString()!);
+        return new Session(client);
+    }
 }

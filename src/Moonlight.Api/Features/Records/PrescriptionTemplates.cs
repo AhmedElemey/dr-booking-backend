@@ -63,7 +63,7 @@ public sealed class PrescriptionTemplateService(MoonlightDbContext db, CurrentUs
 
     public async Task<List<PrescriptionTemplateDto>> ListAsync(CancellationToken ct)
     {
-        var (clinicId, doctorId) = Own();
+        var (clinicId, doctorId) = await OwnAsync(ct);
         var templates = await db.PrescriptionTemplates.AsNoTracking()
             .Where(t => t.ClinicId == clinicId && t.DoctorId == doctorId)
             .Include(t => t.Items)
@@ -74,7 +74,7 @@ public sealed class PrescriptionTemplateService(MoonlightDbContext db, CurrentUs
 
     public async Task<PrescriptionTemplateDto> CreateAsync(PrescriptionTemplateInputDto request, CancellationToken ct)
     {
-        var (clinicId, doctorId) = Own();
+        var (clinicId, doctorId) = await OwnAsync(ct);
         var (name, lines) = Validate(request);
         var kept = await db.PrescriptionTemplates.CountAsync(t => t.ClinicId == clinicId && t.DoctorId == doctorId, ct);
         if (kept >= MaxTemplatesPerClinic)
@@ -97,13 +97,13 @@ public sealed class PrescriptionTemplateService(MoonlightDbContext db, CurrentUs
         var items = lines.Select((line, index) => ToEntity(line, index, template.Id)).ToList();
         db.PrescriptionTemplates.Add(template);
         db.PrescriptionTemplateItems.AddRange(items);
-        await db.SaveChangesAsync(ct);
+        await SaveAsync(ct);
         return ToDto(template, items);
     }
 
     public async Task<PrescriptionTemplateDto> UpdateAsync(Guid id, PrescriptionTemplateInputDto request, CancellationToken ct)
     {
-        var (clinicId, doctorId) = Own();
+        var (clinicId, doctorId) = await OwnAsync(ct);
         var template = await db.PrescriptionTemplates
             .Include(t => t.Items)
             .FirstOrDefaultAsync(t => t.Id == id && t.ClinicId == clinicId && t.DoctorId == doctorId, ct)
@@ -118,13 +118,13 @@ public sealed class PrescriptionTemplateService(MoonlightDbContext db, CurrentUs
         db.PrescriptionTemplateItems.RemoveRange(template.Items);
         var items = lines.Select((line, index) => ToEntity(line, index, template.Id)).ToList();
         db.PrescriptionTemplateItems.AddRange(items);
-        await db.SaveChangesAsync(ct);
+        await SaveAsync(ct);
         return ToDto(template, items);
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
-        var (clinicId, doctorId) = Own();
+        var (clinicId, doctorId) = await OwnAsync(ct);
         var template = await db.PrescriptionTemplates
             .FirstOrDefaultAsync(t => t.Id == id && t.ClinicId == clinicId && t.DoctorId == doctorId, ct)
             ?? throw ApiException.NotFound();
@@ -132,10 +132,38 @@ public sealed class PrescriptionTemplateService(MoonlightDbContext db, CurrentUs
         await db.SaveChangesAsync(ct);
     }
 
-    // The clinic of the session and the doctor's own row in it. Only a doctor holds records.write, so a caller with no
-    // doctor row here has nothing of his own to manage.
-    private (Guid ClinicId, Guid DoctorId) Own() =>
-        (scope.ClinicId, current.DoctorId ?? throw new ApiException(ErrorCodes.Forbidden));
+    // The clinic of the session and the doctor's own row in it. Only a doctor holds records.write, and the row has to
+    // belong to this clinic: a session that carried another clinic's doctor id manages nothing here (Claude's review of
+    // F3.1, Dec 22, 2026).
+    private async Task<(Guid ClinicId, Guid DoctorId)> OwnAsync(CancellationToken ct)
+    {
+        var clinicId = scope.ClinicId;
+        if (current.DoctorId is not { } doctorId
+            || !await db.Doctors.AsNoTracking().AnyAsync(d => d.Id == doctorId && d.ClinicId == clinicId, ct))
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+
+        return (clinicId, doctorId);
+    }
+
+    // Two saves with one name at the same moment: the unique index is the rule that holds, so the doctor gets the same
+    // answer the check above gives him instead of a server error.
+    private async Task SaveAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException exception) when (IsDuplicateName(exception))
+        {
+            throw ApiException.Validation("name", "A template with this name already exists.");
+        }
+    }
+
+    private static bool IsDuplicateName(DbUpdateException exception) =>
+        exception.InnerException is Npgsql.PostgresException { SqlState: "23505" } postgres
+        && postgres.ConstraintName == "ux_prescription_templates_clinic_doctor_name";
 
     // The table keeps one name per (clinic, doctor) with a unique index; this answers the doctor in words instead of
     // letting the index come back as a server error.
