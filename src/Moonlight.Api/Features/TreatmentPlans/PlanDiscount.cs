@@ -73,7 +73,13 @@ public sealed class PlanDiscountService(MoonlightDbContext db, DashboardScope sc
 
     public async Task<PlanMoneyDto> SetAsync(Guid planId, SetPlanDiscountDto request, CancellationToken ct)
     {
-        // The role comes first: anyone but the clinic admin is refused outright, and another clinic's plan stays a 404.
+        // The plan row is held from here to the commit, the same lock a payment takes, so a payment cannot land between
+        // the read of what is unpaid and the write of the discount.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockPlanAsync(planId, ct);
+        // The plan is looked up before the role is asked, so another clinic's plan is a 404 for everybody and only the
+        // people of this clinic reach the 403 (the rule every route of the dashboard follows).
+        var plan = await LoadAsync(planId, ct);
         await scope.RequireClinicAdminAsync(ct);
         var reason = ValidateReason(request.Reason, required: true);
         var clinic = await scope.RequireClinicAsync(ct);
@@ -85,11 +91,6 @@ public sealed class PlanDiscountService(MoonlightDbContext db, DashboardScope sc
             .Require(percent <= cap, "percent", $"percent can be at most {cap:0.##} at this clinic.")
             .ThrowIfAny();
 
-        // The plan row is held from here to the commit, the same lock a payment takes, so a payment cannot land between
-        // the read of what is unpaid and the write of the discount.
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockPlanAsync(planId, ct);
-        var plan = await LoadAsync(planId, ct);
         if (plan.Status is TreatmentPlanStatus.Completed or TreatmentPlanStatus.Cancelled)
         {
             throw new ApiException(ErrorCodes.PlanNotDiscountable);
@@ -137,11 +138,11 @@ public sealed class PlanDiscountService(MoonlightDbContext db, DashboardScope sc
 
     public async Task<PlanMoneyDto> ClearAsync(Guid planId, ClearPlanDiscountDto? request, CancellationToken ct)
     {
-        await scope.RequireClinicAdminAsync(ct);
-        var reason = ValidateReason(request?.Reason, required: false);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockPlanAsync(planId, ct);
         var plan = await LoadAsync(planId, ct);
+        await scope.RequireClinicAdminAsync(ct);
+        var reason = ValidateReason(request?.Reason, required: false);
         if (plan.DiscountEgp <= 0)
         {
             // Nothing to clear: the answer is the plan as it stands, and nothing is written.

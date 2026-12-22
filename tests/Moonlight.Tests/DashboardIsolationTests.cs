@@ -79,6 +79,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         // The no-show rule is the clinic admin's setting: reception reads the badge, never the rule.
         "GET /api/v1/dashboard/settings/no-show",
         "PUT /api/v1/dashboard/settings/no-show",
+        // The cap on a treatment-plan discount is the clinic admin's setting too.
+        "GET /api/v1/dashboard/settings/plan-discount",
+        "PUT /api/v1/dashboard/settings/plan-discount",
         // A block is the clinic owner's call, and its list names patients and their reasons: the admin's screen only.
         "GET /api/v1/dashboard/patient-blocks",
         "GET /api/v1/dashboard/permissions",
@@ -680,6 +683,10 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/payments"] = s => s.GetAsync("/api/v1/dashboard/payments"),
             ["POST /api/v1/dashboard/payments/{id}/refund"] = s => s.PostAsync($"/api/v1/dashboard/payments/{_paymentB}/refund", new { reason = "x" }),
             ["POST /api/v1/dashboard/payments/{id}/method"] = s => s.PostAsync($"/api/v1/dashboard/payments/{_paymentB}/method", new { method = "Wallet" }),
+            ["GET /api/v1/dashboard/settings/plan-discount"] = s => s.GetAsync("/api/v1/dashboard/settings/plan-discount"),
+            ["PUT /api/v1/dashboard/settings/plan-discount"] = s => s.PutAsync("/api/v1/dashboard/settings/plan-discount", new { maxPercent = 20 }),
+            ["POST /api/v1/dashboard/treatment-plans/{id}/discount"] = s => s.PostAsync($"/api/v1/dashboard/treatment-plans/{_planB}/discount", new { percent = 10, reason = "عميل قديم" }),
+            ["DELETE /api/v1/dashboard/treatment-plans/{id}/discount"] = s => s.DeleteAsync($"/api/v1/dashboard/treatment-plans/{_planB}/discount"),
             ["GET /api/v1/dashboard/settings/no-show"] = s => s.GetAsync("/api/v1/dashboard/settings/no-show"),
             ["PUT /api/v1/dashboard/settings/no-show"] = s => s.PutAsync("/api/v1/dashboard/settings/no-show", new { limit = 3, windowMonths = 6, autoBlock = false }),
             ["POST /api/v1/dashboard/payments/{id}/partial-refund"] = s => s.PostAsync($"/api/v1/dashboard/payments/{_paymentB}/partial-refund", new { amountEgp = 1m, reason = "x" }),
@@ -1120,6 +1127,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         // The no-show rule is the clinic admin's setting, closed to a doctor by the admin policy.
         "GET /api/v1/dashboard/settings/no-show",
         "PUT /api/v1/dashboard/settings/no-show",
+        // The cap on a treatment-plan discount is the clinic admin's setting, closed to a doctor by the admin policy.
+        "GET /api/v1/dashboard/settings/plan-discount",
+        "PUT /api/v1/dashboard/settings/plan-discount",
         // Blocking is the clinic owner's call, so the doctor is refused like the desk.
         "GET /api/v1/dashboard/patient-blocks",
         "POST /api/v1/dashboard/patient-blocks/{patientUserId}",
