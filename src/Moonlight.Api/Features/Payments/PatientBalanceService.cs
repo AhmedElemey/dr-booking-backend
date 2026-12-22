@@ -104,12 +104,10 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
         // the older rows fall back to the appointment they were recorded against.
         // The same scope the payments list uses: the clinic's visits, and the payments the desk took against one of its
         // patients. A doctor who is not the clinic's admin therefore never sees another doctor's money here either.
-        var appointments = scope.Appointments();
-        var paidRows = await db.Payments.AsNoTracking()
+        // The same rows the payments list shows, from the one place that decides them: a payment the desk took against a
+        // patient account counts here even when that patient has no visit at this clinic (Ahmed, Dec 22, 2026).
+        var paidRows = await scope.Payments().AsNoTracking()
             .Where(p => p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.Refunding)
-            .Where(p => p.AppointmentId != null
-                ? appointments.Any(a => a.Id == p.AppointmentId.Value)
-                : p.PatientUserId != null && appointments.Any(a => a.PatientUserId == p.PatientUserId.Value))
             // What the clinic still holds: the amount less what has already been given back, so a partly refunded payment
             // raises the patient's balance by the part that went back (Ahmed, Dec 21, 2026).
             .Select(p => new { Paid = p.AmountEgp - p.RefundedEgp, PatientUserId = p.PatientUserId ?? p.Appointment!.PatientUserId })
