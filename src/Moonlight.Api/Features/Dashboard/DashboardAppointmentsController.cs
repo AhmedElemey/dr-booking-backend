@@ -8,9 +8,9 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
+using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Me;
-using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Dashboard;
@@ -77,16 +77,13 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
     /// Reception and the clinic admin only; a doctor's own day is the agenda, not this list.
     /// </summary>
     [HttpGet("~/api/v1/dashboard/visits/open")]
-    [RequirePermission(PermissionKeys.PatientsView)]
+    // Reception and the clinic admin: the same gate as the clinic's own admin screens, which also lets in the doctor who
+    // administers the clinic and keeps out a plain doctor, whose own day is the agenda.
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(typeof(List<OpenVisitDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
     public async Task<List<OpenVisitDto>> OpenVisits(CancellationToken ct)
     {
-        if (scope.IsDoctor && !scope.IsClinicAdmin)
-        {
-            throw new ApiException(ErrorCodes.Forbidden);
-        }
-
         var zone = ClinicTime.FindZone(Clinic.DefaultTimezone);
         var startOfToday = ClinicTime.StartOfDayUtc(ClinicTime.LocalDate(clock.GetUtcNow().UtcDateTime, zone), zone);
         var rows = await scope.Appointments().AsNoTracking()
