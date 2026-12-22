@@ -178,6 +178,15 @@ public static class ErrorCodes
     /// <summary>Money is recorded against the installment, whatever the payment's state, so the installment cannot be removed.</summary>
     public const string InstallmentHasPayments = "INSTALLMENT_HAS_PAYMENTS";
 
+    /// <summary>
+    /// A desk payment is allocated to the plan, so the plan cannot be deleted: the allocation would go with its
+    /// installments. The money is cancelled with its payment, never deleted.
+    /// </summary>
+    public const string PlanHasAllocations = "PLAN_HAS_ALLOCATIONS";
+
+    /// <summary>A desk payment is allocated to the installment, so the installment cannot be removed.</summary>
+    public const string InstallmentHasAllocations = "INSTALLMENT_HAS_ALLOCATIONS";
+
     public const string ExpenseCategoryExists = "EXPENSE_CATEGORY_EXISTS";
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
 
@@ -254,6 +263,8 @@ public static class ErrorCodes
         [ExpenseCategoryExists] = new(409, "Category already exists", "الفئة موجودة بالفعل", "This clinic already has an expense category with that name.", "توجد فئة مصاريف بنفس الاسم في هذه العيادة بالفعل."),
         [PlanHasPayments] = new(409, "Plan has payments recorded", "الخطة عليها دفعات مسجلة", "Money is recorded against this plan, so it cannot be deleted. Cancel the plan instead: a recorded payment is cancelled, never deleted.", "في دفعات مسجلة على الخطة دي، فمش ينفع تتمسح. ألغِ الخطة بدل مسحها: الدفعة المسجلة بتتلغي، ومبتتمسحش أبدا."),
         [InstallmentHasPayments] = new(409, "Installment has payments recorded", "القسط عليه دفعات مسجلة", "Money is recorded against this installment, so it cannot be removed. Cancel the payment instead: a recorded payment is cancelled, never deleted.", "في دفعات مسجلة على القسط ده، فمش ينفع يتشال. ألغِ الدفعة بدل ما تشيله: الدفعة المسجلة بتتلغي، ومبتتمسحش أبدا."),
+        [PlanHasAllocations] = new(409, "Plan has money allocated", "الخطة عليها مبالغ مخصصة", "A desk payment is allocated to this plan, so it cannot be deleted. Cancel the plan instead: money that touched the plan is never deleted.", "في مبلغ من دفعة مسجلة مخصص للخطة دي، فمش ينفع تتمسح. ألغِ الخطة بدل ما تمسحها: الفلوس اللي لمست الخطة مبتتمسحش أبدا."),
+        [InstallmentHasAllocations] = new(409, "Installment has money allocated", "القسط عليه مبالغ مخصصة", "A desk payment is allocated to this installment, so it cannot be removed. Cancel the plan instead: money that touched the plan is never deleted.", "في مبلغ من دفعة مسجلة مخصص للقسط ده، فمش ينفع يتشال. ألغِ الخطة بدل ما تشيله: الفلوس اللي لمست الخطة مبتتمسحش أبدا."),
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
         [MethodNotAllowed] = new(405, "Method not allowed", "العملية غير متاحة", "This operation is not available at this address.", "هذه العملية غير متاحة على هذا العنوان."),
         [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),

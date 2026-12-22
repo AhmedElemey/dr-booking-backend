@@ -13,6 +13,14 @@ public static class DbErrors
     public static bool IsExclusionViolation(this DbUpdateException ex) =>
         ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation };
 
+    // The constraint a desk payment allocation holds on its installment. The delete paths name it so a payment that lands
+    // between the check and the delete comes back as the same 409 the check would have given (Claude, on #282, Dec 22, 2026).
+    public const string AllocationInstallmentConstraint = "fk_payment_allocations_treatment_plan_installments_installment";
+
+    public static bool IsForeignKeyViolation(this DbUpdateException ex, string? constraint = null) =>
+        ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation } pg
+        && (constraint is null || pg.ConstraintName == constraint);
+
     // The database telling a booking that somebody else got there first. A booking that loses the race normally sees the
     // conditional `UPDATE slots ... WHERE status = 'Open'` change no rows, but under load the same conflict can also surface
     // as a unique violation on the active-slot index, an exclusion violation, a serialization failure, a deadlock, or a lock

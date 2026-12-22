@@ -164,11 +164,27 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         {
             throw new ApiException(ErrorCodes.InstallmentHasPayments);
         }
+        // A desk payment can also be allocated to this installment: that allocation is money the clinic took, and the
+        // cascade would take it with the installment (Ahmed, Dec 22, 2026).
+        if (await db.PaymentAllocations.AnyAsync(a => a.InstallmentId == installmentId, ct))
+        {
+            throw new ApiException(ErrorCodes.InstallmentHasAllocations);
+        }
 
         plan.Installments.Remove(installment);
         db.TreatmentPlanInstallments.Remove(installment);
         Touch(plan, Now, InstallmentEntity, "deleted", installment.Id);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsForeignKeyViolation(DbErrors.AllocationInstallmentConstraint))
+        {
+            // A payment allocated to this installment landed between the check and the delete. The database refuses the
+            // delete, and the caller gets the same 409 the check would have given instead of a 500 (Claude, on #282).
+            throw new ApiException(ErrorCodes.InstallmentHasAllocations);
+        }
+
         await tx.CommitAsync(ct);
         return ToDto(plan);
     }

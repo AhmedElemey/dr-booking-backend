@@ -335,7 +335,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(p => p.Method).HasConversion<string>().HasMaxLength(20);
             e.Property(p => p.Note).HasMaxLength(1000);
             e.HasIndex(p => new { p.InstallmentId, p.PaidOn });
-            e.HasOne(p => p.Installment).WithMany(i => i.Payments).HasForeignKey(p => p.InstallmentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(p => p.Installment).WithMany(i => i.Payments).HasForeignKey(p => p.InstallmentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(p => p.RecordedByUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -362,7 +362,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
                 .HasFilter("status = 'Confirmed' AND reminder_sent_at IS NULL")
                 .HasDatabaseName("ix_appointments_reminder_due");
             // Cancelled appointments of a freed slot go away if that slot is later removed.
-            e.HasOne(a => a.Slot).WithMany().HasForeignKey(a => a.SlotId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(a => a.Slot).WithMany().HasForeignKey(a => a.SlotId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(a => a.Patient).WithMany().HasForeignKey(a => a.PatientUserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(a => a.Service).WithMany().HasForeignKey(a => a.ServiceId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(a => a.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
@@ -382,7 +382,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
                 .HasDatabaseName("ix_appointments_review_prompt_due");
             e.HasOne(a => a.FamilyMember).WithMany().HasForeignKey(a => a.FamilyMemberId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(a => a.InsuranceProvider).WithMany().HasForeignKey(a => a.InsuranceProviderId).OnDelete(DeleteBehavior.Restrict);
-            e.HasMany(a => a.Payments).WithOne(p => p.Appointment).HasForeignKey(p => p.AppointmentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(a => a.Payments).WithOne(p => p.Appointment).HasForeignKey(p => p.AppointmentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(a => a.Review).WithOne().HasForeignKey<Review>(r => r.AppointmentId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -453,7 +453,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasIndex(c => c.PaymentId);
             // The revenue report reads the refunds of a date range by the visit they were given back for.
             e.HasIndex(c => c.AppointmentId);
-            e.HasOne(c => c.Payment).WithMany().HasForeignKey(c => c.PaymentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(c => c.Payment).WithMany().HasForeignKey(c => c.PaymentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(c => c.RefundedBy).WithMany().HasForeignKey(c => c.RefundedByUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
@@ -809,9 +809,9 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasIndex(a => a.PaymentId, "ix_payment_allocations_payment_id").HasDatabaseName("ix_payment_allocations_payment_id");
             e.HasIndex(a => a.InstallmentId, "ix_payment_allocations_installment_id").HasDatabaseName("ix_payment_allocations_installment_id");
             e.HasIndex(a => a.ClinicId, "ix_payment_allocations_clinic_id").HasDatabaseName("ix_payment_allocations_clinic_id");
-            e.HasOne(a => a.Payment).WithMany().HasForeignKey(a => a.PaymentId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne(a => a.Appointment).WithMany(v => v.Allocations).HasForeignKey(a => a.AppointmentId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne(a => a.Installment).WithMany(i => i.Allocations).HasForeignKey(a => a.InstallmentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(a => a.Payment).WithMany().HasForeignKey(a => a.PaymentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(a => a.Appointment).WithMany(v => v.Allocations).HasForeignKey(a => a.AppointmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(a => a.Installment).WithMany(i => i.Allocations).HasForeignKey(a => a.InstallmentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Clinic>().WithMany().HasForeignKey(a => a.ClinicId).OnDelete(DeleteBehavior.Restrict);
         });
 

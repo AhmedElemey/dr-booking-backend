@@ -4575,7 +4575,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasOne("Moonlight.Api.Domain.Slot", "Slot")
                         .WithMany()
                         .HasForeignKey("SlotId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_appointments_slots_slot_id");
 
@@ -5163,7 +5163,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasOne("Moonlight.Api.Domain.Appointment", "Appointment")
                         .WithMany("Payments")
                         .HasForeignKey("AppointmentId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_payments_appointments_appointment_id");
 
                     b.HasOne("Moonlight.Api.Domain.Clinic", null)
@@ -5181,7 +5181,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasOne("Moonlight.Api.Domain.Appointment", "Appointment")
                         .WithMany("Allocations")
                         .HasForeignKey("AppointmentId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_payment_allocations_appointments_appointment_id");
 
                     b.HasOne("Moonlight.Api.Domain.Clinic", null)
@@ -5194,13 +5194,13 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasOne("Moonlight.Api.Domain.TreatmentPlanInstallment", "Installment")
                         .WithMany("Allocations")
                         .HasForeignKey("InstallmentId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_payment_allocations_treatment_plan_installments_installment");
 
                     b.HasOne("Moonlight.Api.Domain.Payment", "Payment")
                         .WithMany()
                         .HasForeignKey("PaymentId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_payment_allocations_payments_payment_id");
 
@@ -5223,7 +5223,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasOne("Moonlight.Api.Domain.Payment", "Payment")
                         .WithMany()
                         .HasForeignKey("PaymentId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_payment_refunds_payments_payment_id");
 
@@ -5527,7 +5527,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasOne("Moonlight.Api.Domain.TreatmentPlanInstallment", "Installment")
                         .WithMany("Payments")
                         .HasForeignKey("InstallmentId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_treatment_plan_payments_treatment_plan_installments_install");
 
