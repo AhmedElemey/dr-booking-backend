@@ -64,8 +64,10 @@ public class FirstBookingCouponTests(PostgresFixture db) : Phase2TestBase(db)
 
         // The booking is gone, so the account is a first booking again.
         Assert.Null(await CodeForAsync(patient, "FIRST30"));
+        // The service names the price the code discounts; without one the doctor has no price and the code has nothing to
+        // take a percentage of.
         var booking = await patient.PostAsync("/api/v1/appointments",
-            new { slotId = (await SlotAsync(TimeSpan.FromDays(3))).Id, couponCode = "FIRST30" });
+            new { slotId = (await SlotAsync(TimeSpan.FromDays(3))).Id, serviceId = Service.Id, couponCode = "FIRST30" });
         Assert.Equal(201, booking.StatusCode);
     }
 
