@@ -34,29 +34,41 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
         features.Require(FeatureKeys.FavoriteDoctors);
         var userId = current.Id;
         var rows = await db.FavoriteDoctors.AsNoTracking()
-            .Include(f => f.Doctor!).ThenInclude(d => d.Specialty)
-            .Include(f => f.Doctor!).ThenInclude(d => d.Clinic)
-            .Include(f => f.Doctor!).ThenInclude(d => d.User)
             .Where(f => f.PatientUserId == userId)
             .OrderByDescending(f => f.CreatedAt).ThenBy(f => f.Id)
             .ToListAsync(ct);
+        if (rows.Count == 0)
+        {
+            return [];
+        }
 
+        var doctors = await DoctorsAsync(rows.Select(f => f.DoctorId).ToList(), ct);
         return rows
-            .Where(f => f.Doctor is { IsPublished: true, Clinic.IsActive: true, User.IsActive: true })
-            .Select(ToDto)
+            .Where(f => doctors.TryGetValue(f.DoctorId, out var d) && IsBookable(d))
+            .Select(f => ToDto(f, doctors[f.DoctorId]))
             .ToList();
     }
+
+    /// <summary>
+    /// The doctors behind the rows, read without the clinic filter: a favourite is platform-wide, so a patient's clinic
+    /// scope must not hide a doctor he saved from another clinic. The clinic filter is put back by hand, as
+    /// <see cref="IsBookable"/>, which is the same answer the public catalog gives.
+    /// </summary>
+    private async Task<Dictionary<Guid, Doctor>> DoctorsAsync(List<Guid> doctorIds, CancellationToken ct) =>
+        await db.Doctors.IgnoreQueryFilters().AsNoTracking()
+            .Include(d => d.Specialty).Include(d => d.Clinic).Include(d => d.User)
+            .Where(d => doctorIds.Contains(d.Id))
+            .ToDictionaryAsync(d => d.Id, ct);
+
+    private static bool IsBookable(Doctor d) => d.IsPublished && d.Clinic is { IsActive: true } && d.User is { IsActive: true };
 
     /// <summary>Saving a doctor twice is one row, not an error: the second call answers with the row that is already there.</summary>
     public async Task<FavoriteDoctorDto> AddAsync(Guid doctorId, CancellationToken ct)
     {
         features.Require(FeatureKeys.FavoriteDoctors);
         var userId = current.Id;
-        var doctor = await db.Doctors.AsNoTracking()
-            .Include(d => d.Specialty).Include(d => d.Clinic).Include(d => d.User)
-            .FirstOrDefaultAsync(d => d.Id == doctorId, ct) ?? throw ApiException.NotFound();
-        // A doctor nobody can book is not something to save: the same rule the list applies when it hides him.
-        if (!doctor.IsPublished || doctor.Clinic is not { IsActive: true } || doctor.User is not { IsActive: true })
+        var doctors = await DoctorsAsync([doctorId], ct);
+        if (!doctors.TryGetValue(doctorId, out var doctor) || !IsBookable(doctor))
         {
             throw ApiException.NotFound();
         }
@@ -88,8 +100,6 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
         var userId = current.Id;
         await db.FavoriteDoctors.Where(f => f.PatientUserId == userId && f.DoctorId == doctorId).ExecuteDeleteAsync(ct);
     }
-
-    private FavoriteDoctorDto ToDto(FavoriteDoctor f) => ToDto(f, f.Doctor!);
 
     private FavoriteDoctorDto ToDto(FavoriteDoctor f, Doctor d) => new(
         d.Id,

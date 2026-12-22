@@ -2029,6 +2029,41 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("family_members", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.FavoriteDoctor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<Guid>("PatientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_favorite_doctors");
+
+                    b.HasIndex("DoctorId")
+                        .HasDatabaseName("ix_favorite_doctors_doctor_id");
+
+                    b.HasIndex("PatientUserId")
+                        .HasDatabaseName("ix_favorite_doctors_patient_user_id");
+
+                    b.HasIndex("PatientUserId", "DoctorId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_favorite_doctors_patient_user_id_doctor_id");
+
+                    b.ToTable("favorite_doctors", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.Governorate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5590,6 +5625,27 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_family_members_users_owner_user_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.FavoriteDoctor", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_favorite_doctors_doctors_doctor_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", "Patient")
+                        .WithMany()
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_favorite_doctors_users_patient_user_id");
+
+                    b.Navigation("Doctor");
+
+                    b.Navigation("Patient");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.HomeOffer", b =>
