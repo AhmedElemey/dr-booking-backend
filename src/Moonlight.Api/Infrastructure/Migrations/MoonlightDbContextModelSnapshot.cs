@@ -1091,6 +1091,63 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("clinic_holidays", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicPatient", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_at");
+
+                    b.Property<Guid>("AddedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("added_by_user_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("display_name");
+
+                    b.Property<Guid?>("PatientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_user_id");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("phone");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_patients");
+
+                    b.HasIndex("AddedByUserId")
+                        .HasDatabaseName("ix_clinic_patients_added_by_user_id");
+
+                    b.HasIndex("PatientUserId")
+                        .HasDatabaseName("ix_clinic_patients_patient_user_id");
+
+                    b.HasIndex("ClinicId", "Phone")
+                        .IsUnique()
+                        .HasDatabaseName("ux_clinic_patients_clinic_phone");
+
+                    b.ToTable("clinic_patients", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicProcedure", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5076,6 +5133,29 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_clinic_holidays_clinics_clinic_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicPatient", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("AddedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_patients_users_added_by_user_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_patients_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_clinic_patients_users_patient_user_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicReport", b =>
