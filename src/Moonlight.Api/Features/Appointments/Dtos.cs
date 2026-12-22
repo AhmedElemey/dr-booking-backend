@@ -16,7 +16,9 @@ public sealed record BookAppointmentDto(
     Guid? FamilyMemberId = null,
     InsuranceBookingDto? Insurance = null,
     string? CouponCode = null,
-    AppointmentMode? Mode = null);
+    AppointmentMode? Mode = null,
+    // «عرفتنا منين»: optional, one of ReferralSources.All, and refused while the clinic's referralSource switch is off.
+    string? ReferralSource = null);
 
 public sealed record CancelAppointmentDto(string? Reason);
 
@@ -127,7 +129,9 @@ public sealed record DashboardBookAppointmentDto(
     string? PatientName,
     string? PatientNote,
     AppointmentMode? Mode = null,
-    InsuranceBookingDto? Insurance = null);
+    InsuranceBookingDto? Insurance = null,
+    // The desk may record the answer the patient gave on the phone; it is never shown back on the visit.
+    string? ReferralSource = null);
 
 /// <summary>One row of the clinic's live queue for today.</summary>
 public sealed record DashboardQueueEntryDto(DashboardAppointmentDto Appointment, int Position);

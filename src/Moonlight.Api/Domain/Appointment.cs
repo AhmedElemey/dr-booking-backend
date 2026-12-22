@@ -33,6 +33,11 @@ public class Appointment
 
     public string? NoShowNote { get; set; }
 
+    // The patient's own answer to «عرفتنا منين», one of ReferralSources.All. Null when they skipped it, which is the
+    // normal case: the question is optional and never blocks a booking. It exists for the report only and is never
+    // returned in a patient or clinic payload (F10, Ahmed, Dec 22, 2026).
+    public string? ReferralSource { get; set; }
+
     public Guid CreatedByUserId { get; set; }
 
     public DateTime? ReminderSentAt { get; set; }
