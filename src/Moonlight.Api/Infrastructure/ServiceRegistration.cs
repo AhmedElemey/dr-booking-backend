@@ -206,6 +206,7 @@ public static class ServiceRegistration
         services.AddScoped<Moonlight.Api.Features.Finance.ExpenseService>();
         services.AddScoped<Moonlight.Api.Features.Finance.CashCloseService>();
         services.AddScoped<Moonlight.Api.Features.Procedures.ProcedureService>();
+        services.AddScoped<Moonlight.Api.Features.ClinicSettings.ClinicLinkService>();
         services.AddScoped<Moonlight.Api.Features.Attendance.AttendanceService>();
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<ReminderProcessor>();
