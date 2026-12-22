@@ -31,7 +31,7 @@ public class ClinicPaymentsVisibilityTests(PostgresFixture db) : Phase2TestBase(
             return payment.Id;
         });
 
-    private string Today => ClinicTime.LocalDate(Now, Cairo).ToString("yyyy-MM-dd");
+    private string LocalToday => ClinicTime.LocalDate(Now, Cairo).ToString("yyyy-MM-dd");
 
     [Fact]
     public async Task A_payment_on_a_patient_account_with_no_visit_shows_in_the_list_and_the_balances()
@@ -39,7 +39,7 @@ public class ClinicPaymentsVisibilityTests(PostgresFixture db) : Phase2TestBase(
         var patient = await World.NewPatientAsync();
         await DeskPaymentAsync(Clinic.Id, patient.User!.Id, 1300m, method: PaymentMethod.InstaPay);
 
-        var list = await ClinicAdmin.GetAsync($"/api/v1/dashboard/payments?from={Today}&to={Today}");
+        var list = await ClinicAdmin.GetAsync($"/api/v1/dashboard/payments?from={LocalToday}&to={LocalToday}");
         Assert.Equal(200, list.StatusCode);
         var row = Assert.Single(list.Body.EnumerateArray());
         Assert.Equal(1300m, row.GetProperty("amountEgp").GetDecimal());
@@ -62,11 +62,11 @@ public class ClinicPaymentsVisibilityTests(PostgresFixture db) : Phase2TestBase(
         await DeskPaymentAsync(Clinic.Id, patient.User!.Id, 300m, appointmentId: booking.Id);
         await DeskPaymentAsync(Clinic.Id, patient.User!.Id, 1300m);
 
-        var list = await ClinicAdmin.GetAsync($"/api/v1/dashboard/payments?from={Today}&to={Today}");
+        var list = await ClinicAdmin.GetAsync($"/api/v1/dashboard/payments?from={LocalToday}&to={LocalToday}");
         Assert.Equal(200, list.StatusCode);
         var fromTheList = list.Body.EnumerateArray().Sum(p => p.GetProperty("amountEgp").GetDecimal());
 
-        var report = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={Today}&to={Today}");
+        var report = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={LocalToday}&to={LocalToday}");
         Assert.Equal(200, report.StatusCode);
         Assert.Equal(report.Body.GetProperty("totals").GetProperty("collectedEgp").GetDecimal(), fromTheList);
         Assert.Equal(1600m, fromTheList);
@@ -81,7 +81,7 @@ public class ClinicPaymentsVisibilityTests(PostgresFixture db) : Phase2TestBase(
         var other = await World.NewClinicAsync("Other Clinic");
         var otherAdmin = await World.LoginAsync(await World.NewStaffAsync(other, isAdmin: true));
 
-        var list = await otherAdmin.GetAsync($"/api/v1/dashboard/payments?from={Today}&to={Today}");
+        var list = await otherAdmin.GetAsync($"/api/v1/dashboard/payments?from={LocalToday}&to={LocalToday}");
         Assert.Equal(200, list.StatusCode);
         Assert.Empty(list.Body.EnumerateArray());
     }
@@ -94,7 +94,7 @@ public class ClinicPaymentsVisibilityTests(PostgresFixture db) : Phase2TestBase(
 
         // The patient never visited this doctor, so none of that money is his to see: the widening is for the clinic's
         // screens, not for a doctor's (Ahmed, Dec 22, 2026).
-        var list = await DoctorSession.GetAsync($"/api/v1/dashboard/payments?from={Today}&to={Today}");
+        var list = await DoctorSession.GetAsync($"/api/v1/dashboard/payments?from={LocalToday}&to={LocalToday}");
         Assert.Equal(200, list.StatusCode);
         Assert.Empty(list.Body.EnumerateArray());
     }
