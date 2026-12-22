@@ -1,0 +1,62 @@
+using System.Text.Json;
+
+using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
+
+namespace Moonlight.Tests;
+
+// The revenue report's by-doctor table is read against the report's collected figure, so the money that belongs to no
+// doctor has a row of its own instead of quietly missing from the table (Ahmed, Dec 22, 2026).
+public class RevenueUnattributedTests(PostgresFixture db) : Phase2TestBase(db)
+{
+    [Fact]
+    public async Task Money_that_belongs_to_no_doctor_has_its_own_row_and_the_table_adds_up()
+    {
+        Enable(FeatureKeys.Reports);
+        var patient = await World.NewPatientAsync();
+        var slot = await SlotAsync(TimeSpan.FromHours(2));
+        await World.BookAsync(patient, slot);
+
+        // The desk takes the money for the patient, not for one visit: the payment carries no appointment, which is how a
+        // payment covering a plan or left as credit is written.
+        await SetAsync(async d =>
+        {
+            d.Payments.Add(new Payment
+            {
+                ClinicId = Clinic.Id,
+                AppointmentId = null,
+                PatientUserId = patient.User!.Id,
+                AmountEgp = 700m,
+                Status = PaymentStatus.Paid,
+                Method = PaymentMethod.Cash,
+                Provider = "cash",
+                CreatedAt = Now,
+                PaidAt = Now,
+            });
+            await d.SaveChangesAsync();
+        });
+
+        var today = Today(Now).ToString("yyyy-MM-dd");
+        var revenue = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}");
+        Assert.Equal(200, revenue.StatusCode);
+        var totals = revenue["totals"];
+        Assert.Equal(700m, totals.GetProperty("collectedEgp").GetDecimal());
+
+        var rows = revenue["byDoctor"].EnumerateArray().ToList();
+        var noDoctor = rows.Single(r => r.GetProperty("doctorId").ValueKind == JsonValueKind.Null);
+        Assert.Equal(JsonValueKind.Null, noDoctor.GetProperty("name").ValueKind);
+        Assert.Equal(700m, noDoctor.GetProperty("collectedEgp").GetDecimal());
+        // Expected money is a visit's price and every visit names its doctor, so this row expects nothing.
+        Assert.Equal(0m, noDoctor.GetProperty("expectedEgp").GetDecimal());
+
+        // The whole point: the table totals what the report says the clinic collected.
+        Assert.Equal(
+            totals.GetProperty("collectedEgp").GetDecimal(),
+            rows.Sum(r => r.GetProperty("collectedEgp").GetDecimal()));
+
+        // Filtered to one doctor, the money with no doctor is nobody's row.
+        var doctorId = rows.Single(r => r.GetProperty("doctorId").ValueKind == JsonValueKind.String).GetProperty("doctorId").GetGuid();
+        var mine = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}&doctorId={doctorId}");
+        Assert.DoesNotContain(mine["byDoctor"].EnumerateArray(), r => r.GetProperty("doctorId").ValueKind == JsonValueKind.Null);
+    }
+}

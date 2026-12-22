@@ -76,9 +76,11 @@ public sealed record RevenuePeriodDto(
     // the month it was given back in, never in the month of the visit (Ahmed, Dec 21, 2026).
     decimal RefundsEgp = 0m);
 
+// A row is one doctor, or — with a null id and a null name — the money that belongs to no doctor at all, so the table
+// adds up to the report's collected figure (Ahmed, Dec 22, 2026).
 public sealed record RevenueByDoctorDto(
-    Guid DoctorId,
-    string Name,
+    Guid? DoctorId,
+    string? Name,
     decimal ExpectedEgp,
     decimal CollectedEgp,
     decimal PlanCashEgp = 0m,
@@ -250,6 +252,25 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
                     planOfDoctor.Where(p => p.Method == PlanPaymentMethod.Wallet).Sum(p => p.AmountEgp));
             })
             .OrderByDescending(x => x.CollectedEgp).ThenBy(x => x.Name, StringComparer.Ordinal).ToList();
+
+        // The money the report cannot put on a doctor: a desk payment the clinic kept on the patient (a plan, or credit)
+        // rather than on one visit, and a plan whose own doctor is empty. Without this row the table adds up to less than
+        // the report's collected figure, and the clinic reads the table against that figure (Ahmed, Dec 22, 2026).
+        // A doctor filter leaves it out: money with no doctor is nobody's row.
+        var unattributed = paid.Where(p => p.Appointment is null).ToList();
+        var unattributedPlans = planPaid.Where(p => p.DoctorId is null).ToList();
+        if (unattributed.Count > 0 || unattributedPlans.Count > 0)
+        {
+            byDoctor.Add(new RevenueByDoctorDto(
+                null,
+                null,
+                0m,
+                unattributed.Sum(p => p.AmountEgp) + unattributedPlans.Sum(p => p.AmountEgp),
+                unattributedPlans.Where(p => p.Method == PlanPaymentMethod.Cash).Sum(p => p.AmountEgp),
+                unattributedPlans.Where(p => p.Method == PlanPaymentMethod.InstaPay).Sum(p => p.AmountEgp),
+                unattributedPlans.Where(p => p.Method == PlanPaymentMethod.Wallet).Sum(p => p.AmountEgp)));
+        }
+
         return new RevenueReportDto(totals, series, byDoctor);
     }
 
