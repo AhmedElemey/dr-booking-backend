@@ -49,6 +49,7 @@
     "dentalPlans": false,
     "dentalInstallments": false,
     "treatmentPlanDiscount": false,
-    "dentalChart": true
+    "dentalChart": true,
+    "cashClose": false
   }
 }
