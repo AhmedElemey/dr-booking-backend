@@ -61,7 +61,11 @@ public sealed record RevenueTotalsDto(
     decimal WalletEgp = 0m,
     decimal PlanCashEgp = 0m,
     decimal PlanInstaPayEgp = 0m,
-    decimal PlanWalletEgp = 0m);
+    decimal PlanWalletEgp = 0m,
+    // What treatment-plan discounts took off in the period, by the day each discount was applied. It is part of
+    // DiscountsEgp above and never subtracted from collected money: a discount is money the clinic agreed not to ask for,
+    // so what was collected is already lower and counting the discount again would take it off twice (F8, Dec 22, 2026).
+    decimal PlanDiscountsEgp = 0m);
 
 // The period's money the same way, and the doctor's too, so the series and the by-doctor rows add up to the totals
 // instead of leaving the plan money only in the summary line.
@@ -74,7 +78,8 @@ public sealed record RevenuePeriodDto(
     decimal PlanWalletEgp = 0m,
     // What was given back in this period, by the day of the refund: a refund of a visit from an earlier month lands in
     // the month it was given back in, never in the month of the visit (Ahmed, Dec 21, 2026).
-    decimal RefundsEgp = 0m);
+    decimal RefundsEgp = 0m,
+    decimal PlanDiscountsEgp = 0m);
 
 // A row is one doctor, or — with a null id and a null name — the money that belongs to no doctor at all, so the table
 // adds up to the report's collected figure (Ahmed, Dec 22, 2026).
@@ -205,19 +210,35 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
             planDoctorNames = planDoctors.ToDictionary(d => d.Id, d => lang.Pick(d.NameAr, d.NameEn));
         }
 
+        // Plan discounts, by the clinic-local day the admin applied them, with the same doctor scoping as the plan money.
+        var discountQuery = db.TreatmentPlans.AsNoTracking()
+            .Where(p => p.ClinicId == scope.ClinicId && p.DiscountEgp > 0 && p.DiscountAt >= start && p.DiscountAt < end);
+        if (doctorId is { } discountDoctor)
+        {
+            discountQuery = discountQuery.Where(p => p.DoctorId == discountDoctor);
+        }
+
+        if (scope.OwnDoctorId is { } discountOwn)
+        {
+            discountQuery = discountQuery.Where(p => p.DoctorId == discountOwn);
+        }
+
+        var planDiscounts = await discountQuery.Select(p => new { p.DiscountEgp, p.DiscountAt }).ToListAsync(ct);
+
         var completed = rows.Where(r => r.Status == AppointmentStatus.Completed).ToList();
         var totals = new RevenueTotalsDto(
             completed.Sum(r => r.Total),
             paid.Sum(p => p.AmountEgp) + planPaid.Sum(p => p.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.Online).Sum(p => p.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.Cash).Sum(p => p.AmountEgp),
-            rows.Where(r => r.Status != AppointmentStatus.Cancelled).Sum(r => r.Discount),
+            rows.Where(r => r.Status != AppointmentStatus.Cancelled).Sum(r => r.Discount) + planDiscounts.Sum(d => d.DiscountEgp),
             refunded.Sum(r => r.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.InstaPay).Sum(p => p.AmountEgp),
             paid.Where(p => p.Method == PaymentMethod.Wallet).Sum(p => p.AmountEgp),
             planPaid.Where(p => p.Method == PlanPaymentMethod.Cash).Sum(p => p.AmountEgp),
             planPaid.Where(p => p.Method == PlanPaymentMethod.InstaPay).Sum(p => p.AmountEgp),
-            planPaid.Where(p => p.Method == PlanPaymentMethod.Wallet).Sum(p => p.AmountEgp));
+            planPaid.Where(p => p.Method == PlanPaymentMethod.Wallet).Sum(p => p.AmountEgp),
+            planDiscounts.Sum(d => d.DiscountEgp));
 
         var series = Periods(fromDate, toDate, groupBy).Select(p =>
         {
@@ -230,7 +251,8 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
                 planInPeriod.Where(x => x.Method == PlanPaymentMethod.Cash).Sum(x => x.AmountEgp),
                 planInPeriod.Where(x => x.Method == PlanPaymentMethod.InstaPay).Sum(x => x.AmountEgp),
                 planInPeriod.Where(x => x.Method == PlanPaymentMethod.Wallet).Sum(x => x.AmountEgp),
-                refunded.Where(x => PeriodOf(ClinicTime.LocalDate(x.CreatedAt, zone), groupBy) == p).Sum(x => x.AmountEgp));
+                refunded.Where(x => PeriodOf(ClinicTime.LocalDate(x.CreatedAt, zone), groupBy) == p).Sum(x => x.AmountEgp),
+                planDiscounts.Where(x => PeriodOf(ClinicTime.LocalDate(x.DiscountAt!.Value, zone), groupBy) == p).Sum(x => x.DiscountEgp));
         }).ToList();
 
         var byDoctor = rows.Select(r => (DoctorId: r.DoctorId, DoctorName: r.DoctorName))
@@ -298,14 +320,15 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
         // Both splits travel in one row per period: the visits' money by the way it came in, and the plan money the same
         // way. The visit methods are left empty per period because the series does not break them out; the total row
         // carries all of them.
-        var lines = new List<string> { "period,expectedEgp,collectedEgp,onlineEgp,cashEgp,instapayEgp,walletEgp,refundsEgp,planCashEgp,planInstaPayEgp,planWalletEgp" };
+        var lines = new List<string> { "period,expectedEgp,collectedEgp,onlineEgp,cashEgp,instapayEgp,walletEgp,refundsEgp,planCashEgp,planInstaPayEgp,planWalletEgp,discountsEgp,planDiscountsEgp" };
         lines.AddRange(report.Series.Select(s => string.Join(',', Csv(s.Period), Money(s.ExpectedEgp), Money(s.CollectedEgp),
             string.Empty, string.Empty, string.Empty, string.Empty, Money(s.RefundsEgp),
-            Money(s.PlanCashEgp), Money(s.PlanInstaPayEgp), Money(s.PlanWalletEgp))));
+            Money(s.PlanCashEgp), Money(s.PlanInstaPayEgp), Money(s.PlanWalletEgp), string.Empty, Money(s.PlanDiscountsEgp))));
         lines.Add(string.Join(',', "total", Money(report.Totals.ExpectedEgp), Money(report.Totals.CollectedEgp),
             Money(report.Totals.OnlineEgp), Money(report.Totals.CashEgp), Money(report.Totals.InstaPayEgp),
             Money(report.Totals.WalletEgp), Money(report.Totals.RefundsEgp), Money(report.Totals.PlanCashEgp),
-            Money(report.Totals.PlanInstaPayEgp), Money(report.Totals.PlanWalletEgp)));
+            Money(report.Totals.PlanInstaPayEgp), Money(report.Totals.PlanWalletEgp), Money(report.Totals.DiscountsEgp),
+            Money(report.Totals.PlanDiscountsEgp)));
         return Encode(lines);
     }
 
