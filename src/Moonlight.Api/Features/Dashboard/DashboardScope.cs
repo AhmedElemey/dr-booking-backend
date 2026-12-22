@@ -113,6 +113,29 @@ public sealed class DashboardScope(MoonlightDbContext db, CurrentUser current)
         return db.Appointments.Where(a => a.Slot!.ClinicId == clinicId);
     }
 
+    /// <summary>
+    /// The clinic's money as this caller may see it. Every payment row carries the clinic it was taken in, so a
+    /// clinic-wide caller sees all of them, including the ones taken against a patient account with no visit to find
+    /// them through (a plan payment or credit): those used to drop out of the payments list and the balances screen
+    /// while the revenue report counted them, which is where a 1,300 difference on one day came from
+    /// (Ahmed, Dec 22, 2026). A doctor still sees only the money of his own visits and his own patients.
+    /// </summary>
+    public IQueryable<Payment> Payments()
+    {
+        if (IsDoctor && !IsClinicAdmin)
+        {
+            var appointments = Appointments();
+            var appointmentIds = appointments.Select(a => a.Id);
+            var patientIds = appointments.Select(a => a.PatientUserId);
+            return db.Payments.Where(p => p.AppointmentId != null
+                ? appointmentIds.Contains(p.AppointmentId.Value)
+                : p.PatientUserId != null && patientIds.Contains(p.PatientUserId.Value));
+        }
+
+        var clinicId = ClinicId;
+        return db.Payments.Where(p => p.ClinicId == clinicId);
+    }
+
     public async Task<Doctor> RequireDoctorAsync(Guid doctorId, CancellationToken ct) =>
         await Doctors().Include(d => d.Clinic).FirstOrDefaultAsync(d => d.Id == doctorId, ct) ?? throw ApiException.NotFound();
 

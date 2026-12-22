@@ -169,14 +169,7 @@ public sealed class PaymentService(
     /// The payments this clinic's staff may see: the ones on its visits, and the ones the desk took against one of its
     /// patients (a plan payment or credit), which have no visit to be found through.
     /// </summary>
-    private IQueryable<Payment> VisiblePayments()
-    {
-        var appointmentIds = scope.Appointments().Select(a => a.Id);
-        var patientIds = scope.Appointments().Select(a => a.PatientUserId);
-        return db.Payments.Where(p => p.AppointmentId != null
-            ? appointmentIds.Contains(p.AppointmentId.Value)
-            : p.PatientUserId != null && patientIds.Contains(p.PatientUserId.Value));
-    }
+    private IQueryable<Payment> VisiblePayments() => scope.Payments();
 
     public async Task<PaymentDto> GetAsync(Guid id, CancellationToken ct)
     {
