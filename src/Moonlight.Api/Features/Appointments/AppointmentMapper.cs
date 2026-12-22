@@ -70,7 +70,8 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             a.CheckedInAt,
             a.StartedAt,
             a.NoShowReason,
-            a.NoShowNote));
+            a.NoShowNote,
+            a.Patient!.PreferredLanguage));
 
     /// <summary>The agenda's row of an appointment, mapped to the same shape the detail and the other lists return.</summary>
     public DashboardAppointmentDto ToDashboardDto(DashboardListRow a, AppointmentPayments payments, bool blocked = false)
@@ -117,7 +118,8 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             a.NoShowReason,
             a.NoShowNote,
             // The badge only while the clinic's block switch is on: with it off nothing is blocked and no row is marked.
-            blocked && features.IsEnabled(FeatureKeys.PatientBlock));
+            blocked && features.IsEnabled(FeatureKeys.PatientBlock),
+            a.PatientLanguage);
     }
 
     // The price the visit carries: the snapshot taken at booking, else today's service price, else the doctor's fee.
@@ -216,7 +218,8 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             a.CheckedInAt,
             a.StartedAt,
             a.NoShowReason,
-            a.NoShowNote);
+            a.NoShowNote,
+            PatientLanguage: a.Patient!.PreferredLanguage);
     }
 
     public PatientRefDto ToPatientRef(User user) => DeletedPatientHistory.IsAnonymous(user)
@@ -324,7 +327,8 @@ public sealed record DashboardListRow(
     DateTime? CheckedInAt,
     DateTime? StartedAt,
     NoShowReason? NoShowReason,
-    string? NoShowNote);
+    string? NoShowNote,
+    string PatientLanguage);
 
 /// <summary>What the payments of one visit come to, read in one pass for a page of the agenda instead of per row.</summary>
 public sealed record AppointmentPayments(

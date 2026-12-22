@@ -103,7 +103,10 @@ public sealed record DashboardAppointmentDto(
     string? NoShowNote = null,
     // The clinic has this patient blocked right now, and its block switch is on: the agenda and the patient list mark the
     // row. The reason is the admin's to read and is never part of this shape (Ahmed, Dec 21, 2026).
-    bool Blocked = false);
+    bool Blocked = false,
+    // The language the patient reads in, so the desk's WhatsApp reminder is worded in it rather than in the clinic's
+    // (F1.2). Only this payload carries it: it exists to word one message, not to describe the patient.
+    string? PatientLanguage = null);
 
 public sealed record DashboardBookAppointmentDto(
     Guid? SlotId,
