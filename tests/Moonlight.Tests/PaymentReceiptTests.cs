@@ -121,7 +121,7 @@ public class PaymentReceiptTests(PostgresFixture db) : Phase2TestBase(db)
         var split = await DoctorSession.PostAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}/installments/split", new { count = 3, everyDays = 30, firstDueOn = "2027-01-10" });
         Assert.Equal(200, split.StatusCode);
         var installmentId = split["installments"][0].GetProperty("id").GetGuid();
-        var paid = await Staff.PostAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}/{installmentId}/payments", new { amountEgp = 400m, method = "InstaPay", referenceNumber = "TRX-9911" });
+        var paid = await Staff.PostAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}/installments/{installmentId}/payments", new { amountEgp = 400m, method = "InstaPay", referenceNumber = "TRX-9911" });
         Assert.Equal(200, paid.StatusCode);
 
         var paymentId = await World.WithDbAsync(d => d.TreatmentPlanPayments.AsNoTracking()
