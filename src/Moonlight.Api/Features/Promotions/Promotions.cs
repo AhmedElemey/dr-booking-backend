@@ -21,6 +21,7 @@ public static class CouponReasons
     public const string NotStarted = "NotStarted";
     public const string Exhausted = "Exhausted";
     public const string PerPatientLimit = "PerPatientLimit";
+    public const string FirstBookingOnly = "FirstBookingOnly";
     public const string NotApplicable = "NotApplicable";
     public const string NoPrice = "NoPrice";
 }
@@ -76,7 +77,8 @@ public sealed record CouponDto(
     bool IsPublic,
     bool IsActive,
     int RedemptionsCount,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    bool FirstBookingOnly = false);
 
 public sealed record CouponInputDto(
     string? Code,
@@ -94,7 +96,8 @@ public sealed record CouponInputDto(
     Guid? DoctorId,
     Guid? ServiceId,
     bool? IsPublic,
-    bool? IsActive);
+    bool? IsActive,
+    bool? FirstBookingOnly = null);
 
 public sealed record CouponRedemptionDto(Guid AppointmentId, Guid PatientUserId, string? PatientName, decimal DiscountEgp, DateTime CreatedAt);
 
@@ -358,6 +361,13 @@ public sealed partial class CouponService(
             return Invalid(CouponReasons.PerPatientLimit, price);
         }
 
+        // A first-booking code: the account has not booked yet that still stands. A clinic's code asks about that clinic, a
+        // platform's about the whole platform (Ahmed, Dec 22, 2026).
+        if (coupon.FirstBookingOnly && await HasBookedBeforeAsync(coupon, patientUserId, ct))
+        {
+            return Invalid(CouponReasons.FirstBookingOnly, price);
+        }
+
         if (price <= 0)
         {
             return Invalid(CouponReasons.NoPrice, price);
@@ -377,6 +387,26 @@ public sealed partial class CouponService(
         return Math.Round(Math.Min(discount, price), 2, MidpointRounding.AwayFromZero);
     }
 
+    /// <summary>
+    /// Whether the account has a booking that still stands. A clinic coupon asks about its own clinic, a platform coupon
+    /// about every clinic, and the account is the whole account: a booking made for a family member counts with it. A
+    /// cancelled or rejected booking does not count, and neither does one the clinic never answered, which is cancelled
+    /// too; an upcoming booking and a no-show do (Ahmed, Dec 22, 2026).
+    /// </summary>
+    private Task<bool> HasBookedBeforeAsync(Coupon coupon, Guid accountId, CancellationToken ct)
+    {
+        // The clinic filter sits on the appointments table, and a platform coupon's question is about every clinic, so the
+        // filter is dropped here and the clinic is named only when the coupon belongs to one.
+        var bookings = db.Appointments.IgnoreQueryFilters().AsNoTracking()
+            .Where(a => a.PatientUserId == accountId && a.Status != AppointmentStatus.Cancelled);
+        if (coupon.ClinicId is { } clinicId)
+        {
+            bookings = bookings.Where(a => a.ClinicId == clinicId);
+        }
+
+        return bookings.AnyAsync(ct);
+    }
+
     // Used by booking inside its transaction: the conditional UPDATE keeps maxRedemptions exact under concurrency.
     public async Task RedeemAsync(Coupon coupon, Guid appointmentId, Guid patientUserId, decimal discountEgp, CancellationToken ct)
     {
@@ -392,6 +422,13 @@ public sealed partial class CouponService(
         if (used >= coupon.PerPatientLimit)
         {
             throw Invalid(CouponReasons.PerPatientLimit);
+        }
+
+        // The same again for a first-booking code: two bookings of the same account at the same moment both read "no
+        // booking yet" before the lock, and only one of them may pass (Ahmed, Dec 22, 2026).
+        if (coupon.FirstBookingOnly && await HasBookedBeforeAsync(coupon, patientUserId, ct))
+        {
+            throw Invalid(CouponReasons.FirstBookingOnly);
         }
 
         db.CouponRedemptions.Add(new CouponRedemption
@@ -434,6 +471,7 @@ public sealed partial class CouponService(
         CouponReasons.NotStarted => ErrorCodes.CouponNotStarted,
         CouponReasons.Exhausted => ErrorCodes.CouponExhausted,
         CouponReasons.PerPatientLimit => ErrorCodes.CouponAlreadyUsed,
+        CouponReasons.FirstBookingOnly => ErrorCodes.CouponFirstBookingOnly,
         _ => ErrorCodes.CouponInvalid,
     };
 
@@ -616,6 +654,8 @@ public sealed partial class CouponService(
         coupon.ServiceId = request.ServiceId;
         coupon.IsPublic = request.IsPublic ?? false;
         coupon.IsActive = request.IsActive ?? true;
+        // A client that does not send the field keeps whatever the coupon already says: the form predates it.
+        coupon.FirstBookingOnly = request.FirstBookingOnly ?? coupon.FirstBookingOnly;
     }
 
     // A coupon a clinic publishes waits for the console's approval before it reaches the home screen; the coupon itself
@@ -643,7 +683,8 @@ public sealed partial class CouponService(
 
     private static CouponDto ToDto(Coupon c) => new(
         c.Id, c.ClinicId, c.Code, c.TitleAr, c.TitleEn, c.DescriptionAr, c.DescriptionEn, c.DiscountType, c.Value, c.MaxDiscountEgp,
-        c.ValidFrom, c.ValidTo, c.MaxRedemptions, c.PerPatientLimit, c.DoctorId, c.ServiceId, c.IsPublic, c.IsActive, c.RedemptionsCount, c.CreatedAt);
+        c.ValidFrom, c.ValidTo, c.MaxRedemptions, c.PerPatientLimit, c.DoctorId, c.ServiceId, c.IsPublic, c.IsActive, c.RedemptionsCount, c.CreatedAt,
+        c.FirstBookingOnly);
 }
 
 [ApiController]

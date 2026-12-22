@@ -139,6 +139,12 @@ public static class ErrorCodes
     public const string CouponExhausted = "COUPON_EXHAUSTED";
     public const string CouponAlreadyUsed = "COUPON_ALREADY_USED";
 
+    /// <summary>
+    /// A code that only works for a first booking, offered to an account that has booked before. Its own code because the
+    /// patient can act on it: the code is real, it is simply not for this account (Ahmed, Dec 22, 2026).
+    /// </summary>
+    public const string CouponFirstBookingOnly = "COUPON_FIRST_BOOKING_ONLY";
+
     /// <summary>A code is one code across the platform: a clinic and a platform coupon cannot share it.</summary>
     public const string CouponCodeTaken = "COUPON_CODE_TAKEN";
     public const string AlreadyReviewed = "ALREADY_REVIEWED";
@@ -240,6 +246,7 @@ public static class ErrorCodes
         [CouponNotStarted] = new(422, "Coupon not valid yet", "الكوبون لم يبدأ بعد", "This coupon is not valid yet. It works from its first valid day.", "هذا الكوبون غير ساري بعد. يعمل من أول يوم صلاحية له."),
         [CouponExhausted] = new(422, "Coupon used up", "انتهى عدد استخدامات الكوبون", "This coupon has reached its limit of uses.", "هذا الكوبون وصل للحد الأقصى من مرات الاستخدام."),
         [CouponAlreadyUsed] = new(422, "Coupon already used", "الكوبون مستخدم بالفعل", "You have already used this coupon the number of times it allows.", "لقد استخدمت هذا الكوبون بالعدد المسموح به بالفعل."),
+        [CouponFirstBookingOnly] = new(422, "First booking only", "هذا الكود لأول حجز فقط", "This code is for a first booking only.", "هذا الكود لأول حجز فقط."),
         [CouponCodeTaken] = new(409, "Coupon code already used", "كود الكوبون مستخدم", "This code is already used by another coupon, at a clinic or on the platform.", "هذا الكود مستخدم بالفعل في كوبون آخر، في عيادة أو على المنصة."),
         [AlreadyReviewed] = new(409, "Already reviewed", "تم التقييم مسبقا", "You have already reviewed this visit.", "لقد قمت بتقييم هذه الزيارة من قبل."),
         [NotReviewable] = new(409, "Visit cannot be reviewed", "لا يمكن تقييم الزيارة", "Only completed visits can be reviewed.", "يمكن تقييم الزيارات المكتملة فقط."),
