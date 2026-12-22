@@ -1,4 +1,5 @@
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
 
 namespace Moonlight.Tests;
 
@@ -55,6 +56,7 @@ public class ClinicPaymentsVisibilityTests(PostgresFixture db) : Phase2TestBase(
     [Fact]
     public async Task The_payments_list_adds_up_to_the_revenue_report_for_the_same_period()
     {
+        Enable(FeatureKeys.Reports);
         var patient = await World.NewPatientAsync();
         var slot = await SlotAsync(TimeSpan.FromDays(1));
         var booking = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id });
