@@ -226,7 +226,9 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             a.StartedAt,
             a.NoShowReason,
             a.NoShowNote,
-            PatientLanguage: a.Patient!.PreferredLanguage);
+            PatientLanguage: a.Patient!.PreferredLanguage,
+            FollowUpDays: a.FollowUpDays,
+            FollowUpOn: a.FollowUpOn);
     }
 
     // The number only for a caller who holds patients.phone: the reminder button reads it, and no other screen needs it.
