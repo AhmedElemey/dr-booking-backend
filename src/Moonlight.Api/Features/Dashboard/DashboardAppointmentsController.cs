@@ -213,12 +213,16 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
     public Task<DashboardAppointmentDto> Reject(Guid id, CancelAppointmentDto? request, CancellationToken ct) =>
         appointments.DashboardRejectAsync(id, request?.Reason, ct);
 
-    /// <summary>Mark a started appointment Completed.</summary>
+    /// <summary>Mark a started appointment Completed, with the doctor's follow-up in days when the dashboard sends one.</summary>
     [HttpPost("{id:guid}/complete")]
     [ProducesResponseType(typeof(DashboardAppointmentDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status409Conflict)]
-    public Task<DashboardAppointmentDto> Complete(Guid id, CancellationToken ct) => appointments.CompleteAsync(id, ct);
+    public Task<DashboardAppointmentDto> Complete(
+        Guid id,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CompleteAppointmentDto? request,
+        CancellationToken ct) => appointments.CompleteAsync(id, request, ct);
 
     /// <summary>Mark a started appointment NoShow, with the desk's reason when it sends one (picklist code plus free text).</summary>
     [HttpPost("{id:guid}/no-show")]

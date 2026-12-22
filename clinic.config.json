@@ -41,6 +41,7 @@
     "patientBlock": false,
     "doctorLeave": false,
     "noShowRule": false,
+    "followUpVisits": false,
     "partialRefund": false,
     "doctorVerification": false,
     "clinicFinance": false,

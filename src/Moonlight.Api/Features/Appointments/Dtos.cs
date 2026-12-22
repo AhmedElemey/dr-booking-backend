@@ -29,6 +29,12 @@ public sealed record CorrectStatusDto(string? ToStatus, string? Reason);
 /// </summary>
 public sealed record NoShowRequestDto(string? Reason = null, string? Note = null);
 
+/// <summary>
+/// The body a complete call may carry. Optional and empty by default, so a dashboard build that sends nothing keeps
+/// today's call; <c>followUpDays</c> is the doctor's follow-up, 1 to 365 clinic-local days (F4).
+/// </summary>
+public sealed record CompleteAppointmentDto(int? FollowUpDays = null);
+
 public sealed record RescheduleAppointmentDto(Guid? SlotId);
 
 public sealed record DoctorRefDto(Guid Id, string? Slug, string Name, string? PhotoUrl);
@@ -70,7 +76,10 @@ public sealed record AppointmentDto(
     InsuranceRefDto? Insurance,
     bool CanReview,
     ReviewRefDto? Review,
-    int? QueuePosition = null);
+    int? QueuePosition = null,
+    // The patient reads the follow-up their doctor set on their own visit (F4).
+    int? FollowUpDays = null,
+    DateOnly? FollowUpOn = null);
 
 /// <summary>Dashboard appointment: the clinic block is replaced by the patient.</summary>
 public sealed record DashboardAppointmentDto(
@@ -106,7 +115,10 @@ public sealed record DashboardAppointmentDto(
     bool Blocked = false,
     // The language the patient reads in, so the desk's WhatsApp reminder is worded in it rather than in the clinic's
     // (F1.2). Only this payload carries it: it exists to word one message, not to describe the patient.
-    string? PatientLanguage = null);
+    string? PatientLanguage = null,
+    // The doctor's follow-up on a completed visit: the days he asked for and the clinic-local date it falls on (F4).
+    int? FollowUpDays = null,
+    DateOnly? FollowUpOn = null);
 
 public sealed record DashboardBookAppointmentDto(
     Guid? SlotId,

@@ -452,8 +452,48 @@ public sealed class AppointmentService(
         return await GetDashboardAsync(id, ct);
     }
 
-    public Task<DashboardAppointmentDto> CompleteAsync(Guid id, CancellationToken ct) =>
-        CloseOutAsync(id, AppointmentStatus.Completed, [AppointmentStatus.Confirmed, AppointmentStatus.CheckedIn, AppointmentStatus.InProgress], ct);
+    public const int MinFollowUpDays = 1;
+    public const int MaxFollowUpDays = 365;
+
+    /// <summary>
+    /// Marks a visit Completed. The body is optional and may carry the doctor's follow-up in days: the due date is a
+    /// clinic-local date, not an instant, so a visit closed at 00:30 in Cairo is due fourteen Cairo days out whatever the
+    /// server's clock is set to. A call with no follow-up is today's call and works with the switch off; a call that
+    /// carries one answers FEATURE_DISABLED until the clinic turns followUpVisits on (F4.1).
+    /// </summary>
+    public async Task<DashboardAppointmentDto> CompleteAsync(Guid id, CompleteAppointmentDto? request, CancellationToken ct)
+    {
+        var days = request?.FollowUpDays;
+        if (days is not { } value)
+        {
+            return await CloseOutAsync(id, AppointmentStatus.Completed, [AppointmentStatus.Confirmed, AppointmentStatus.CheckedIn, AppointmentStatus.InProgress], ct);
+        }
+
+        if (value is < MinFollowUpDays or > MaxFollowUpDays)
+        {
+            throw ApiException.Validation("followUpDays", $"followUpDays must be between {MinFollowUpDays} and {MaxFollowUpDays}.");
+        }
+
+        // The switch and the clinic's own timezone, read from the visit's clinic: the same scope answers 404 for another
+        // clinic's visit, so the two cannot disagree about which clinic this is.
+        var visit = await scope.Appointments().AsNoTracking()
+            .Where(a => a.Id == id)
+            .Select(a => new { a.ClinicId, a.Slot!.Doctor!.Clinic!.Timezone })
+            .FirstOrDefaultAsync(ct) ?? throw ApiException.NotFound();
+        features.Require(FeatureKeys.FollowUpVisits, visit.ClinicId);
+
+        var dueOn = ClinicTime.LocalDate(Now, ClinicTime.FindZone(visit.Timezone)).AddDays(value);
+        return await CloseOutAsync(
+            id,
+            AppointmentStatus.Completed,
+            [AppointmentStatus.Confirmed, AppointmentStatus.CheckedIn, AppointmentStatus.InProgress],
+            ct,
+            appointment =>
+            {
+                appointment.FollowUpDays = value;
+                appointment.FollowUpOn = dueOn;
+            });
+    }
 
     /// <summary>
     /// Closes a visit as a no-show, keeping the desk's reason when it sends one: a picklist code plus the desk's own
