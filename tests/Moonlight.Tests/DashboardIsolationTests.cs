@@ -43,6 +43,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/appointments",
         "GET /api/v1/dashboard/appointments/deletion-notices",
         "GET /api/v1/dashboard/appointments/queue",
+        "GET /api/v1/dashboard/visits/open",
         "GET /api/v1/dashboard/payments",
         "GET /api/v1/dashboard/procedures",
         "GET /api/v1/dashboard/permissions/me",
@@ -607,6 +608,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             // appointments
             ["GET /api/v1/dashboard/appointments"] = s => s.GetAsync("/api/v1/dashboard/appointments"),
             ["GET /api/v1/dashboard/appointments/deletion-notices"] = s => s.GetAsync("/api/v1/dashboard/appointments/deletion-notices"),
+            ["GET /api/v1/dashboard/visits/open"] = s => s.GetAsync("/api/v1/dashboard/visits/open"),
             ["GET /api/v1/dashboard/appointments/queue"] = s => s.GetAsync("/api/v1/dashboard/appointments/queue"),
             ["GET /api/v1/dashboard/appointments/{id}"] = s => s.GetAsync(ApptB),
             ["POST /api/v1/dashboard/appointments"] = s => s.PostAsync("/api/v1/dashboard/appointments", new { slotId = _slotB.Id, patientPhone = TestWorld.NewPhone(), patientName = "P" }),
