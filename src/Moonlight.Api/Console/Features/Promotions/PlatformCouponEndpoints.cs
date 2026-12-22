@@ -36,7 +36,9 @@ public sealed record PlatformCouponDto(
     string Funding,
     IReadOnlyList<PlatformCouponClinicDto> Clinics,
     int RedemptionsCount,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    // The code is for a patient's first booking on the platform (Ahmed, Dec 22, 2026).
+    bool FirstBookingOnly = false);
 
 /// <summary>
 /// What the console sends for a platform coupon. <c>appliesToAllClinics</c> false means the coupon works only at the clinics
@@ -60,7 +62,9 @@ public sealed record PlatformCouponInputDto(
     IReadOnlyList<Guid>? ClinicIds,
     // Who carries the discount: clinic (the default) or platform. A platform coupon that the clinic funds is still a
     // platform code, but the discount comes out of the clinic's own money, so it stays behind the clinic's switch.
-    string? Funding);
+    string? Funding,
+    // Only for a patient's first booking anywhere on the platform, family included (Ahmed, Dec 22, 2026).
+    bool? FirstBookingOnly);
 
 /// <summary>What a platform coupon cost the platform at one clinic inside the report's range.</summary>
 public sealed record PlatformSettlementRowDto(
@@ -141,6 +145,7 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
             IsPublic = true,
             AppliesToAllClinics = request.AppliesToAllClinics ?? true,
             Funding = funding,
+            FirstBookingOnly = request.FirstBookingOnly ?? false,
             CreatedAt = Now,
         };
         coupon.Clinics = clinicIds.Select(id => new CouponClinic { CouponId = coupon.Id, ClinicId = id }).ToList();
@@ -181,6 +186,7 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
         coupon.IsActive = request.IsActive ?? true;
         coupon.AppliesToAllClinics = request.AppliesToAllClinics ?? true;
         coupon.Funding = funding;
+        coupon.FirstBookingOnly = request.FirstBookingOnly ?? false;
         // The coupon keeps the redemptions it already had, so the clinic list is replaced rather than the row recreated.
         var existing = await db.CouponClinics.Where(c => c.CouponId == id).ToListAsync(ct);
         db.CouponClinics.RemoveRange(existing.Where(c => !clinicIds.Contains(c.ClinicId)));
@@ -345,7 +351,8 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
             .OrderBy(x => x.NameEn)
             .ToList(),
         c.RedemptionsCount,
-        c.CreatedAt);
+        c.CreatedAt,
+        c.FirstBookingOnly);
 
     private async Task SaveAsync(CancellationToken ct)
     {
