@@ -1128,6 +1128,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("discount_type");
 
+                    b.Property<bool>("FirstBookingOnly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("first_booking_only");
+
                     b.Property<Guid?>("DoctorId")
                         .HasColumnType("uuid")
                         .HasColumnName("doctor_id");
