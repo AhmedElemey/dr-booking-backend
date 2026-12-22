@@ -58,6 +58,9 @@ public static class ClinicAudit
     /// <summary>The clinic's no-show rule changed. The row keeps the limit, the window and the automatic block, before and after.</summary>
     public const string NoShowPolicyChangedAction = "noShowPolicy.changed";
 
+    /// <summary>The most a treatment-plan discount may take off a plan, as the clinic admin set it. The row keeps the old and new percent.</summary>
+    public const string PlanDiscountCapChangedAction = "planDiscountCap.changed";
+
     /// <summary>The no-show rule blocked the account on its own: there is no person behind it, only the count.</summary>
     public const string PatientBlockAutoAction = "autoCreated";
     /// <summary>A doctor's papers, sent from the clinic: the clinic's side of his verification.</summary>

@@ -95,6 +95,10 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         // The clinic's no-show rule (Ahmed, Dec 21, 2026): the rule as the clinic admin reads and saves it.
         "GET /api/v1/dashboard/settings/no-show",
         "PUT /api/v1/dashboard/settings/no-show",
+        "GET /api/v1/dashboard/settings/plan-discount",
+        "PUT /api/v1/dashboard/settings/plan-discount",
+        "POST /api/v1/dashboard/treatment-plans/{id}/discount",
+        "DELETE /api/v1/dashboard/treatment-plans/{id}/discount",
         // Partial refund (Ahmed, Dec 21, 2026): part of a desk payment given back, the payment itself left in place.
         "POST /api/v1/dashboard/payments/{id}/partial-refund",
         // Patient blocking (Ahmed, Dec 21, 2026): the clinic's own list, one patient's state, and the three writes.

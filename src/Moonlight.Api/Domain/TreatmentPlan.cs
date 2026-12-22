@@ -45,9 +45,34 @@ public class TreatmentPlan
 
     public DateTime UpdatedAt { get; set; }
 
+    // The admin's discount on the plan (F8, Dec 22, 2026). The percent is what the admin typed, the amount is what it came
+    // to on the plan's total when it was applied (to the piaster), and the reason and who and when are the record of it.
+    // All five are empty when the plan has no discount. A discount is never money collected: it is money the clinic
+    // agreed not to ask for, so the plan's total is the quote minus it.
+    public const decimal PlatformMaxDiscountPercent = 50m;
+    public const int MinDiscountReasonLength = 5;
+    public const int MaxDiscountReasonLength = 500;
+
+    public decimal? DiscountPercent { get; set; }
+
+    public decimal DiscountEgp { get; set; }
+
+    public string? DiscountReason { get; set; }
+
+    public Guid? DiscountByUserId { get; set; }
+
+    public DateTime? DiscountAt { get; set; }
+
     public List<TreatmentPlanStage> Stages { get; set; } = [];
 
     public List<TreatmentPlanInstallment> Installments { get; set; } = [];
+
+    /// <summary>What the plan's lines add up to, before any discount: every priced line at its quantity, to the piaster.</summary>
+    public decimal GrossTotalEgp() =>
+        Math.Round(Stages.Sum(s => s.Items.Sum(i => Math.Round(i.PriceEgp * i.Quantity, 2, MidpointRounding.AwayFromZero))), 2, MidpointRounding.AwayFromZero);
+
+    /// <summary>What the patient owes for the plan: the lines minus the admin's discount. The one figure every screen and report reads.</summary>
+    public decimal NetTotalEgp() => Math.Round(GrossTotalEgp() - DiscountEgp, 2, MidpointRounding.AwayFromZero);
 }
 
 /// <summary>One stage of a plan: a visit's worth of work, or a phase the doctor wants paid for separately.</summary>
@@ -144,6 +169,12 @@ public class TreatmentPlanInstallment
 
     /// <summary>The clinic-local day the money is due.</summary>
     public DateOnly DueOn { get; set; }
+
+    /// <summary>
+    /// How much of this installment the plan's discount took off, so clearing the discount gives back exactly what it
+    /// took. Zero for an installment the discount never touched; the amount above is already net of it.
+    /// </summary>
+    public decimal DiscountEgp { get; set; }
 
     public string? Note { get; set; }
 

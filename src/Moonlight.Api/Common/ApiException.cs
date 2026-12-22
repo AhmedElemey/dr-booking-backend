@@ -193,6 +193,15 @@ public static class ErrorCodes
     /// <summary>A desk payment is allocated to the installment, so the installment cannot be removed.</summary>
     public const string InstallmentHasAllocations = "INSTALLMENT_HAS_ALLOCATIONS";
 
+    /// <summary>The discount is more than the plan still has unpaid: paid money never moves, so the discount cannot reach it.</summary>
+    public const string DiscountExceedsRemaining = "DISCOUNT_EXCEEDS_REMAINING";
+
+    /// <summary>The plan is cancelled, completed or fully paid, so it takes no discount.</summary>
+    public const string PlanNotDiscountable = "PLAN_NOT_DISCOUNTABLE";
+
+    /// <summary>The plan carries a discount, so its lines cannot change until the discount is cleared: the discount is a percentage of the lines it was given on.</summary>
+    public const string PlanHasDiscount = "PLAN_HAS_DISCOUNT";
+
     public const string ExpenseCategoryExists = "EXPENSE_CATEGORY_EXISTS";
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
 
@@ -272,6 +281,9 @@ public static class ErrorCodes
         [InstallmentHasPayments] = new(409, "Installment has payments recorded", "القسط عليه دفعات مسجلة", "Money is recorded against this installment, so it cannot be removed. Cancel the payment instead: a recorded payment is cancelled, never deleted.", "في دفعات مسجلة على القسط ده، فمش ينفع يتشال. ألغِ الدفعة بدل ما تشيله: الدفعة المسجلة بتتلغي، ومبتتمسحش أبدا."),
         [PlanHasAllocations] = new(409, "Plan has money allocated", "الخطة عليها مبالغ مخصصة", "A desk payment is allocated to this plan, so it cannot be deleted. Cancel the plan instead: money that touched the plan is never deleted.", "في مبلغ من دفعة مسجلة مخصص للخطة دي، فمش ينفع تتمسح. ألغِ الخطة بدل ما تمسحها: الفلوس اللي لمست الخطة مبتتمسحش أبدا."),
         [InstallmentHasAllocations] = new(409, "Installment has money allocated", "القسط عليه مبالغ مخصصة", "A desk payment is allocated to this installment, so it cannot be removed. Cancel the plan instead: money that touched the plan is never deleted.", "في مبلغ من دفعة مسجلة مخصص للقسط ده، فمش ينفع يتشال. ألغِ الخطة بدل ما تشيله: الفلوس اللي لمست الخطة مبتتمسحش أبدا."),
+        [DiscountExceedsRemaining] = new(400, "Discount is more than what is unpaid", "الخصم أكبر من المتبقي", "The discount is more than the plan has left to pay. Money already paid is never changed, so choose a smaller percentage.", "الخصم أكبر من المبلغ المتبقي على الخطة. المبالغ المدفوعة لا تتغير، لذا اختر نسبة أصغر."),
+        [PlanNotDiscountable] = new(409, "This plan takes no discount", "الخطة لا تقبل خصما", "A cancelled, completed or fully paid plan cannot be discounted.", "لا يمكن تطبيق خصم على خطة ملغاة أو مكتملة أو مدفوعة بالكامل."),
+        [PlanHasDiscount] = new(409, "Plan has a discount", "على الخطة خصم مطبّق", "The plan's lines cannot change while it carries a discount. Clear the discount first, change the lines, then apply it again.", "لا يمكن تعديل بنود الخطة وعليها خصم. أزل الخصم أولًا، ثم عدّل البنود، ثم طبّق الخصم من جديد."),
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
         [MethodNotAllowed] = new(405, "Method not allowed", "العملية غير متاحة", "This operation is not available at this address.", "هذه العملية غير متاحة على هذا العنوان."),
         [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),
