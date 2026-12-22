@@ -172,16 +172,29 @@ public sealed class MessageDispatcher(
                 await db.DeviceTokens.Where(t => invalid.Contains(t.FcmToken)).ExecuteDeleteAsync(ct);
             }
 
-            await LogAsync(MessageChannel.Push, $"{tokens.Count} device(s)", patient, clinicId, content, MessageStatus.Sent, null, null, ct);
+            await LogAsync(MessageChannel.Push, Devices(tokens.Count, patient.PreferredLanguage), patient, clinicId, content, MessageStatus.Sent, null, null, ct);
             return DeliveryOutcome.Sent;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(ex, "Push {Kind} to user {UserId} failed.", content.Kind, patient.Id);
-            await LogAsync(MessageChannel.Push, $"{tokens.Count} device(s)", patient, clinicId, content, MessageStatus.Failed, null, ex.Message, ct);
+            await LogAsync(MessageChannel.Push, Devices(tokens.Count, patient.PreferredLanguage), patient, clinicId, content, MessageStatus.Failed, null, ex.Message, ct);
             return DeliveryOutcome.Failed;
         }
     }
+
+    /// <summary>
+    /// What a push row says in the outbox's "to" column. The row is read next to the message it carried, which is in the
+    /// patient's language, so the count is written in that language too rather than as "1 device(s)" in the middle of it.
+    /// </summary>
+    private static string Devices(int count, string? language) => language == "en"
+        ? count == 1 ? "1 device" : $"{count} devices"
+        : count switch
+        {
+            1 => "جهاز واحد",
+            2 => "جهازان",
+            _ => $"{count} أجهزة",
+        };
 
     private async Task<DeliveryOutcome> SmsAsync(User patient, Guid? clinicId, OutboundContent content, CancellationToken ct)
     {

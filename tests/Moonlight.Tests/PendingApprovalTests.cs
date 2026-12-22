@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
@@ -58,6 +59,46 @@ public class PendingApprovalTests(PostgresFixture db) : Phase2TestBase(db)
         // A second run does not expire it again or notify twice.
         await ExpireAsync();
         Assert.Equal(before + 1, Factory.Push.Sent.Count);
+    }
+
+    [Fact]
+    public async Task An_expired_request_gives_its_reason_in_the_patients_own_language()
+    {
+        // Arabic is the default, so both the reason stored on the visit and the message that quotes it are Arabic: an
+        // English sentence inside an Arabic message read as a glitch in the messages log (Ahmed, Dec 22, 2026).
+        var (id, _, patient) = await BookPendingAsync(TimeSpan.FromDays(11));
+        await RegisterDeviceAsync(patient);
+
+        Factory.Clock.Advance(TimeSpan.FromDays(12));
+        await ExpireAsync();
+
+        Assert.Equal("لم ترد العيادة قبل موعد الزيارة", (await AppointmentAsync(id)).CancelReason);
+        var row = await World.WithDbAsync(d => d.OutboundMessages.AsNoTracking()
+            .SingleAsync(m => m.UserId == patient.User!.Id && m.Kind == "appointment.declined" && m.Channel == MessageChannel.Push));
+        Assert.Contains("السبب: لم ترد العيادة قبل موعد الزيارة.", row.Body);
+        Assert.DoesNotContain("The clinic did not respond", row.Body);
+        // The sentence adds the full stop, so the reason carries none of its own: ".." is what the patient was seeing.
+        Assert.DoesNotContain("الزيارة..", row.Body);
+        // The push row counts the device in the same language as the message beside it, not as "1 device(s)".
+        Assert.Equal("جهاز واحد", row.To);
+    }
+
+    [Fact]
+    public async Task An_expired_request_for_an_english_patient_is_english_and_carries_one_full_stop()
+    {
+        var (id, _, patient) = await BookPendingAsync(TimeSpan.FromDays(13));
+        Assert.Equal(200, (await patient.PutAsync("/api/v1/me", new { preferredLanguage = "en" })).StatusCode);
+        await RegisterDeviceAsync(patient);
+
+        Factory.Clock.Advance(TimeSpan.FromDays(14));
+        await ExpireAsync();
+
+        Assert.Equal("The clinic did not respond before the visit time", (await AppointmentAsync(id)).CancelReason);
+        var row = await World.WithDbAsync(d => d.OutboundMessages.AsNoTracking()
+            .SingleAsync(m => m.UserId == patient.User!.Id && m.Kind == "appointment.declined" && m.Channel == MessageChannel.Push));
+        Assert.Contains("Reason: The clinic did not respond before the visit time.", row.Body);
+        Assert.DoesNotContain("visit time..", row.Body);
+        Assert.Equal("1 device", row.To);
     }
 
     [Fact]

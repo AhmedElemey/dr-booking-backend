@@ -64,25 +64,34 @@ public sealed class PendingExpiryProcessor(
     TimeProvider clock,
     ILogger<PendingExpiryProcessor> logger)
 {
-    public const string ExpiredReason = "The clinic did not respond before the visit time.";
+    /// <summary>
+    /// Why an unanswered request was closed, in the patient's own language: the reason is stored on the visit and the
+    /// message that quotes it is in that language too, so an English sentence in an Arabic message reads as a glitch.
+    /// It carries no full stop of its own, because the sentence that quotes it adds one ("السبب: ... .").
+    /// </summary>
+    public static string ExpiredReason(string? language) => language == "en"
+        ? "The clinic did not respond before the visit time"
+        : "لم ترد العيادة قبل موعد الزيارة";
 
     public async Task<int> RunOnceAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
+        // The language comes with the row: the reason is written before the notification, and the two must agree.
         var due = await db.Appointments.AsNoTracking()
             .Where(a => a.Status == AppointmentStatus.Pending && a.Slot!.StartsAt <= now)
-            .Select(a => a.Id)
+            .Select(a => new { a.Id, Language = a.Patient!.PreferredLanguage })
             .Take(200)
             .ToListAsync(ct);
 
         var expired = 0;
-        foreach (var id in due)
+        foreach (var row in due)
         {
+            var id = row.Id;
             var claimed = await db.Appointments.Where(a => a.Id == id && a.Status == AppointmentStatus.Pending)
                 .ExecuteUpdateAsync(u => u
                     .SetProperty(a => a.Status, AppointmentStatus.Cancelled)
                     .SetProperty(a => a.CancelledBy, (CancelledBy?)CancelledBy.Clinic)
-                    .SetProperty(a => a.CancelReason, ExpiredReason)
+                    .SetProperty(a => a.CancelReason, ExpiredReason(row.Language))
                     .SetProperty(a => a.UpdatedAt, now), ct);
             if (claimed != 1)
             {
