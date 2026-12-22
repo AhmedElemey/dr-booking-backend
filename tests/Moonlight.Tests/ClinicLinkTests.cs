@@ -1,7 +1,8 @@
 using System.Net;
-using System.Text;
-using System.Text.Json.Nodes;
 
+using Microsoft.Extensions.DependencyInjection;
+
+using Moonlight.Api.Common;
 using Moonlight.Api.Features.Flags;
 
 namespace Moonlight.Tests;
@@ -9,14 +10,16 @@ namespace Moonlight.Tests;
 // The clinic's public link and its QR (F2.1): one string, `https://{Website:Domain}/c/{slug}`, and the same string drawn
 // as a PNG and an SVG. A deployment still carrying the placeholder domain is refused, because a code printed against it
 // would be wasted paper on a clinic's wall.
-public class ClinicLinkTests(PostgresFixture db) : Phase2TestBase(db, new Dictionary<string, string?>
-{
-    ["ClinicConfig:Path"] = LinkConfigPath,
-})
+//
+// The domain is the deployment's, so the tests replace the one the host loaded instead of pointing at a second config
+// file: a config file has to carry the logo and the schema next to it, and a test that trips that check fails the whole
+// host rather than one assertion.
+public class ClinicLinkTests(PostgresFixture db) : Phase2TestBase(db)
 {
     private const string Link = "/api/v1/dashboard/clinic/link";
 
-    private static readonly string LinkConfigPath = TestClinicConfig.Write("drbooking.test", qrCode: false);
+    protected override Action<IServiceCollection>? ConfigureServices =>
+        services => services.AddSingleton(TestClinicConfig.WithDomain("drbooking.test"));
 
     [Fact]
     public async Task The_switch_off_is_refused()
@@ -68,16 +71,13 @@ public class ClinicLinkTests(PostgresFixture db) : Phase2TestBase(db, new Dictio
 }
 
 // The deployment's placeholder domain: the endpoint says so instead of handing out a link nobody can print.
-public class ClinicLinkPlaceholderDomainTests(PostgresFixture db) : Phase2TestBase(db, new Dictionary<string, string?>
+public class ClinicLinkPlaceholderDomainTests(PostgresFixture db) : Phase2TestBase(db)
 {
-    ["ClinicConfig:Path"] = PlaceholderConfigPath,
-})
-{
-    private static readonly string PlaceholderConfigPath = TestClinicConfig.Write("drbooking.example", qrCode: true);
-
     [Fact]
     public async Task The_placeholder_domain_is_a_409_with_its_own_code()
     {
+        Enable(FeatureKeys.ClinicQrCode);
+
         var link = await Staff.GetAsync("/api/v1/dashboard/clinic/link");
         var qr = await Staff.Client.GetAsync("/api/v1/dashboard/clinic/link/qr.png");
 
@@ -87,30 +87,21 @@ public class ClinicLinkPlaceholderDomainTests(PostgresFixture db) : Phase2TestBa
     }
 }
 
-/// <summary>The repo's own clinic.config.json with the website domain and the QR switch set the way a test needs them.</summary>
 internal static class TestClinicConfig
 {
-    public static string Write(string domain, bool qrCode)
-    {
-        var root = FindRepoRoot();
-        var json = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "clinic.config.json")))!.AsObject();
-        json["website"]!["domain"] = domain;
-        json["features"]!["clinicQrCode"] = qrCode;
-        json["logo"] = Path.Combine(root, json["logo"]!.GetValue<string>());
-        var dir = Path.Combine(Path.GetTempPath(), $"moonlight-test-link-{domain}");
-        Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, "clinic.config.json");
-        File.WriteAllText(path, json.ToJsonString(), Encoding.UTF8);
-        return path;
-    }
+    /// <summary>The config the host loaded, with the deployment's website domain replaced.</summary>
+    public static ClinicConfig WithDomain(string domain) =>
+        ClinicConfigLoader.LoadFile(RepoPath()) with { Website = new ClinicWebsite(domain) };
 
-    private static string FindRepoRoot()
+    /// <summary>The repo's own clinic.config.json, the one the host loads.</summary>
+    public static string RepoPath()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "clinic.config.json")))
+            var candidate = Path.Combine(dir.FullName, "clinic.config.json");
+            if (File.Exists(candidate))
             {
-                return dir.FullName;
+                return candidate;
             }
         }
 
