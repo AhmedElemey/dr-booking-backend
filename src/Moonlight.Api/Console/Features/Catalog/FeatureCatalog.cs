@@ -52,6 +52,7 @@ public static class FeatureCatalog
         new("treatmentPlanDiscount", "خصم على خطة العلاج", "Treatment plan discount", "أدمن العيادة يخصم نسبة من خطة العلاج بحد أقصى تحدده العيادة وبسبب مسجل، والخصم ينزل من الأقساط اللي لسه متدفعتش.", "The clinic admin takes a percentage off a treatment plan, up to a cap the clinic sets and with a recorded reason; it comes off the unpaid installments.", "Dental", true, false),
         new("patientRecords", "ملفات المرضى", "Patient records", "سجل طبي لكل مريض.", "A medical record for every patient.", "Records", true, false),
         new("reviews", "تقييمات المرضى", "Reviews", "تقييمات وآراء المرضى عن الأطباء.", "Patient ratings and reviews for doctors.", "Growth", true, false),
+        new("favoriteDoctors", "الأطباء المفضلون", "Favourite doctors", "المريض يحفظ الدكتور في قائمة عنده، ويشوفها في التطبيق والموقع.", "A patient saves a doctor to his own list and finds him again in the app and on the site.", "Growth", true, false),
         new("reports", "التقارير", "Reports", "تقارير الحجوزات والإيرادات.", "Booking and revenue reports.", "Insight", true, false),
         new("promotions", "العروض والخصومات", "Promotions", "عروض وكوبونات خصم.", "Offers and discount coupons.", "Growth", true, false),
         new("recallCampaigns", "حملات الاستدعاء", "Recall campaigns", "تذكير المرضى بالزيارات الدورية.", "Remind patients about routine visits.", "Growth", true, false),

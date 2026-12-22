@@ -116,6 +116,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<FamilyMember> FamilyMembers => Set<FamilyMember>();
 
+    public DbSet<FavoriteDoctor> FavoriteDoctors => Set<FavoriteDoctor>();
+
     public DbSet<OutboundMessage> OutboundMessages => Set<OutboundMessage>();
 
     public DbSet<Payment> Payments => Set<Payment>();
@@ -836,6 +838,14 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(f => f.Gender).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(f => f.OwnerUserId);
             e.HasOne<User>().WithMany().HasForeignKey(f => f.OwnerUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<FavoriteDoctor>(e =>
+        {
+            e.HasIndex(f => new { f.PatientUserId, f.DoctorId }).IsUnique();
+            e.HasIndex(f => f.PatientUserId);
+            e.HasOne(f => f.Patient).WithMany().HasForeignKey(f => f.PatientUserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(f => f.Doctor).WithMany().HasForeignKey(f => f.DoctorId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<OutboundMessage>(e =>
