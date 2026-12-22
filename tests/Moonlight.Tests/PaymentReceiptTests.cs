@@ -139,7 +139,11 @@ public class PaymentReceiptTests(PostgresFixture db) : Phase2TestBase(db)
         var line = Assert.Single(receipt["for"].EnumerateArray().ToList());
         Assert.Equal("plan: خطة علاج, installment 1", line.GetProperty("en").GetString());
         Assert.Equal("خطة: خطة علاج، القسط 1", line.GetProperty("ar").GetString());
-        Assert.Equal(await ScreenRemainingAsync(userId), receipt["remainingEgp"].GetDecimal());
+        // A draft plan is not a charge yet, so the balances screen does not carry this patient at all - and the receipt
+        // prints no remaining line, which is the same rule from the other side: it never shows a figure the screen hides.
+        var balances = await Staff.GetAsync("/api/v1/dashboard/patients/balances");
+        Assert.DoesNotContain(balances.Body.EnumerateArray().ToList(), r => r.GetProperty("userId").GetGuid() == userId);
+        Assert.Equal(JsonValueKind.Null, receipt.Body.GetProperty("remainingEgp").ValueKind);
     }
 
     [Fact]
