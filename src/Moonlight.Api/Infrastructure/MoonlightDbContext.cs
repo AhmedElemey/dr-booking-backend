@@ -33,6 +33,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
     public DbSet<Appointment> Appointments => Set<Appointment>();
 
     public DbSet<PatientClinicBlock> PatientClinicBlocks => Set<PatientClinicBlock>();
+    public DbSet<ClinicPatient> ClinicPatients => Set<ClinicPatient>();
 
     public DbSet<ClinicReport> ClinicReports => Set<ClinicReport>();
     public DbSet<DoctorVerificationRequest> DoctorVerificationRequests => Set<DoctorVerificationRequest>();
@@ -408,6 +409,18 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<User>().WithMany().HasForeignKey(b => b.PatientUserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(b => b.BlockedByUserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(b => b.RevokedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ClinicPatient>(e =>
+        {
+            e.Property(p => p.DisplayName).HasMaxLength(200);
+            e.Property(p => p.Phone).HasMaxLength(20);
+            e.Property(p => p.Source).HasConversion<string>().HasMaxLength(20);
+            // One row per phone per clinic: a second import of the same number is "already in your list", never a copy.
+            e.HasIndex(p => new { p.ClinicId, p.Phone }).IsUnique().HasDatabaseName("ux_clinic_patients_clinic_phone");
+            e.HasOne<Clinic>().WithMany().HasForeignKey(p => p.ClinicId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(p => p.PatientUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(p => p.AddedByUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ClinicReport>(e =>
@@ -1017,6 +1030,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<Slot>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Appointment>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<PatientClinicBlock>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<ClinicPatient>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<DoctorVerificationRequest>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicProcedure>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<TreatmentPlan>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);

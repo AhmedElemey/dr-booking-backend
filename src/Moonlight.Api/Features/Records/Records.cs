@@ -37,7 +37,10 @@ public sealed record PatientListItemDto(
     bool? NoShowAlert = null,
     // Whether the clinic has this patient blocked right now, sent only while its block switch is on. The reason stays
     // with the admin: the list only marks the row (Ahmed, Dec 21, 2026).
-    bool? Blocked = null);
+    bool? Blocked = null,
+    // True for a person the clinic wrote down who has no visit here yet: the id is the roster row's, not an account's, and
+    // the file behind it does not open. Sent only while the clinic's patient-list switch is on.
+    bool? RosterOnly = null);
 
 /// <summary>One no-show the clinic's count is made of: the day of the visit, the doctor, and the desk's reason.</summary>
 public sealed record PatientNoShowDto(Guid AppointmentId, DateOnly Date, string DoctorName, string? Reason, string? Note);
@@ -137,30 +140,64 @@ public sealed partial class RecordsService(
         }
 
         var users = db.Users.AsNoTracking().Where(u => appointments.Any(a => a.PatientUserId == u.Id));
+        string? pattern = null;
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var pattern = "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            pattern = "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
             users = users.Where(u => EF.Functions.ILike(u.Phone, pattern) || (u.FullName != null && EF.Functions.ILike(u.FullName, pattern)));
         }
 
-        var total = await users.CountAsync(ct);
-        var rows = await users
-            .Select(u => new
+        var visitRows = users.Select(u => new
+        {
+            u.Id,
+            FullName = u.FullName,
+            u.Phone,
+            u.IsActive,
+            LastVisitAt = appointments.Where(a => a.PatientUserId == u.Id && a.Status == AppointmentStatus.Completed).Max(a => (DateTime?)a.Slot!.StartsAt),
+            Count = appointments.Count(a => a.PatientUserId == u.Id && a.Status != AppointmentStatus.Cancelled),
+            NoShows = appointments.Count(a => a.PatientUserId == u.Id && a.Status == AppointmentStatus.NoShow),
+            Roster = false,
+        });
+
+        // The clinic's own list sits next to the visits. A phone that belongs to an account with a visit here is that
+        // account's row, shown once; the roster row only appears while nobody with that phone has been seen here. A doctor
+        // filter asks about visits, which a roster row has none of.
+        var rosterOn = features.IsEnabled(FeatureKeys.PatientImport);
+        var combined = visitRows;
+        if (rosterOn && doctorId is null)
+        {
+            var clinicId = scope.ClinicId;
+            var seen = scope.Appointments().AsNoTracking();
+            var roster = db.ClinicPatients.AsNoTracking()
+                .Where(r => r.ClinicId == clinicId)
+                .Where(r => !db.Users.Any(u => u.Phone == r.Phone && seen.Any(a => a.PatientUserId == u.Id)));
+            if (pattern is not null)
             {
-                u.Id,
-                u.FullName,
-                u.Phone,
-                u.IsActive,
-                LastVisitAt = appointments.Where(a => a.PatientUserId == u.Id && a.Status == AppointmentStatus.Completed).Max(a => (DateTime?)a.Slot!.StartsAt),
-                Count = appointments.Count(a => a.PatientUserId == u.Id && a.Status != AppointmentStatus.Cancelled),
-                NoShows = appointments.Count(a => a.PatientUserId == u.Id && a.Status == AppointmentStatus.NoShow),
-            })
+                roster = roster.Where(r => EF.Functions.ILike(r.Phone, pattern) || EF.Functions.ILike(r.DisplayName, pattern));
+            }
+
+            combined = visitRows.Concat(roster.Select(r => new
+            {
+                r.Id,
+                FullName = (string?)r.DisplayName,
+                r.Phone,
+                IsActive = true,
+                LastVisitAt = (DateTime?)null,
+                Count = 0,
+                NoShows = 0,
+                Roster = true,
+            }));
+        }
+
+        var total = await combined.CountAsync(ct);
+        var rows = await combined
             .OrderByDescending(x => x.LastVisitAt).ThenBy(x => x.FullName).ThenBy(x => x.Id)
             .Skip(page.Skip).Take(page.PageSize)
             .ToListAsync(ct);
         // The clinic's no-show rule, when the switch is on: the count inside the window and the red badge that follows it.
-        var badges = await NoShowBadgesAsync(rows.Select(x => x.Id).ToList(), ct);
-        var blocked = await BlockedAsync(rows.Select(x => x.Id).ToList(), ct);
+        var visitIds = rows.Where(x => !x.Roster).Select(x => x.Id).ToList();
+        var badges = await NoShowBadgesAsync(visitIds, ct);
+        var blocked = await BlockedAsync(visitIds, ct);
         return (rows.Select(x => new PatientListItemDto(
             x.Id,
             x.FullName,
@@ -170,7 +207,8 @@ public sealed partial class RecordsService(
             x.NoShows,
             badges is null ? null : badges.Counts.GetValueOrDefault(x.Id),
             badges is null ? null : badges.Counts.GetValueOrDefault(x.Id) >= badges.Clinic.NoShowLimit,
-            blocked is null ? null : blocked.Contains(x.Id))).ToList(), total);
+            blocked is null ? null : blocked.Contains(x.Id),
+            rosterOn ? x.Roster : null)).ToList(), total);
     }
 
     public async Task<PatientDetailDto> GetPatientAsync(Guid userId, Guid? familyMemberId, CancellationToken ct)

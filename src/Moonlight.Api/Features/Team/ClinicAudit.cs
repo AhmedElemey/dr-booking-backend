@@ -52,6 +52,12 @@ public static class ClinicAudit
     /// <summary>The clinic lifted the block; the reason keeps the block's own reason unless the admin wrote a note.</summary>
     public const string PatientUnblockedAction = "patient.unblocked";
 
+    /// <summary>A person on the clinic's own patient list; the row never carries a name or a phone.</summary>
+    public const string ClinicPatientEntity = "clinicPatient";
+
+    /// <summary>The admin took a person off the clinic's own patient list.</summary>
+    public const string ClinicPatientRemovedAction = "clinicPatient.removed";
+
     /// <summary>The clinic itself: its own settings, changed from the dashboard.</summary>
     public const string ClinicEntity = "clinic";
 
