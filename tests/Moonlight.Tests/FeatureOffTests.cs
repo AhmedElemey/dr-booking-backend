@@ -108,6 +108,9 @@ public class FeatureOffTests(PostgresFixture db) : Phase2TestBase(db)
         yield return E(FeatureKeys.Reports, "GET", "/api/v1/dashboard/reports/bookings", Who.Staff);
         yield return E(FeatureKeys.Reports, "GET", "/api/v1/dashboard/reports/revenue", Who.Staff);
 
+        // paymentReceipts: the receipt answers for the caller's own clinic, so an unknown id is still the switch's 403.
+        yield return E(FeatureKeys.PaymentReceipts, "GET", $"/api/v1/dashboard/payments/{Id}/receipt", Who.Staff);
+
         // videoConsultation
         yield return E(FeatureKeys.VideoConsultation, "GET", $"/api/v1/appointments/{Id}/video", Who.Patient, 404);
         yield return E(FeatureKeys.VideoConsultation, "GET", $"/api/v1/dashboard/appointments/{Id}/video", Who.Staff, 404);

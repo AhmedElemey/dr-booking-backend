@@ -762,6 +762,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/settings/no-show"] = s => s.GetAsync("/api/v1/dashboard/settings/no-show"),
             ["PUT /api/v1/dashboard/settings/no-show"] = s => s.PutAsync("/api/v1/dashboard/settings/no-show", new { limit = 3, windowMonths = 6, autoBlock = false }),
             ["POST /api/v1/dashboard/payments/{id}/partial-refund"] = s => s.PostAsync($"/api/v1/dashboard/payments/{_paymentB}/partial-refund", new { amountEgp = 1m, reason = "x" }),
+            ["GET /api/v1/dashboard/payments/{id}/receipt"] = s => s.GetAsync($"/api/v1/dashboard/payments/{_paymentB}/receipt"),
 
             // insurance providers (platform-wide rows, clinic-scoped actions)
             ["GET /api/v1/dashboard/insurance-providers"] = s => s.GetAsync("/api/v1/dashboard/insurance-providers"),

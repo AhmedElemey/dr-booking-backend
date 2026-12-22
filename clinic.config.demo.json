@@ -57,6 +57,7 @@
     "noShowRule": false,
     "followUpVisits": false,
     "partialRefund": false,
+    "paymentReceipts": false,
     "doctorVerification": false,
     "clinicFinance": false,
     "clinicQrCode": false,

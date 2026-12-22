@@ -99,7 +99,7 @@ public class PaymentsController(PaymentService payments) : ControllerBase
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
-public class DashboardPaymentsController(PaymentService payments, PatientBalanceService balances) : ControllerBase
+public class DashboardPaymentsController(PaymentService payments, PatientBalanceService balances, PaymentReceiptService receipts) : ControllerBase
 {
     /// <summary>Payments of the caller's scope (newest first, at most 1000). <c>from</c>/<c>to</c> are clinic-local dates of the payment's creation.</summary>
     [HttpGet("payments")]
@@ -107,6 +107,21 @@ public class DashboardPaymentsController(PaymentService payments, PatientBalance
     [ProducesResponseType(typeof(List<DashboardPaymentDto>), StatusCodes.Status200OK)]
     public Task<List<DashboardPaymentDto>> List(DateOnly? from, DateOnly? to, PaymentStatus? status, Guid? doctorId, CancellationToken ct) =>
         payments.DashboardListAsync(from, to, status, doctorId, ct);
+
+    /// <summary>
+    /// What the printed receipt for a payment carries, in both languages: the clinic, the patient, the amount, the way it
+    /// came in, what it was for, and - when part of it has gone back - the refunded figure and the net paid. The id is a
+    /// desk payment or a treatment-plan payment, and the answer says which. The remaining line is the patient's balance as
+    /// this caller already sees it on the payments screen, and is left out when that screen does not show them the patient.
+    /// 404 for a payment outside the caller's scope, 403 FEATURE_DISABLED while the paymentReceipts switch is off.
+    /// </summary>
+    [HttpGet("payments/{id:guid}/receipt")]
+    [RequirePermission(PermissionKeys.PaymentsView)]
+    [RequireFeature(FeatureKeys.PaymentReceipts)]
+    [ProducesResponseType(typeof(PaymentReceiptDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public Task<PaymentReceiptDto> Receipt(Guid id, CancellationToken ct) => receipts.GetAsync(id, ct);
 
     /// <summary>
     /// What each patient owes the clinic: the total the visits charge, what has been paid, and the difference, biggest
