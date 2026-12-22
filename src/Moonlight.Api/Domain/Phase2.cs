@@ -490,6 +490,13 @@ public class Coupon
     // coupon_clinics when it is not. A clinic's own coupon ignores both.
     public bool AppliesToAllClinics { get; set; }
 
+    /// <summary>
+    /// The code is for a first booking only: a clinic coupon means the patient's first booking at that clinic, a platform
+    /// coupon means the first booking anywhere on the platform. It is counted per account, family members included, and a
+    /// booking that was cancelled or rejected does not count against it (Ahmed, Dec 22, 2026).
+    /// </summary>
+    public bool FirstBookingOnly { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public List<CouponClinic> Clinics { get; set; } = [];
