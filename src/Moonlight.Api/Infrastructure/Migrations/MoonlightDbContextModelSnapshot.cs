@@ -3321,12 +3321,22 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name_en");
 
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("slug");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
                         .HasColumnName("sort_order");
 
                     b.HasKey("Id")
                         .HasName("pk_specialties");
+
+                    b.HasIndex("Slug")
+                        .IsUnique()
+                        .HasDatabaseName("ix_specialties_slug");
 
                     b.ToTable("specialties", (string)null);
 
@@ -3336,6 +3346,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000001"),
                             NameAr = "طب الأسنان العام",
                             NameEn = "General Dentistry",
+                            Slug = "general-dentistry",
                             SortOrder = 100
                         },
                         new
@@ -3343,6 +3354,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000002"),
                             NameAr = "تقويم الأسنان",
                             NameEn = "Orthodontics",
+                            Slug = "orthodontics",
                             SortOrder = 101
                         },
                         new
@@ -3350,6 +3362,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000003"),
                             NameAr = "طب أسنان الأطفال",
                             NameEn = "Pediatric Dentistry",
+                            Slug = "pediatric-dentistry",
                             SortOrder = 102
                         },
                         new
@@ -3357,6 +3370,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000004"),
                             NameAr = "علاج الجذور",
                             NameEn = "Endodontics",
+                            Slug = "endodontics",
                             SortOrder = 103
                         },
                         new
@@ -3364,6 +3378,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000005"),
                             NameAr = "تجميل الأسنان",
                             NameEn = "Cosmetic Dentistry",
+                            Slug = "cosmetic-dentistry",
                             SortOrder = 104
                         },
                         new
@@ -3371,6 +3386,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000006"),
                             NameAr = "جراحة الفم",
                             NameEn = "Oral Surgery",
+                            Slug = "oral-surgery",
                             SortOrder = 105
                         },
                         new
@@ -3378,6 +3394,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000101"),
                             NameAr = "الباطنة",
                             NameEn = "Internal Medicine",
+                            Slug = "internal-medicine",
                             SortOrder = 10
                         },
                         new
@@ -3385,6 +3402,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000102"),
                             NameAr = "طب الأطفال",
                             NameEn = "Pediatrics",
+                            Slug = "pediatrics",
                             SortOrder = 11
                         },
                         new
@@ -3392,6 +3410,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000103"),
                             NameAr = "الجلدية",
                             NameEn = "Dermatology",
+                            Slug = "dermatology",
                             SortOrder = 13
                         },
                         new
@@ -3399,6 +3418,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000104"),
                             NameAr = "النساء والتوليد",
                             NameEn = "Obstetrics and Gynecology",
+                            Slug = "obstetrics-and-gynecology",
                             SortOrder = 12
                         },
                         new
@@ -3406,6 +3426,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000105"),
                             NameAr = "العظام",
                             NameEn = "Orthopedics",
+                            Slug = "orthopedics",
                             SortOrder = 14
                         },
                         new
@@ -3413,6 +3434,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000106"),
                             NameAr = "الأنف والأذن والحنجرة",
                             NameEn = "Ear, Nose and Throat",
+                            Slug = "ear-nose-and-throat",
                             SortOrder = 15
                         },
                         new
@@ -3420,6 +3442,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000107"),
                             NameAr = "العيون",
                             NameEn = "Ophthalmology",
+                            Slug = "ophthalmology",
                             SortOrder = 16
                         },
                         new
@@ -3427,6 +3450,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000108"),
                             NameAr = "القلب",
                             NameEn = "Cardiology",
+                            Slug = "cardiology",
                             SortOrder = 17
                         },
                         new
@@ -3434,6 +3458,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000109"),
                             NameAr = "الطب النفسي",
                             NameEn = "Psychiatry",
+                            Slug = "psychiatry",
                             SortOrder = 18
                         },
                         new
@@ -3441,6 +3466,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000110"),
                             NameAr = "المسالك البولية",
                             NameEn = "Urology",
+                            Slug = "urology",
                             SortOrder = 19
                         },
                         new
@@ -3448,6 +3474,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000111"),
                             NameAr = "العلاج الطبيعي",
                             NameEn = "Physical Therapy",
+                            Slug = "physical-therapy",
                             SortOrder = 30
                         },
                         new
@@ -3455,6 +3482,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000112"),
                             NameAr = "المخ والأعصاب",
                             NameEn = "Neurology",
+                            Slug = "neurology",
                             SortOrder = 31
                         },
                         new
@@ -3462,6 +3490,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000113"),
                             NameAr = "الجراحة العامة",
                             NameEn = "General Surgery",
+                            Slug = "general-surgery",
                             SortOrder = 32
                         },
                         new
@@ -3469,6 +3498,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000114"),
                             NameAr = "الجهاز الهضمي والكبد",
                             NameEn = "Gastroenterology & Hepatology",
+                            Slug = "gastroenterology-hepatology",
                             SortOrder = 33
                         },
                         new
@@ -3476,6 +3506,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000115"),
                             NameAr = "الصدر",
                             NameEn = "Chest & Pulmonology",
+                            Slug = "chest-pulmonology",
                             SortOrder = 34
                         },
                         new
@@ -3483,6 +3514,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000116"),
                             NameAr = "السكر والغدد الصماء",
                             NameEn = "Diabetes & Endocrinology",
+                            Slug = "diabetes-endocrinology",
                             SortOrder = 35
                         },
                         new
@@ -3490,6 +3522,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000117"),
                             NameAr = "الكلى",
                             NameEn = "Nephrology",
+                            Slug = "nephrology",
                             SortOrder = 36
                         },
                         new
@@ -3497,6 +3530,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000118"),
                             NameAr = "التغذية العلاجية",
                             NameEn = "Clinical Nutrition",
+                            Slug = "clinical-nutrition",
                             SortOrder = 37
                         },
                         new
@@ -3504,6 +3538,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000119"),
                             NameAr = "جراحة التجميل",
                             NameEn = "Plastic Surgery",
+                            Slug = "plastic-surgery",
                             SortOrder = 38
                         },
                         new
@@ -3511,6 +3546,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000120"),
                             NameAr = "الذكورة والعقم",
                             NameEn = "Andrology & Infertility",
+                            Slug = "andrology-infertility",
                             SortOrder = 39
                         },
                         new
@@ -3518,6 +3554,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000121"),
                             NameAr = "الروماتيزم",
                             NameEn = "Rheumatology",
+                            Slug = "rheumatology",
                             SortOrder = 40
                         },
                         new
@@ -3525,6 +3562,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000122"),
                             NameAr = "الحساسية والمناعة",
                             NameEn = "Allergy & Immunology",
+                            Slug = "allergy-immunology",
                             SortOrder = 41
                         },
                         new
@@ -3532,6 +3570,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000123"),
                             NameAr = "الأورام",
                             NameEn = "Oncology",
+                            Slug = "oncology",
                             SortOrder = 42
                         },
                         new
@@ -3539,6 +3578,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000124"),
                             NameAr = "أمراض الدم",
                             NameEn = "Hematology",
+                            Slug = "hematology",
                             SortOrder = 43
                         },
                         new
@@ -3546,6 +3586,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000125"),
                             NameAr = "جراحة المخ والأعصاب",
                             NameEn = "Neurosurgery",
+                            Slug = "neurosurgery",
                             SortOrder = 44
                         },
                         new
@@ -3553,6 +3594,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000126"),
                             NameAr = "التخاطب",
                             NameEn = "Speech Therapy",
+                            Slug = "speech-therapy",
                             SortOrder = 45
                         },
                         new
@@ -3560,6 +3602,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000127"),
                             NameAr = "طب الأسرة",
                             NameEn = "Family Medicine",
+                            Slug = "family-medicine",
                             SortOrder = 46
                         });
                 });

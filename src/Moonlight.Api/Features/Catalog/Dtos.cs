@@ -4,7 +4,7 @@ using Moonlight.Api.Features.Reviews;
 
 namespace Moonlight.Api.Features.Catalog;
 
-public sealed record SpecialtyDto(Guid Id, string Name, bool IsDental);
+public sealed record SpecialtyDto(Guid Id, string Name, bool IsDental, string Slug);
 
 public sealed record ClinicSummaryDto(Guid Id, string Slug, string Name, string City);
 

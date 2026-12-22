@@ -8,6 +8,10 @@ public class Specialty
 
     public required string NameEn { get; set; }
 
+    // The specialty's address in the platform's public pages (/specialties/{slug}): unique, from the English name, and it
+    // does not follow a rename, so a link that has been printed or indexed keeps working (Ahmed, Dec 23, 2026).
+    public required string Slug { get; set; }
+
     // The order the list is shown in: the general branches first, in Ahmed's order, then the dental ones. A smaller
     // number comes first, so a new specialty can be slotted in without renumbering the rest.
     public int SortOrder { get; set; }
