@@ -204,6 +204,7 @@ public static class ErrorCodes
 
     public const string ExpenseCategoryExists = "EXPENSE_CATEGORY_EXISTS";
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
+    public const string WebsiteDomainNotSet = "WEBSITE_DOMAIN_NOT_SET";
 
     private sealed record Entry(int Status, string TitleEn, string TitleAr, string DetailEn, string DetailAr);
 

@@ -82,6 +82,11 @@ public static class FeatureKeys
     // built-in defaults stand, so a clinic that never turns it on runs on exactly the rules it had.
     public const string CustomPermissions = "customPermissions";
 
+    // The clinic's printed link and its QR: a card on the clinic's own page that copies the link and downloads the code
+    // for printing. Off until the real website domain is live, because a code printed against a test domain is wasted
+    // paper on a clinic's wall (Ahmed, Dec 22, 2026).
+    public const string ClinicQrCode = "clinicQrCode";
+
     // Platform keys answer for the whole deployment: a clinic override cannot change them. The family list belongs to
     // the patient's account, so it is a platform key; booking for a family member still uses the booking clinic's value.
     // onlinePayments is a platform key because a single Paymob account cannot sit behind several clinics: it is one
@@ -147,6 +152,7 @@ public static class FeatureKeys
         TreatmentPlanDiscount,
         DentalChart,
         CashClose,
+        ClinicQrCode,
     ];
 }
 

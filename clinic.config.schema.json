@@ -5,55 +5,123 @@
   "description": "Identity and default feature switches of one clinic. Identical in the backend, website, mobile and console repositories.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["slug", "name", "tagline", "colors", "logo", "supportPhone", "website", "mobile", "features"],
+  "required": [
+    "slug",
+    "name",
+    "tagline",
+    "colors",
+    "logo",
+    "supportPhone",
+    "website",
+    "mobile",
+    "features"
+  ],
   "$defs": {
     "localized": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["ar", "en"],
+      "required": [
+        "ar",
+        "en"
+      ],
       "properties": {
-        "ar": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "en": { "type": "string", "minLength": 1, "maxLength": 200 }
+        "ar": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
       }
     },
-    "hexColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+    "hexColor": {
+      "type": "string",
+      "pattern": "^#[0-9A-Fa-f]{6}$"
+    }
   },
   "properties": {
-    "$schema": { "type": "string" },
-    "slug": { "type": "string", "maxLength": 40, "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
-    "name": { "$ref": "#/$defs/localized" },
-    "tagline": { "$ref": "#/$defs/localized" },
+    "$schema": {
+      "type": "string"
+    },
+    "slug": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "name": {
+      "$ref": "#/$defs/localized"
+    },
+    "tagline": {
+      "$ref": "#/$defs/localized"
+    },
     "colors": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["primary", "accent"],
+      "required": [
+        "primary",
+        "accent"
+      ],
       "properties": {
-        "primary": { "$ref": "#/$defs/hexColor" },
-        "accent": { "$ref": "#/$defs/hexColor" }
+        "primary": {
+          "$ref": "#/$defs/hexColor"
+        },
+        "accent": {
+          "$ref": "#/$defs/hexColor"
+        }
       }
     },
-    "logo": { "type": "string", "minLength": 1, "description": "Path of the logo file relative to this file (SVG or PNG)." },
-    "depositAmountEgp": { "type": "number", "minimum": 0, "default": 0 },
-    "supportPhone": { "type": "string", "pattern": "^\\+?[0-9 ()-]{6,20}$" },
+    "logo": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path of the logo file relative to this file (SVG or PNG)."
+    },
+    "depositAmountEgp": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0
+    },
+    "supportPhone": {
+      "type": "string",
+      "pattern": "^\\+?[0-9 ()-]{6,20}$"
+    },
     "website": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["domain"],
-      "properties": { "domain": { "type": "string", "minLength": 1 } }
+      "required": [
+        "domain"
+      ],
+      "properties": {
+        "domain": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "mobile": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["androidApplicationId", "iosBundleId"],
+      "required": [
+        "androidApplicationId",
+        "iosBundleId"
+      ],
       "properties": {
-        "androidApplicationId": { "type": "string", "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+$" },
-        "iosBundleId": { "type": "string", "minLength": 1 }
+        "androidApplicationId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9]*)+$"
+        },
+        "iosBundleId": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "features": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "patientBlock", "clinicReports", "doctorLeave", "noShowRule", "partialRefund", "doctorVerification", "clinicFinance", "customPermissions", "labOrders", "inventory", "dentalPlans", "dentalInstallments", "treatmentPlanDiscount", "dentalChart", "cashClose"],
+      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "patientBlock", "clinicReports", "doctorLeave", "noShowRule", "partialRefund", "doctorVerification", "clinicFinance", "customPermissions", "labOrders", "inventory", "dentalPlans", "dentalInstallments", "treatmentPlanDiscount", "dentalChart", "cashClose", "clinicQrCode"],
       "properties": {
         "mobileApp": { "type": "boolean" },
         "website": { "type": "boolean" },
@@ -74,6 +142,7 @@
         "workingHoursTemplates": { "type": "boolean" },
         "patientRecords": { "type": "boolean" },
         "reviews": { "type": "boolean" },
+        "clinicQrCode": { "type": "boolean", "default": false },
         "promotions": { "type": "boolean" },
         "recallCampaigns": { "type": "boolean" },
         "reports": { "type": "boolean" },
