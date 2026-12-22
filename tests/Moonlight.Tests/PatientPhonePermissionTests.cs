@@ -43,10 +43,11 @@ public class PatientPhonePermissionTests(PostgresFixture db) : Phase2TestBase(db
         return response.Body.GetProperty("items").EnumerateArray().First(x => x.GetProperty("id").GetGuid() == id);
     }
 
+    // The patient list answers a bare array, not the paged envelope the agenda uses.
     private static JsonElement PatientRow(Resp response, Guid patientId)
     {
         Assert.Equal(200, response.StatusCode);
-        return response.Body.GetProperty("items").EnumerateArray().First(x => x.GetProperty("id").GetGuid() == patientId);
+        return response.Body.EnumerateArray().First(x => x.GetProperty("id").GetGuid() == patientId);
     }
 
     private static string? AgendaPhone(JsonElement row) => row.GetProperty("patient").GetProperty("phone").GetString();
