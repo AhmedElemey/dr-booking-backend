@@ -1115,6 +1115,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     // blanket "403 is fine for a doctor": every other route must reach the clinic check and answer 404.
     private static readonly HashSet<string> DoctorRejectedByRole =
     [
+        // The desk's list of visits it never closed, not a doctor's own day.
+        "GET /api/v1/dashboard/visits/open",
         // The no-show rule is the clinic admin's setting, closed to a doctor by the admin policy.
         "GET /api/v1/dashboard/settings/no-show",
         "PUT /api/v1/dashboard/settings/no-show",
