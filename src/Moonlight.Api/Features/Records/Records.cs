@@ -136,11 +136,27 @@ public sealed partial class RecordsService(
             appointments = appointments.Where(a => a.Slot!.DoctorId == filterDoctor && a.Status != AppointmentStatus.Cancelled);
         }
 
+        // F1: a caller who may not read a patient's number may not spell it out through the search either. With the key
+        // the search works as it always did; without it a complete normalised number still finds the patient, and a
+        // fragment matches names only (Claude's review, Dec 23, 2026).
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         var users = db.Users.AsNoTracking().Where(u => appointments.Any(a => a.PatientUserId == u.Id));
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var pattern = "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-            users = users.Where(u => EF.Functions.ILike(u.Phone, pattern) || (u.FullName != null && EF.Functions.ILike(u.FullName, pattern)));
+            var term = search.Trim();
+            var pattern = "%" + term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            if (phoneVisible)
+            {
+                users = users.Where(u => EF.Functions.ILike(u.Phone, pattern) || (u.FullName != null && EF.Functions.ILike(u.FullName, pattern)));
+            }
+            else if (PhoneNumber.TryNormalize(term, out var whole))
+            {
+                users = users.Where(u => u.Phone == whole || (u.FullName != null && EF.Functions.ILike(u.FullName, pattern)));
+            }
+            else
+            {
+                users = users.Where(u => u.FullName != null && EF.Functions.ILike(u.FullName, pattern));
+            }
         }
 
         var total = await users.CountAsync(ct);
@@ -161,7 +177,6 @@ public sealed partial class RecordsService(
         // The clinic's no-show rule, when the switch is on: the count inside the window and the red badge that follows it.
         var badges = await NoShowBadgesAsync(rows.Select(x => x.Id).ToList(), ct);
         var blocked = await BlockedAsync(rows.Select(x => x.Id).ToList(), ct);
-        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         return (rows.Select(x => new PatientListItemDto(
             x.Id,
             x.FullName,

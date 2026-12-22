@@ -140,22 +140,26 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
             .Select(u => new { u.Id, u.FullName, u.Phone, u.IsActive })
             .ToListAsync(ct);
 
-        // F1: the number only for a caller the clinic gave patients.phone.
+        // F1: the number only for a caller the clinic gave patients.phone, and the search may not spell out a number the
+        // caller may not read: a complete normalised number still finds the patient, a fragment matches names only
+        // (Claude's review, Dec 23, 2026).
         var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
-        IEnumerable<PatientBalanceDto> rows = users.Select(u =>
-        {
-            var total = totals.GetValueOrDefault(u.Id);
-            var paidEgp = paid.GetValueOrDefault(u.Id);
-            // A deactivated account's phone is scrubbed the same way the patients list scrubs it.
-            var phone = PatientPhoneField.For(u.Phone, u.IsActive, phoneVisible);
-            return new PatientBalanceDto(u.Id, u.FullName ?? "", phone, total, paidEgp, total - paidEgp);
-        });
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim();
-            rows = rows.Where(r => r.FullName.Contains(term, StringComparison.OrdinalIgnoreCase) || r.Phone.Contains(term, StringComparison.OrdinalIgnoreCase));
-        }
+        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        var wholeNumber = term is not null && !phoneVisible && PhoneNumber.TryNormalize(term, out var e164) ? e164 : null;
+        IEnumerable<PatientBalanceDto> rows = users
+            .Where(u => term is null
+                || (u.FullName ?? "").Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (phoneVisible
+                    ? u.Phone.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    : wholeNumber is not null && u.Phone == wholeNumber))
+            .Select(u =>
+            {
+                var total = totals.GetValueOrDefault(u.Id);
+                var paidEgp = paid.GetValueOrDefault(u.Id);
+                // A deactivated account's phone is scrubbed the same way the patients list scrubs it.
+                var phone = PatientPhoneField.For(u.Phone, u.IsActive, phoneVisible);
+                return new PatientBalanceDto(u.Id, u.FullName ?? "", phone, total, paidEgp, total - paidEgp);
+            });
 
         if (onlyOwing)
         {

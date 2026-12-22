@@ -94,6 +94,36 @@ public class PatientPhonePermissionTests(PostgresFixture db) : Phase2TestBase(db
     }
 
     [Fact]
+    public async Task A_number_that_is_hidden_cannot_be_spelled_out_through_the_search()
+    {
+        var (_, patient) = await BookedAsync();
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.CustomPermissions);
+
+        var phone = patient.User!.Phone;
+        var local = phone.Replace("+20", "0");
+        var fragment = phone[^4..];
+
+        // With the key, the search works as it always did: a fragment of the number finds the patient.
+        var seen = await ClinicAdmin.GetAsync($"/api/v1/dashboard/patients?search={fragment}");
+        Assert.Equal(200, seen.StatusCode);
+        Assert.Contains(phone, seen.Body.ToString());
+
+        Assert.Equal(200, (await TakeTheNumberAwayAsync()).StatusCode);
+
+        // Without it, a fragment finds nobody: narrowing the search digit by digit cannot spell out the number.
+        var byFragment = await Staff.GetAsync($"/api/v1/dashboard/patients?search={fragment}");
+        Assert.Equal(200, byFragment.StatusCode);
+        Assert.Empty(byFragment.Body.EnumerateArray());
+
+        // A complete number still finds the patient the desk is holding a number for; the row carries no number back.
+        var byWhole = await Staff.GetAsync($"/api/v1/dashboard/patients?search={local}");
+        Assert.Equal(200, byWhole.StatusCode);
+        var row = Assert.Single(byWhole.Body.EnumerateArray());
+        Assert.Equal(patient.User.Id, row.GetProperty("id").GetGuid());
+        Assert.Equal("", row.GetProperty("phone").GetString());
+    }
+
+    [Fact]
     public async Task The_patient_keeps_their_own_number_on_their_own_account()
     {
         var (id, patient) = await BookedAsync();
