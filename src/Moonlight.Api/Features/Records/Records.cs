@@ -161,10 +161,11 @@ public sealed partial class RecordsService(
         // The clinic's no-show rule, when the switch is on: the count inside the window and the red badge that follows it.
         var badges = await NoShowBadgesAsync(rows.Select(x => x.Id).ToList(), ct);
         var blocked = await BlockedAsync(rows.Select(x => x.Id).ToList(), ct);
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         return (rows.Select(x => new PatientListItemDto(
             x.Id,
             x.FullName,
-            !x.IsActive && x.Phone.StartsWith('~') ? "" : x.Phone,
+            PatientPhoneField.For(x.Phone, x.IsActive, phoneVisible),
             x.LastVisitAt,
             x.Count,
             x.NoShows,
@@ -221,12 +222,13 @@ public sealed partial class RecordsService(
                 .ToList();
         }
 
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         return new PatientDetailDto(
-            mapper.ToPatientRef(patient),
+            mapper.ToPatientRef(patient, phoneVisible),
             noShows,
             members.Select(m => new FamilyMemberDto(m.Id, m.FullName, m.Relation, m.DateOfBirth, m.Gender, m.CreatedAt)).ToList(),
             info is null ? null : ToDto(info),
-            appointments.Select(mapper.ToDashboardDto).ToList(),
+            appointments.Select(a => mapper.ToDashboardDto(a, phoneVisible)).ToList(),
             await ToRecordDtosAsync(records, ct),
             badges is null ? null : badges.Counts.GetValueOrDefault(userId),
             badges is null ? null : badges.Counts.GetValueOrDefault(userId) >= badges.Clinic.NoShowLimit,

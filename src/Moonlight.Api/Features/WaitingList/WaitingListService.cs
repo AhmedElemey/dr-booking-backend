@@ -11,6 +11,7 @@ using Moonlight.Api.Features.Holidays;
 using Moonlight.Api.Features.Leaves;
 using Moonlight.Api.Features.Notifications;
 using Moonlight.Api.Features.PatientBlocks;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.WaitingList;
@@ -47,6 +48,7 @@ public sealed class WaitingListService(
     DashboardScope scope,
     Language lang,
     FeatureService features,
+    PermissionService permissions,
     INotificationService notifications,
     HolidayService holidays,
     IOptions<BookingOptions> booking,
@@ -212,12 +214,14 @@ public sealed class WaitingListService(
         }
 
         var rows = await query.OrderBy(w => w.Date).ThenBy(w => w.CreatedAt).ThenBy(w => w.Id).ToListAsync(ct);
+        // F1: the entry names the patient it is waiting for, and the number only for a caller who may read it.
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         var memberIds = rows.Where(w => w.FamilyMemberId != null).Select(w => w.FamilyMemberId!.Value).Distinct().ToList();
         var members = await db.FamilyMembers.AsNoTracking().Where(f => memberIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, ct);
         return rows.Select(w => new DashboardWaitingListEntryDto(
             w.Id,
             new DashboardDoctorRefDto(w.DoctorId, lang.Pick(w.Doctor!.NameAr, w.Doctor.NameEn)),
-            new PatientRefDto(w.PatientUserId, w.Patient!.FullName, w.Patient.Phone),
+            new PatientRefDto(w.PatientUserId, w.Patient!.FullName, PatientPhoneField.For(w.Patient.Phone, w.Patient.IsActive, phoneVisible)),
             w.FamilyMemberId is { } m && members.TryGetValue(m, out var member) ? new FamilyMemberRefDto(member.Id, member.FullName, member.Relation) : null,
             w.Date,
             w.ServiceId,

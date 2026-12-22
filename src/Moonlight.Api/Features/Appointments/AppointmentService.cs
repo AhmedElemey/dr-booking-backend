@@ -14,6 +14,7 @@ using Moonlight.Api.Features.Leaves;
 using Moonlight.Api.Features.Notifications;
 using Moonlight.Api.Features.PatientBlocks;
 using Moonlight.Api.Features.Payments;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Features.Team;
 using Moonlight.Api.Features.WaitingList;
@@ -33,6 +34,7 @@ public sealed class AppointmentService(
     AppointmentMapper mapper,
     INotificationService notifications,
     FeatureService features,
+    PermissionService permissions,
     HolidayService holidays,
     WaitingListService waitingList,
     CouponService coupons,
@@ -276,8 +278,11 @@ public sealed class AppointmentService(
                 Math.Round(countMs), Math.Round(pageMs), page.Page, page.PageSize, doctorId, status, from, to);
         }
 
+        // F1: the number is a permission of its own. The row still carries it, because an anonymous patient is told
+        // apart by it; the answer to this caller does not.
+        var phoneVisible = await PatientPhoneVisibleAsync(ct);
         return new PagedResult<DashboardAppointmentDto>(
-            rows.Select(r => mapper.ToDashboardDto(r, payments.GetValueOrDefault(r.Id, AppointmentPayments.None), blocked.Contains(r.PatientId))).ToList(),
+            rows.Select(r => mapper.ToDashboardDto(r, payments.GetValueOrDefault(r.Id, AppointmentPayments.None), phoneVisible, blocked.Contains(r.PatientId))).ToList(),
             page.Page,
             page.PageSize,
             total);
@@ -342,11 +347,14 @@ public sealed class AppointmentService(
         return snapshots;
     }
 
+    // Who may read a patient's number: the clinic's own permission, resolved for this caller in this clinic.
+    private Task<bool> PatientPhoneVisibleAsync(CancellationToken ct) => permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
+
     public async Task<DashboardAppointmentDto> GetDashboardAsync(Guid id, CancellationToken ct)
     {
         var appointment = await AppointmentMapper.WithDetails(scope.Appointments().AsNoTracking())
             .FirstOrDefaultAsync(a => a.Id == id, ct) ?? throw ApiException.NotFound();
-        return mapper.ToDashboardDto(appointment);
+        return mapper.ToDashboardDto(appointment, await PatientPhoneVisibleAsync(ct));
     }
 
     public async Task<DashboardAppointmentDto> DashboardBookAsync(DashboardBookAppointmentDto request, CancellationToken ct)
@@ -564,8 +572,9 @@ public sealed class AppointmentService(
             .ThenBy(a => a.Status == AppointmentStatus.InProgress ? a.StartedAt : a.Status == AppointmentStatus.CheckedIn ? a.CheckedInAt : a.StartsAt)
             .ThenBy(a => a.Id)
             .ToList();
+        var phoneVisible = await PatientPhoneVisibleAsync(ct);
         return ordered
-            .Select((a, i) => new DashboardQueueEntryDto(mapper.ToDashboardDto(a, payments.GetValueOrDefault(a.Id, AppointmentPayments.None), blocked.Contains(a.PatientId)), i + 1))
+            .Select((a, i) => new DashboardQueueEntryDto(mapper.ToDashboardDto(a, payments.GetValueOrDefault(a.Id, AppointmentPayments.None), phoneVisible, blocked.Contains(a.PatientId)), i + 1))
             .ToList();
     }
 

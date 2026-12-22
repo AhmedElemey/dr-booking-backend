@@ -12,6 +12,7 @@ using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Notifications;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Recall;
@@ -58,6 +59,7 @@ public sealed class RecallService(
     ClinicConfig config,
     IOptions<BackgroundJobsOptions> jobs,
     FeatureService features,
+    PermissionService permissions,
     TimeProvider clock,
     ILogger<RecallService> logger)
 {
@@ -116,9 +118,11 @@ public sealed class RecallService(
     {
         var campaign = await LoadAsync(id, tracking: false, ct);
         var audience = await AudienceAsync(campaign, ct);
+        // F1: the sample names the patient it would message, and the number only for a caller who may read it.
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         return new RecallPreviewDto(
             audience.Count,
-            audience.Take(10).Select(c => new RecallSampleDto(c.Patient.FullName, c.Patient.Phone, c.LastVisitAt)).ToList());
+            audience.Take(10).Select(c => new RecallSampleDto(c.Patient.FullName, PatientPhoneField.For(c.Patient.Phone, c.Patient.IsActive, phoneVisible), c.LastVisitAt)).ToList());
     }
 
     public async Task<RecallRunResultDto> SendNowAsync(Guid id, CancellationToken ct)

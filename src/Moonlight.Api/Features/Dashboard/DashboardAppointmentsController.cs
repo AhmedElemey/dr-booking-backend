@@ -12,6 +12,7 @@ using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Family;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Me;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Dashboard;
@@ -38,7 +39,7 @@ public sealed record OpenVisitDto(
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
-public class DashboardAppointmentsController(AppointmentService appointments, DashboardScope scope, MoonlightDbContext db, Language lang, TimeProvider clock) : ControllerBase
+public class DashboardAppointmentsController(AppointmentService appointments, DashboardScope scope, MoonlightDbContext db, Language lang, PermissionService permissions, TimeProvider clock) : ControllerBase
 {
     /// <summary>List appointments in scope (doctor: own; staff: whole clinic), ordered by slot start. <c>from</c>/<c>to</c> are clinic-local dates, inclusive.</summary>
     [HttpGet]
@@ -105,6 +106,7 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
                 a.PatientUserId,
                 PatientName = a.Patient!.FullName,
                 a.Patient!.Phone,
+                a.Patient!.IsActive,
                 a.Slot!.StartsAt,
                 a.Status,
                 a.ServiceId,
@@ -115,13 +117,15 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
                 FamilyRelation = a.FamilyMember == null ? (FamilyRelation?)null : a.FamilyMember.Relation,
             })
             .ToListAsync(ct);
+        // F1: the desk sees the number only if the clinic gave it patients.phone.
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         return rows.Select(r => new OpenVisitDto(
             r.Id,
             r.DoctorId,
             lang.Pick(r.DoctorNameAr, r.DoctorNameEn),
             r.PatientUserId,
             r.PatientName ?? "",
-            r.Phone,
+            PatientPhoneField.For(r.Phone, r.IsActive, phoneVisible),
             r.StartsAt,
             r.Status,
             r.ServiceId,

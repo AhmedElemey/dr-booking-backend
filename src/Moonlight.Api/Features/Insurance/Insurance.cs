@@ -10,6 +10,7 @@ using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Insurance;
@@ -28,7 +29,7 @@ public sealed record DoctorInsuranceInputDto(List<Guid>? ProviderIds);
 
 public sealed record InsuranceDecisionDto(InsuranceStatus? Status, string? Note);
 
-public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope, AppointmentMapper mapper, Language lang, CurrentUser current, FeatureService features)
+public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope, AppointmentMapper mapper, Language lang, CurrentUser current, FeatureService features, PermissionService permissions)
 {
     /// <summary>
     /// Active providers a patient can pick from. With a clinic the list is that clinic's (its doctors' accepted
@@ -148,7 +149,7 @@ public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope
         appointment.InsuranceNote = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
         await db.SaveChangesAsync(ct);
         var reloaded = await AppointmentMapper.WithDetails(db.Appointments.AsNoTracking()).FirstAsync(a => a.Id == appointmentId, ct);
-        return mapper.ToDashboardDto(reloaded);
+        return mapper.ToDashboardDto(reloaded, await permissions.HasAsync(PermissionKeys.PatientsPhone, ct));
     }
 
     // Doctor id -> accepted active providers (localized), for the public doctor DTOs.
