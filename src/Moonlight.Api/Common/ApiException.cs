@@ -1,0 +1,291 @@
+﻿namespace Moonlight.Api.Common;
+
+public sealed class ApiException(string code, string? detail = null, IDictionary<string, string[]>? errors = null, IDictionary<string, object?>? extensions = null)
+    : Exception(detail ?? code)
+{
+    public string Code { get; } = code;
+
+    public string? Detail { get; } = detail;
+
+    public IDictionary<string, string[]>? Errors { get; } = errors;
+
+    /// <summary>Extra top-level members of the problem body (e.g. <c>feature</c>).</summary>
+    public IDictionary<string, object?>? Extensions { get; } = extensions;
+
+    /// <summary>Overrides the HTTP status of the code (e.g. 422 for a VALIDATION_FAILED about a business rule).</summary>
+    public int? StatusOverride { get; init; }
+
+    public static ApiException FeatureDisabled(string feature) =>
+        new(ErrorCodes.FeatureDisabled, extensions: new Dictionary<string, object?> { ["feature"] = feature });
+
+    public static ApiException NotFound() => new(ErrorCodes.NotFound);
+
+    /// <summary>
+    /// A booking over a cap, naming which cap: <c>clinicLimit</c> (three upcoming in one clinic),
+    /// <c>accountLimit</c> (six upcoming across the platform) or <c>sameDoctorDay</c> (already booked with this doctor
+    /// that day). The patient cannot act on one combined sentence, so the client is told which rule it hit.
+    /// </summary>
+    public static ApiException BookingLimit(string reason) =>
+        new(ErrorCodes.BookingLimit, extensions: new Dictionary<string, object?> { ["reason"] = reason });
+
+    /// <summary>A well-formed request that breaks a business rule: VALIDATION_FAILED with status 422.</summary>
+    public static ApiException Unprocessable(string field, string message) =>
+        new(ErrorCodes.ValidationFailed, errors: new Dictionary<string, string[]> { [field] = [message] }) { StatusOverride = 422 };
+
+    public static ApiException Validation(string field, string message) =>
+        new(ErrorCodes.ValidationFailed, errors: new Dictionary<string, string[]> { [field] = [message] });
+}
+
+public static class ErrorCodes
+{
+    public const string ValidationFailed = "VALIDATION_FAILED";
+    public const string OtpInvalid = "OTP_INVALID";
+    public const string OtpExpired = "OTP_EXPIRED";
+    public const string Unauthorized = "UNAUTHORIZED";
+    public const string SessionExpired = "SESSION_EXPIRED";
+    public const string AccountDeleteRequiresSupport = "ACCOUNT_DELETE_REQUIRES_SUPPORT";
+    public const string AccountDeleteRetry = "ACCOUNT_DELETE_RETRY";
+    public const string Forbidden = "FORBIDDEN";
+    public const string NotFound = "NOT_FOUND";
+    public const string SlotTaken = "SLOT_TAKEN";
+
+    /// <summary>
+    /// The slot's time has already passed. Its own code, because a desk told SLOT_TAKEN goes looking for whoever took the
+    /// slot instead of for a later time, which is the only thing it can act on.
+    /// </summary>
+    public const string SlotInPast = "SLOT_IN_PAST";
+    public const string SlotUnavailable = "SLOT_UNAVAILABLE";
+
+    /// <summary>
+    /// A reschedule asked for a slot of another doctor. Its own code, because the generic VALIDATION_FAILED only says that
+    /// some field is wrong, and the desk has to know it picked a slot from the wrong doctor's day.
+    /// </summary>
+    public const string SlotOtherDoctor = "SLOT_OTHER_DOCTOR";
+    public const string SlotReserved = "SLOT_RESERVED";
+
+    /// <summary>
+    /// A visit still points at the slot, whatever state the visit is in (cancelled, completed, no-show). The slot stays:
+    /// appointments.slot_id is OnDelete(Cascade), so removing it would take the visit with it, and every money view reads
+    /// a payment through its visit.
+    /// </summary>
+    public const string SlotHasVisit = "SLOT_HAS_VISIT";
+    public const string SlotOverlap = "SLOT_OVERLAP";
+    public const string InvalidTransition = "INVALID_TRANSITION";
+    public const string CancelWindowPassed = "CANCEL_WINDOW_PASSED";
+    public const string PhoneInUse = "PHONE_IN_USE";
+    public const string EmailTaken = "EMAIL_TAKEN";
+    public const string PhoneTaken = "PHONE_TAKEN";
+    public const string LastAdmin = "LAST_ADMIN";
+    public const string MembershipExists = "MEMBERSHIP_EXISTS";
+
+    /// <summary>A booking needs a name the clinic can read: sign-in creates the account with a phone only.</summary>
+    public const string PatientNameRequired = "PATIENT_NAME_REQUIRED";
+
+    /// <summary>Removing the membership would leave booked patients with no doctor to answer for them.</summary>
+    public const string MemberHasAppointments = "MEMBER_HAS_APPOINTMENTS";
+
+    /// <summary>
+    /// The family member still has a booking the clinic is expecting. Removing them would leave that booking on a person
+    /// the account can no longer see, so it has to be cancelled first.
+    /// </summary>
+    public const string FamilyMemberHasAppointments = "FAMILY_MEMBER_HAS_APPOINTMENTS";
+
+    /// <summary>The doctor is off the clinic's team: his row keeps the history, but he cannot go back on the public site.</summary>
+    public const string DoctorNotOnClinic = "DOCTOR_NOT_ON_CLINIC";
+    public const string BookingLimit = "BOOKING_LIMIT";
+    public const string FeatureDisabled = "FEATURE_DISABLED";
+    public const string FeatureLocked = "FEATURE_LOCKED";
+
+    /// <summary>
+    /// The one answer a patient gets when a clinic will not take their booking. It says nothing about why: a block must
+    /// not be distinguishable from any other refusal, so a patient can never learn from a code that they were blocked.
+    /// </summary>
+    public const string BookingUnavailable = "BOOKING_UNAVAILABLE";
+
+    /// <summary>The desk is told the patient is blocked at this clinic. It never carries the clinic's reason.</summary>
+    public const string PatientBlockedAtClinic = "PATIENT_BLOCKED_AT_CLINIC";
+
+    /// <summary>The patient is already blocked at this clinic, so the block is not written twice.</summary>
+    public const string PatientAlreadyBlocked = "PATIENT_ALREADY_BLOCKED";
+
+    /// <summary>The patient already reported this clinic this week: one report per patient per clinic per week.</summary>
+    public const string ReportAlreadySent = "REPORT_ALREADY_SENT";
+
+    /// <summary>The account reached the five reports a day the platform accepts from it, across every clinic.</summary>
+    public const string ReportDailyLimit = "REPORT_DAILY_LIMIT";
+    /// <summary>One pending submission per doctor: the console has not decided on the first one yet.</summary>
+    public const string DoctorVerificationPending = "DOCTOR_VERIFICATION_PENDING";
+
+    /// <summary>The console already approved or refused this submission; a decision is made once.</summary>
+    public const string DoctorVerificationReviewed = "DOCTOR_VERIFICATION_REVIEWED";
+    public const string RateLimited = "RATE_LIMITED";
+    public const string InternalError = "INTERNAL_ERROR";
+
+    /// <summary>
+    /// The request ran out of time in the database (the connection pool had no free connection, or a command ran past its
+    /// timeout). It is load rather than a bug, so it is told apart from INTERNAL_ERROR and carries a Retry-After.
+    /// </summary>
+    public const string ServiceBusy = "SERVICE_BUSY";
+    public const string ClinicClosed = "CLINIC_CLOSED";
+
+    /// <summary>The doctor is away on that day. The patient is told the day is not available and never why.</summary>
+    public const string DoctorOnLeave = "DOCTOR_ON_LEAVE";
+
+    /// <summary>A leave that touches one already on: a doctor's calendar is one calendar.</summary>
+    public const string LeaveOverlap = "LEAVE_OVERLAP";
+    public const string CouponInvalid = "COUPON_INVALID";
+    public const string CouponExpired = "COUPON_EXPIRED";
+    public const string CouponNotStarted = "COUPON_NOT_STARTED";
+    public const string CouponExhausted = "COUPON_EXHAUSTED";
+    public const string CouponAlreadyUsed = "COUPON_ALREADY_USED";
+
+    /// <summary>A code is one code across the platform: a clinic and a platform coupon cannot share it.</summary>
+    public const string CouponCodeTaken = "COUPON_CODE_TAKEN";
+    public const string AlreadyReviewed = "ALREADY_REVIEWED";
+    public const string NotReviewable = "NOT_REVIEWABLE";
+    public const string PaymentStillPaid = "PAYMENT_STILL_PAID";
+    public const string PaymentNotAllowed = "PAYMENT_NOT_ALLOWED";
+
+    /// <summary>Cash is collected at the desk once the patient is in the clinic, not against a booking nobody arrived for.</summary>
+    public const string PaymentBeforeVisit = "PAYMENT_BEFORE_VISIT";
+    public const string OnlineRefundDisabled = "ONLINE_REFUND_DISABLED";
+
+    /// <summary>A partial refund is never more than what is left on the payment or what was paid for that visit.</summary>
+    public const string RefundExceedsPaid = "REFUND_EXCEEDS_PAID";
+    public const string VideoNotOpen = "VIDEO_NOT_OPEN";
+
+    /// <summary>Access and the visit start on the appointment day, and no more than an hour before the slot.</summary>
+    public const string VisitNotOpen = "VISIT_NOT_OPEN";
+    public const string AlreadyWaiting = "ALREADY_WAITING";
+
+    /// <summary>The day still has a slot the patient can book, so there is nothing to wait for.</summary>
+    public const string DayHasOpenSlots = "DAY_HAS_OPEN_SLOTS";
+    public const string ProviderError = "PROVIDER_ERROR";
+    public const string RecordLocked = "RECORD_LOCKED";
+    public const string StaffLinkExists = "STAFF_LINK_EXISTS";
+    public const string AdvanceExceedsSalary = "ADVANCE_EXCEEDS_SALARY";
+    public const string AdvanceNotOpen = "ADVANCE_NOT_OPEN";
+    public const string AdvanceHasRepayments = "ADVANCE_HAS_REPAYMENTS";
+    public const string PayslipExists = "PAYSLIP_EXISTS";
+    public const string PayslipNotDraft = "PAYSLIP_NOT_DRAFT";
+    public const string PayslipNotFinalized = "PAYSLIP_NOT_FINALIZED";
+    /// <summary>
+    /// Money is recorded against the plan, so the plan cannot be deleted. A recorded payment is cancelled, never deleted:
+    /// deleting the plan would cascade its installments and their payments away.
+    /// </summary>
+    public const string PlanHasPayments = "PLAN_HAS_PAYMENTS";
+
+    /// <summary>Money is recorded against the installment, whatever the payment's state, so the installment cannot be removed.</summary>
+    public const string InstallmentHasPayments = "INSTALLMENT_HAS_PAYMENTS";
+
+    /// <summary>
+    /// A desk payment is allocated to the plan, so the plan cannot be deleted: the allocation would go with its
+    /// installments. The money is cancelled with its payment, never deleted.
+    /// </summary>
+    public const string PlanHasAllocations = "PLAN_HAS_ALLOCATIONS";
+
+    /// <summary>A desk payment is allocated to the installment, so the installment cannot be removed.</summary>
+    public const string InstallmentHasAllocations = "INSTALLMENT_HAS_ALLOCATIONS";
+
+    public const string ExpenseCategoryExists = "EXPENSE_CATEGORY_EXISTS";
+    public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
+
+    private sealed record Entry(int Status, string TitleEn, string TitleAr, string DetailEn, string DetailAr);
+
+    private static readonly Dictionary<string, Entry> Catalog = new()
+    {
+        [ValidationFailed] = new(400, "Validation failed", "فشل التحقق من البيانات", "One or more fields are invalid.", "بعض الحقول غير صحيحة."),
+        [OtpInvalid] = new(400, "Invalid code", "رمز غير صحيح", "The verification code is incorrect.", "رمز التحقق غير صحيح."),
+        [OtpExpired] = new(400, "Code expired", "انتهت صلاحية الرمز", "The verification code has expired. Request a new one.", "انتهت صلاحية رمز التحقق. اطلب رمزا جديدا."),
+        [Unauthorized] = new(401, "Unauthorized", "غير مصرح", "Authentication is required or the token has expired.", "المصادقة مطلوبة أو انتهت صلاحية الجلسة."),
+        [SessionExpired] = new(401, "Sign-in step expired", "انتهت خطوة تسجيل الدخول", "This sign-in step expired. Enter your email and password again.", "انتهت صلاحية خطوة تسجيل الدخول. أدخل بريدك وكلمة المرور مرة أخرى."),
+        [AccountDeleteRequiresSupport] = new(409, "Account needs review", "الحساب يحتاج إلى مراجعة", "This account has clinic history. Contact support for help deleting it.", "لهذا الحساب سجل لدى العيادة. تواصل مع الدعم للمساعدة في حذفه."),
+        [AccountDeleteRetry] = new(409, "Account changed", "تغير الحساب", "Your account changed while it was being deleted. Please try again.", "تغير حسابك أثناء الحذف. حاول مرة أخرى."),
+        [Forbidden] = new(403, "Forbidden", "ممنوع", "Your account is not allowed to perform this action.", "حسابك غير مسموح له بتنفيذ هذا الإجراء."),
+        [NotFound] = new(404, "Not found", "غير موجود", "The requested resource was not found.", "المورد المطلوب غير موجود."),
+        [SlotTaken] = new(409, "Slot no longer available", "الموعد لم يعد متاحا", "Someone just booked this time. Please pick another slot.", "تم حجز هذا الموعد للتو. من فضلك اختر موعدا آخر."),
+        [SlotInPast] = new(409, "Slot time has passed", "الموعد فات", "This slot's time has already passed. Please pick a later slot.", "وقت هذا الموعد قد مضى. من فضلك اختر موعدا لاحقا."),
+        [SlotUnavailable] = new(409, "Slot unavailable", "الموعد غير متاح", "This time is too close to now to be booked. Please pick a later slot.", "هذا الموعد قريب جدا من الوقت الحالي. من فضلك اختر موعدا لاحقا."),
+        [SlotOtherDoctor] = new(409, "Slot belongs to another doctor", "الموعد لدكتور آخر", "This slot belongs to another doctor. Pick a slot of the doctor this appointment is with.", "الموعد ده لدكتور تاني. اختر موعدا من مواعيد نفس الدكتور اللي الحجز معاه."),
+        [SlotReserved] = new(409, "Slot is reserved", "الموعد محجوز", "This slot has an appointment. Cancel the appointment first.", "هذا الموعد محجوز. ألغِ الحجز أولا."),
+        [SlotHasVisit] = new(409, "Slot holds a visit", "الخانة عليها زيارة", "A visit still points at this slot, so the slot cannot be deleted: deleting it would erase the visit and its payments and refunds. Only a slot with no visit at all can be removed.", "في زيارة لسه على الخانة دي، فمش ينفع تتمسح: مسحها هيمسح الزيارة ومدفوعاتها واسترداداتها. الخانة اللي مفيهاش زيارة خالص هي بس اللي تتمسح."),
+        [SlotOverlap] = new(409, "Slot overlaps", "تداخل في المواعيد", "The slot overlaps another slot of this doctor.", "الموعد يتداخل مع موعد آخر لهذا الطبيب."),
+        [InvalidTransition] = new(409, "Invalid status change", "تغيير حالة غير مسموح", "The appointment cannot move to that status.", "لا يمكن نقل الحجز إلى هذه الحالة."),
+        [CancelWindowPassed] = new(409, "Cancellation window passed", "انتهت مهلة الإلغاء", "It is too late to change this appointment. Please call the clinic.", "فات وقت تعديل الحجز. من فضلك اتصل بالعيادة."),
+        [PhoneInUse] = new(409, "Phone number in use", "رقم الهاتف مستخدم", "This phone number belongs to another account type.", "رقم الهاتف مرتبط بنوع حساب آخر."),
+        [EmailTaken] = new(409, "Email already used", "البريد الإلكتروني مستخدم", "An account with this email address already exists.", "يوجد حساب بهذا البريد الإلكتروني بالفعل."),
+        [PhoneTaken] = new(409, "Phone already used", "رقم الهاتف مستخدم", "An account with this phone number already exists.", "يوجد حساب بهذا الرقم بالفعل."),
+        [LastAdmin] = new(409, "Last super admin", "آخر مشرف عام", "You cannot deactivate yourself or the last active super admin.", "لا يمكنك تعطيل نفسك أو آخر مشرف عام نشط."),
+        [MembershipExists] = new(409, "Already on this clinic", "موجود في هذه العيادة بالفعل", "This person is already on this clinic's team.", "هذا الشخص موجود في فريق هذه العيادة بالفعل."),
+        [PatientNameRequired] = new(400, "Your name is required", "الاسم مطلوب", "Add your name before booking: the clinic reads it on its list.", "من فضلك اكتب اسمك قبل الحجز، لأن العيادة بتشوفه في قائمة المواعيد."),
+        [MemberHasAppointments] = new(409, "Appointments still booked", "لا تزال هناك مواعيد محجوزة", "This doctor still has appointments booked. Cancel or move them first.", "لا يزال لدى هذا الطبيب مواعيد محجوزة. ألغِها أو انقلها أولا."),
+        [FamilyMemberHasAppointments] = new(409, "Upcoming booking still open", "لسه فيه حجز قادم", "This family member still has an upcoming booking. Cancel it first, then remove them.", "فرد العيلة ده لسه عنده حجز قادم. ألغِ الحجز الأول، وبعدها امسحه."),
+        [DoctorNotOnClinic] = new(409, "Doctor is off the clinic", "الطبيب خارج العيادة", "This doctor is no longer on the clinic's team, so he cannot be published. Add him back to the clinic first.", "هذا الطبيب لم يعد ضمن فريق العيادة، لذلك لا يمكن نشره. أضفه إلى العيادة أولا."),
+        [BookingLimit] = new(409, "Booking limit reached", "تم الوصول للحد الأقصى للحجوزات", "You have reached the booking limit. Cancel an upcoming booking or pick another day.", "وصلت للحد الأقصى للحجوزات. ألغِ حجزا قادما أو اختر يوما آخر."),
+        [FeatureLocked] = new(409, "Switch set by the platform", "المفتاح مقفول من المنصة", "The platform set this switch for your clinic, so it cannot be changed from the clinic settings. Ask the platform admin to change it.", "المنصة هي اللي ظبطت المفتاح ده لعيادتك، فمش بيتغير من إعدادات العيادة. اطلب من مشرف المنصة تغييره."),
+        [FeatureDisabled] = new(403, "Feature unavailable", "الخدمة غير متاحة", "This feature is turned off for this clinic. Please call the clinic.", "هذه الخدمة غير مفعلة لدى العيادة. من فضلك اتصل بالعيادة."),
+        [BookingUnavailable] = new(403, "Booking not available", "الحجز غير متاح", "Booking is not available at this clinic right now. You can contact the clinic or try another clinic.", "الحجز مش متاح في العيادة دي دلوقتي. تقدر تتواصل مع العيادة أو تجرّب عيادة تانية."),
+        [PatientBlockedAtClinic] = new(409, "Patient is blocked here", "المريض محظور في العيادة", "This patient is blocked at this clinic, so a new booking cannot be made here. Lift the block first.", "المريض محظور في العيادة دي، فمش ينفع يتعمل حجز جديد هنا. فك الحظر الأول."),
+        [PatientAlreadyBlocked] = new(409, "Already blocked", "المريض محظور بالفعل", "This patient is already blocked at this clinic.", "المريض محظور في العيادة دي بالفعل."),
+        [ReportAlreadySent] = new(409, "Report already sent", "البلاغ اتبعت بالفعل", "You have already reported this clinic this week. It is one report per clinic per week.", "أنت بلّغت عن العيادة دي الأسبوع ده بالفعل. البلاغ مرة واحدة لكل عيادة في الأسبوع."),
+        [ReportDailyLimit] = new(429, "Too many reports today", "بلاغات كثيرة النهارده", "You have sent five reports today. You can report again tomorrow.", "أرسلت خمس بلاغات النهارده. تقدر تبلّغ تاني بكره."),
+        [DoctorVerificationPending] = new(409, "Verification already waiting", "طلب التوثيق مستني قرار بالفعل", "This doctor already has papers waiting for the console to decide. Wait for the decision before sending again.", "الطبيب عنده أوراق توثيق مستنية قرار الكونسول. استنى القرار قبل ما تبعت تاني."),
+        [DoctorVerificationReviewed] = new(409, "Verification already decided", "تم اتخاذ قرار في التوثيق بالفعل", "This submission was already approved or refused, so it cannot be decided again. Send the papers again for a new review.", "الطلب ده اتوافق عليه أو اترفض قبل كده، فمينفعش يتحكم عليه تاني. ابعت الأوراق تاني لمراجعة جديدة."),
+        [RateLimited] = new(429, "Too many requests", "طلبات كثيرة", "Too many requests. Please try again later.", "طلبات كثيرة جدا. حاول مرة أخرى لاحقا."),
+        [ClinicClosed] = new(409, "Clinic closed", "العيادة مغلقة", "The clinic is closed on this date. Please pick another day.", "العيادة مغلقة في هذا اليوم. من فضلك اختر يوما آخر."),
+        [DoctorOnLeave] = new(409, "Doctor is away", "الدكتور في إجازة", "The doctor is away on this date. Please pick another day.", "الدكتور في إجازة في هذا اليوم. من فضلك اختر يوما آخر."),
+        [LeaveOverlap] = new(409, "Leave overlaps another leave", "الإجازة تتداخل مع إجازة أخرى", "These days touch a leave that is already on. Cancel that leave first, or pick other days.", "الأيام دي بتتداخل مع إجازة شغالة بالفعل. ألغِ الإجازة الأولى، أو اختار أيام تانية."),
+        [CouponInvalid] = new(422, "Coupon not valid", "الكوبون غير صالح", "This coupon cannot be applied to the booking.", "لا يمكن تطبيق هذا الكوبون على الحجز."),
+        [CouponExpired] = new(422, "Coupon expired", "انتهت صلاحية الكوبون", "This coupon has expired. Ask the clinic for a current one.", "انتهت صلاحية هذا الكوبون. اسأل العيادة عن كوبون ساري."),
+        [CouponNotStarted] = new(422, "Coupon not valid yet", "الكوبون لم يبدأ بعد", "This coupon is not valid yet. It works from its first valid day.", "هذا الكوبون غير ساري بعد. يعمل من أول يوم صلاحية له."),
+        [CouponExhausted] = new(422, "Coupon used up", "انتهى عدد استخدامات الكوبون", "This coupon has reached its limit of uses.", "هذا الكوبون وصل للحد الأقصى من مرات الاستخدام."),
+        [CouponAlreadyUsed] = new(422, "Coupon already used", "الكوبون مستخدم بالفعل", "You have already used this coupon the number of times it allows.", "لقد استخدمت هذا الكوبون بالعدد المسموح به بالفعل."),
+        [CouponCodeTaken] = new(409, "Coupon code already used", "كود الكوبون مستخدم", "This code is already used by another coupon, at a clinic or on the platform.", "هذا الكود مستخدم بالفعل في كوبون آخر، في عيادة أو على المنصة."),
+        [AlreadyReviewed] = new(409, "Already reviewed", "تم التقييم مسبقا", "You have already reviewed this visit.", "لقد قمت بتقييم هذه الزيارة من قبل."),
+        [NotReviewable] = new(409, "Visit cannot be reviewed", "لا يمكن تقييم الزيارة", "Only completed visits can be reviewed.", "يمكن تقييم الزيارات المكتملة فقط."),
+        [PaymentStillPaid] = new(409, "Visit still holds a payment", "الزيارة لسه مدفوعة", "This visit still holds a payment. Refund it first, then correct the visit to a no-show.", "الزيارة لسه مدفوعة. اعمل استرداد للدفع الأول، وبعدها صحّح الزيارة لـ«لم يحضر»."),
+        [PaymentNotAllowed] = new(409, "Payment not allowed", "الدفع غير متاح", "This appointment cannot be paid online (it must be confirmed, upcoming, unpaid and have an amount due).", "لا يمكن دفع هذا الحجز إلكترونيا (يجب أن يكون مؤكدا وقادما وغير مدفوع وله مبلغ مستحق)."),
+        [PaymentBeforeVisit] = new(409, "Payment not open yet", "الدفع لم يبدأ بعد", "This visit has not been checked in yet. Cash is recorded once the patient is in the clinic.", "لم يتم تسجيل وصول المريض بعد. يتم تسجيل الدفع بعد وصوله للعيادة."),
+        [RefundExceedsPaid] = new(409, "Refund is more than was paid", "المبلغ أكبر من المدفوع", "The amount is more than what is left on this payment, or more than what was paid for this visit. Lower the amount and try again.", "المبلغ أكبر من المتبقي على الدفعة أو من المدفوع للزيارة. قلّل المبلغ وحاول مرة أخرى."),
+        [OnlineRefundDisabled] = new(409, "Online refund unavailable", "استرداد الدفع الأونلاين غير متاح", "Online payments are switched off for this clinic, so only a cash payment can be refunded here. Turn online payments on to refund this one.", "الدفع الأونلاين متوقف في هذه العيادة، فالمسموح استرداد دفعة كاش فقط. شغّل الدفع الأونلاين لاسترداد هذه الدفعة."),
+        [VideoNotOpen] = new(409, "Video room not open", "غرفة الفيديو غير متاحة", "The video room opens 15 minutes before the visit and closes 30 minutes after it ends.", "تفتح غرفة الفيديو قبل الموعد بـ 15 دقيقة وتغلق بعد انتهائه بـ 30 دقيقة."),
+        [VisitNotOpen] = new(409, "Visit not open yet", "الزيارة لم تبدأ بعد", "Access and the visit start no more than an hour before the slot.", "تسجيل الوصول وبدء الكشف متاحان قبل الموعد بساعة على الأكثر."),
+        [AlreadyWaiting] = new(409, "Already on the waiting list", "أنت في قائمة الانتظار بالفعل", "You are already waiting for this doctor on that day.", "أنت في قائمة الانتظار لهذا الطبيب في هذا اليوم بالفعل."),
+        [DayHasOpenSlots] = new(409, "Day still has open slots", "اليوم به مواعيد متاحة", "This day still has slots you can book. Book one of them instead of waiting for it.", "لا تزال هناك مواعيد متاحة في هذا اليوم"),
+        [RecordLocked] = new(409, "Record is locked", "السجل مقفول", "A signed consent can not be edited, replaced or deleted.", "لا يمكن تعديل الإقرار الموقّع أو استبداله أو حذفه."),
+        [StaffLinkExists] = new(409, "Already linked", "مرتبط بالفعل", "That account is already linked to a staff record in this clinic.", "هذا الحساب مرتبط بسجل موظف آخر في هذه العيادة."),
+        [AdvanceExceedsSalary] = new(422, "Advance is over the salary", "السلفة أكبر من المرتب الشهري", "An advance cannot be more than the staff member's monthly salary. Lower the amount, or update the salary first.", "السلفة ما ينفعش تكون أكتر من المرتب الشهري. قلّل المبلغ، أو عدّل المرتب الأول."),
+        [AdvanceNotOpen] = new(409, "Advance already closed", "السلفة مغلقة", "This advance is cancelled or paid back already. It cannot be cancelled again.", "هذه السلفة ملغاة أو مسددة بالفعل. لا يمكن إلغاؤها مرة أخرى."),
+        [AdvanceHasRepayments] = new(409, "Advance partly paid back", "تم سداد جزء من السلفة", "Instalments have already been taken off payslips for this advance, so it cannot be cancelled. Cancel or reopen the payslips first.", "تم خصم أقساط من مرتبات لهذه السلفة، فلا يمكن إلغاؤها. ألغِ أو أعد فتح المرتبات أولا."),
+        [PayslipExists] = new(409, "Payslip already exists", "كشف المرتب موجود بالفعل", "This person already has a payslip for that month.", "يوجد كشف مرتب لهذا الشخص عن نفس الشهر بالفعل."),
+        [PayslipNotDraft] = new(409, "Payslip is not a draft", "كشف المرتب ليس مسودة", "Only a draft can be changed or finalized. Reopen it first.", "المسودة فقط هي التي تتعدل أو تتثبت. أعد فتح الكشف أولا."),
+        [PayslipNotFinalized] = new(409, "Payslip is not finalized", "كشف المرتب غير مثبت", "Only a finalized payslip can be marked paid or reopened.", "الكشف المثبت فقط هو الذي يتعلم مدفوعا أو يعاد فتحه."),
+        [ExpenseCategoryExists] = new(409, "Category already exists", "الفئة موجودة بالفعل", "This clinic already has an expense category with that name.", "توجد فئة مصاريف بنفس الاسم في هذه العيادة بالفعل."),
+        [PlanHasPayments] = new(409, "Plan has payments recorded", "الخطة عليها دفعات مسجلة", "Money is recorded against this plan, so it cannot be deleted. Cancel the plan instead: a recorded payment is cancelled, never deleted.", "في دفعات مسجلة على الخطة دي، فمش ينفع تتمسح. ألغِ الخطة بدل مسحها: الدفعة المسجلة بتتلغي، ومبتتمسحش أبدا."),
+        [InstallmentHasPayments] = new(409, "Installment has payments recorded", "القسط عليه دفعات مسجلة", "Money is recorded against this installment, so it cannot be removed. Cancel the payment instead: a recorded payment is cancelled, never deleted.", "في دفعات مسجلة على القسط ده، فمش ينفع يتشال. ألغِ الدفعة بدل ما تشيله: الدفعة المسجلة بتتلغي، ومبتتمسحش أبدا."),
+        [PlanHasAllocations] = new(409, "Plan has money allocated", "الخطة عليها مبالغ مخصصة", "A desk payment is allocated to this plan, so it cannot be deleted. Cancel the plan instead: money that touched the plan is never deleted.", "في مبلغ من دفعة مسجلة مخصص للخطة دي، فمش ينفع تتمسح. ألغِ الخطة بدل ما تمسحها: الفلوس اللي لمست الخطة مبتتمسحش أبدا."),
+        [InstallmentHasAllocations] = new(409, "Installment has money allocated", "القسط عليه مبالغ مخصصة", "A desk payment is allocated to this installment, so it cannot be removed. Cancel the plan instead: money that touched the plan is never deleted.", "في مبلغ من دفعة مسجلة مخصص للقسط ده، فمش ينفع يتشال. ألغِ الخطة بدل ما تشيله: الفلوس اللي لمست الخطة مبتتمسحش أبدا."),
+        [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
+        [MethodNotAllowed] = new(405, "Method not allowed", "العملية غير متاحة", "This operation is not available at this address.", "هذه العملية غير متاحة على هذا العنوان."),
+        [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),
+        [ServiceBusy] = new(503, "Service is busy", "الخدمة مشغولة", "The service is busy right now. Please try again in a few seconds.", "الخدمة مشغولة دلوقتي. جرّب تاني بعد ثواني."),
+    };
+
+    public static int StatusOf(string code) => Catalog[code].Status;
+
+    public static string TitleOf(string code, string lang) => lang == "en" ? Catalog[code].TitleEn : Catalog[code].TitleAr;
+
+    public static string DetailOf(string code, string lang) => lang == "en" ? Catalog[code].DetailEn : Catalog[code].DetailAr;
+
+    public static string FromStatus(int status) => status switch
+    {
+        401 => Unauthorized,
+        403 => Forbidden,
+        404 => NotFound,
+        405 => MethodNotAllowed,
+        429 => RateLimited,
+        503 => ServiceBusy,
+        >= 500 => InternalError,
+        _ => ValidationFailed,
+    };
+}
