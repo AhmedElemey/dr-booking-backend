@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Flags;
 
 namespace Moonlight.Tests;
 
@@ -84,5 +85,33 @@ public class OpenVisitsTests(PostgresFixture db) : Phase2TestBase(db)
         // Reception and the clinic admin only: a doctor's own day is the agenda, not this list.
         var refused = await DoctorSession.GetAsync("/api/v1/dashboard/visits/open");
         Assert.Equal(403, refused.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_visit_booked_for_a_family_member_names_the_member_and_the_relation()
+    {
+        Enable(FeatureKeys.FamilyAccounts);
+        var patient = await World.NewPatientAsync();
+        var member = await NewMemberAsync(patient, "Omar");
+        var booked = await patient.PostAsync("/api/v1/appointments",
+            new { slotId = (await SlotAsync(TimeSpan.FromDays(2))).Id, familyMemberId = member.Id });
+        Assert.Equal(201, booked.StatusCode);
+
+        Factory.Clock.Advance(TimeSpan.FromDays(3));
+
+        // The desk reads the card by the person who is coming, not by the account that booked.
+        var row = (await ClinicAdmin.GetAsync("/api/v1/dashboard/visits/open")).Body.EnumerateArray()
+            .Single(r => r.GetProperty("id").GetGuid() == booked.Id);
+        var family = row.GetProperty("familyMember");
+        Assert.Equal("Omar", family.GetProperty("fullName").GetString());
+        Assert.Equal("Child", family.GetProperty("relation").GetString());
+        Assert.Equal(member.Id, family.GetProperty("id").GetGuid());
+
+        // A visit booked for the account itself carries no member.
+        var own = await BookAsync(TimeSpan.FromDays(5));
+        Factory.Clock.Advance(TimeSpan.FromDays(6));
+        var ownRow = (await ClinicAdmin.GetAsync("/api/v1/dashboard/visits/open")).Body.EnumerateArray()
+            .Single(r => r.GetProperty("id").GetGuid() == own);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, ownRow.GetProperty("familyMember").ValueKind);
     }
 }

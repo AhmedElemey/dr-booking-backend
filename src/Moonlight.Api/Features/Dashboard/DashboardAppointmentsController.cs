@@ -9,6 +9,7 @@ using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Auth;
+using Moonlight.Api.Features.Family;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Me;
 using Moonlight.Api.Infrastructure;
@@ -26,7 +27,10 @@ public sealed record OpenVisitDto(
     DateTime StartsAt,
     AppointmentStatus Status,
     Guid? ServiceId,
-    string? ServiceName);
+    string? ServiceName,
+    // The member the visit is for, when the account booked it for one: the desk needs the name on the card, not the
+    // account holder's (Ahmed, Dec 22, 2026).
+    FamilyMemberRefDto? FamilyMember = null);
 
 [ApiController]
 [Route("api/v1/dashboard/appointments")]
@@ -106,6 +110,9 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
                 a.ServiceId,
                 ServiceNameAr = a.Service == null ? null : a.Service.NameAr,
                 ServiceNameEn = a.Service == null ? null : a.Service.NameEn,
+                a.FamilyMemberId,
+                FamilyName = a.FamilyMember == null ? null : a.FamilyMember.FullName,
+                FamilyRelation = a.FamilyMember == null ? (FamilyRelation?)null : a.FamilyMember.Relation,
             })
             .ToListAsync(ct);
         return rows.Select(r => new OpenVisitDto(
@@ -118,7 +125,10 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
             r.StartsAt,
             r.Status,
             r.ServiceId,
-            lang.PickOptional(r.ServiceNameAr, r.ServiceNameEn))).ToList();
+            lang.PickOptional(r.ServiceNameAr, r.ServiceNameEn),
+            r.FamilyMemberId is { } memberId && r.FamilyName is { } memberName && r.FamilyRelation is { } relation
+                ? new FamilyMemberRefDto(memberId, memberName, relation)
+                : null)).ToList();
     }
 
     /// <summary>Appointment detail including the patient's name and phone.</summary>
