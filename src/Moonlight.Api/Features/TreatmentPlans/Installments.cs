@@ -36,7 +36,9 @@ public sealed record PlanInstallmentDto(
     string? Note,
     decimal PaidEgp,
     decimal RemainingEgp,
-    IReadOnlyList<PlanPaymentDto> Payments);
+    IReadOnlyList<PlanPaymentDto> Payments,
+    // How much of this installment the plan's discount took off; the amount above is already net of it.
+    decimal DiscountEgp = 0m);
 
 /// <summary>A plan's money as the payments screen reads it: what the plan totals, what the schedule asks for, and what is paid.</summary>
 public sealed record PlanMoneyDto(
@@ -45,7 +47,11 @@ public sealed record PlanMoneyDto(
     decimal ScheduledEgp,
     decimal PaidEgp,
     decimal RemainingEgp,
-    IReadOnlyList<PlanInstallmentDto> Installments);
+    IReadOnlyList<PlanInstallmentDto> Installments,
+    // TotalEgp is net of the plan's discount; these say what the quote was and what came off it.
+    decimal GrossTotalEgp = 0m,
+    decimal DiscountEgp = 0m,
+    decimal? DiscountPercent = null);
 
 public sealed record InstallmentInputDto(decimal? AmountEgp, DateOnly? DueOn, string? Note);
 
@@ -453,15 +459,15 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         db.ClinicAuditLog.Add(ClinicAudit.Record(plan.ClinicId, current.Id, entity, targetId, action, now, before, new { planId = plan.Id, id = targetId }));
     }
 
-    private static decimal TotalOf(TreatmentPlan plan) =>
-        Math.Round(plan.Stages.Sum(s => s.Items.Sum(i => Math.Round(i.PriceEgp * i.Quantity, 2, MidpointRounding.AwayFromZero))), 2, MidpointRounding.AwayFromZero);
+    // What the patient owes for the plan: the lines minus the admin's discount, so the schedule never asks for more than that.
+    private static decimal TotalOf(TreatmentPlan plan) => plan.NetTotalEgp();
 
     /// <summary>
     /// What has been paid against an installment: the plan payments recorded on it, plus the parts of desk payments the
     /// clinic put against it. A cancelled plan payment and a refunded desk payment are money that came and went, so
     /// neither counts.
     /// </summary>
-    private static decimal PaidOf(TreatmentPlanInstallment installment) =>
+    internal static decimal PaidOf(TreatmentPlanInstallment installment) =>
         Math.Round(
             installment.Payments.Where(p => p.Status == PlanPaymentStatus.Recorded).Sum(p => p.AmountEgp)
             + installment.Allocations.Where(a => a.Payment!.Status is PaymentStatus.Paid or PaymentStatus.Refunding).Sum(a => a.AmountEgp),
@@ -470,7 +476,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
 
     private static object AmountsOf(TreatmentPlan plan) => new { scheduledEgp = plan.Installments.Sum(i => i.AmountEgp) };
 
-    private static PlanMoneyDto ToDto(TreatmentPlan plan)
+    internal static PlanMoneyDto ToDto(TreatmentPlan plan)
     {
         var total = TotalOf(plan);
         var installments = plan.Installments
@@ -485,7 +491,8 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
                 Math.Round(i.AmountEgp - PaidOf(i), 2, MidpointRounding.AwayFromZero),
                 i.Payments.OrderBy(p => p.PaidOn).ThenBy(p => p.CreatedAt)
                     .Select(p => new PlanPaymentDto(p.Id, p.AmountEgp, p.Method, p.ReferenceNumber, p.PaidOn, p.Note, p.Status,
-                        p.RecordedByUserId, p.CreatedAt, p.CancelledAt, p.CancelledByUserId, p.CancelReason)).ToList()))
+                        p.RecordedByUserId, p.CreatedAt, p.CancelledAt, p.CancelledByUserId, p.CancelReason)).ToList(),
+                i.DiscountEgp))
             .ToList();
         var paid = Math.Round(installments.Sum(i => i.PaidEgp), 2, MidpointRounding.AwayFromZero);
         return new PlanMoneyDto(
@@ -494,7 +501,10 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
             Math.Round(installments.Sum(i => i.AmountEgp), 2, MidpointRounding.AwayFromZero),
             paid,
             Math.Round(total - paid, 2, MidpointRounding.AwayFromZero),
-            installments);
+            installments,
+            plan.GrossTotalEgp(),
+            plan.DiscountEgp,
+            plan.DiscountPercent);
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

@@ -179,6 +179,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             // three no-shows in six months rather than a limit of zero that would put every patient on the red list.
             e.Property(c => c.NoShowLimit).HasDefaultValue(3);
             e.Property(c => c.NoShowWindowMonths).HasDefaultValue(6);
+            e.Property(c => c.MaxPlanDiscountPercent).HasPrecision(5, 2).HasDefaultValue(20m);
+            e.ToTable(t => t.HasCheckConstraint("ck_clinics_max_plan_discount_percent", "max_plan_discount_percent BETWEEN 0 AND 50"));
             // The place list is the clinic's canonical address; a governorate or a city that still has clinics in it is
             // never deleted, only switched off, so these two restrict instead of cascading.
             e.HasIndex(c => c.GovernorateId);
@@ -291,6 +293,11 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.Property(p => p.Title).HasMaxLength(TreatmentPlan.MaxTitleLength);
             e.Property(p => p.Note).HasMaxLength(TreatmentPlan.MaxNoteLength);
             e.Property(p => p.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(p => p.DiscountPercent).HasPrecision(5, 2);
+            e.Property(p => p.DiscountEgp).HasColumnName("discount_amount_egp").HasPrecision(10, 2).HasDefaultValue(0m);
+            e.Property(p => p.DiscountReason).HasMaxLength(TreatmentPlan.MaxDiscountReasonLength);
+            e.HasOne<User>().WithMany().HasForeignKey(p => p.DiscountByUserId).OnDelete(DeleteBehavior.Restrict);
+            e.ToTable(t => t.HasCheckConstraint("ck_treatment_plans_discount", "discount_amount_egp >= 0 AND (discount_percent IS NULL OR discount_percent BETWEEN 0 AND 50)"));
             e.HasIndex(p => new { p.PatientUserId, p.ClinicId, p.CreatedAt });
             e.HasIndex(p => new { p.ClinicId, p.Status });
             e.HasOne<User>().WithMany().HasForeignKey(p => p.PatientUserId).OnDelete(DeleteBehavior.Cascade);
@@ -324,6 +331,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<TreatmentPlanInstallment>(e =>
         {
             e.Property(i => i.AmountEgp).HasPrecision(10, 2);
+            e.Property(i => i.DiscountEgp).HasPrecision(10, 2).HasDefaultValue(0m);
             e.Property(i => i.Note).HasMaxLength(1000);
             e.HasIndex(i => new { i.PlanId, i.DueOn });
             e.HasOne(i => i.Plan).WithMany(p => p.Installments).HasForeignKey(i => i.PlanId).OnDelete(DeleteBehavior.Cascade);

@@ -167,10 +167,6 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
         return (all.Skip(page.Skip).Take(page.PageSize).ToList(), all.Count);
     }
 
-    // What a plan charges: every priced item of every stage, at its quantity, to the piaster.
-    private static decimal PlanTotal(TreatmentPlan plan) =>
-        Math.Round(
-            plan.Stages.Sum(s => s.Items.Sum(i => Math.Round(i.PriceEgp * i.Quantity, 2, MidpointRounding.AwayFromZero))),
-            2,
-            MidpointRounding.AwayFromZero);
+    // What a plan charges: its priced items at their quantities, minus the admin's discount, to the piaster.
+    private static decimal PlanTotal(TreatmentPlan plan) => plan.NetTotalEgp();
 }

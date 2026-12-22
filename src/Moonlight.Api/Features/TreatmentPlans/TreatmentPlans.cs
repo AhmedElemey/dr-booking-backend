@@ -49,7 +49,14 @@ public sealed record PlanDto(
     IReadOnlyList<PlanStageDto> Stages,
     Guid CreatedByUserId,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    // TotalEgp is what the patient owes: the lines minus the admin's discount. These say what the lines came to and what
+    // came off, so a screen can show both without doing the arithmetic.
+    decimal GrossTotalEgp = 0m,
+    decimal DiscountEgp = 0m,
+    decimal? DiscountPercent = null,
+    string? DiscountReason = null,
+    DateTime? DiscountAt = null);
 
 /// <summary>One plan as the payments screen reads it: what it totals, and nothing of its stages.</summary>
 public sealed record PlanSummaryDto(
@@ -59,7 +66,8 @@ public sealed record PlanSummaryDto(
     decimal TotalEgp,
     int StageCount,
     int ItemCount,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    decimal DiscountEgp = 0m);
 
 public sealed record PlanItemInputDto(Guid? ProcedureId, int? Quantity, int? Tooth, string? Surfaces, string? Note);
 
@@ -98,10 +106,11 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
                 p.Id,
                 p.Title,
                 p.Status,
-                p.Stages.SelectMany(s => s.Items).Sum(i => (decimal?)(i.PriceEgp * i.Quantity)) ?? 0m,
+                (p.Stages.SelectMany(s => s.Items).Sum(i => (decimal?)(i.PriceEgp * i.Quantity)) ?? 0m) - p.DiscountEgp,
                 p.Stages.Count,
                 p.Stages.SelectMany(s => s.Items).Count(),
-                p.CreatedAt))
+                p.CreatedAt,
+                p.DiscountEgp))
             .ToListAsync(ct);
         LogAccess(MedicalRecordResource.TreatmentPlan, userId, MedicalRecordAction.Viewed, userId, familyMemberId);
         await db.SaveChangesAsync(ct);
@@ -249,6 +258,7 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
     public async Task<PlanDto> AddStageAsync(Guid planId, PlanStageInputDto request, CancellationToken ct)
     {
         var plan = await LoadEditableAsync(planId, ct);
+        RequireNoDiscount(plan);
         var now = Now;
         var stage = new TreatmentPlanStage
         {
@@ -304,6 +314,7 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
     {
         var plan = await LoadEditableAsync(planId, ct);
         var stage = plan.Stages.FirstOrDefault(s => s.Id == stageId) ?? throw ApiException.NotFound();
+        RequireNoDiscount(plan);
         plan.Stages.Remove(stage);
         db.TreatmentPlanStages.Remove(stage);
         Touch(plan, Now, "stageDeleted", stage.Id);
@@ -315,6 +326,7 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
     {
         var plan = await LoadEditableAsync(planId, ct);
         var stage = plan.Stages.FirstOrDefault(s => s.Id == stageId) ?? throw ApiException.NotFound();
+        RequireNoDiscount(plan);
         var procedures = await ProceduresForAsync([new PlanStageInputDto(null, null, null, [request])], ct);
         var now = Now;
         foreach (var item in AddItems(stage, [request], procedures, now))
@@ -333,6 +345,7 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
         var plan = await LoadEditableAsync(planId, ct);
         var stage = plan.Stages.FirstOrDefault(s => s.Id == stageId) ?? throw ApiException.NotFound();
         var item = stage.Items.FirstOrDefault(i => i.Id == itemId) ?? throw ApiException.NotFound();
+        RequireNoDiscount(plan);
         var (tooth, surfaces) = ValidatePlacement(request);
         var errors = new ValidationErrors()
             .Require(request.Quantity is null or >= 1 and <= TreatmentPlanItem.MaxQuantity, "quantity", "quantity must be between 1 and 50.")
@@ -367,6 +380,7 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
         var plan = await LoadEditableAsync(planId, ct);
         var stage = plan.Stages.FirstOrDefault(s => s.Id == stageId) ?? throw ApiException.NotFound();
         var item = stage.Items.FirstOrDefault(i => i.Id == itemId) ?? throw ApiException.NotFound();
+        RequireNoDiscount(plan);
         stage.Items.Remove(item);
         db.TreatmentPlanItems.Remove(item);
         var now = Now;
@@ -588,8 +602,17 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
         db.ClinicAuditLog.Add(ClinicAudit.Record(plan.ClinicId, current.Id, PlanEntity, plan.Id, action, now, after: new { id = targetId }));
     }
 
-    private static decimal TotalOf(TreatmentPlan plan) =>
-        Math.Round(plan.Stages.Sum(s => s.Items.Sum(i => Math.Round(i.PriceEgp * i.Quantity, 2, MidpointRounding.AwayFromZero))), 2, MidpointRounding.AwayFromZero);
+    private static decimal TotalOf(TreatmentPlan plan) => plan.NetTotalEgp();
+
+    // The lines are a percentage of the quote the discount was given on, so they cannot move under it: the admin clears the
+    // discount, changes the lines, and applies it again on the new total.
+    private static void RequireNoDiscount(TreatmentPlan plan)
+    {
+        if (plan.DiscountEgp > 0)
+        {
+            throw new ApiException(ErrorCodes.PlanHasDiscount);
+        }
+    }
 
     private static object SummaryOf(TreatmentPlan plan) => new
     {
@@ -600,6 +623,7 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
         title = plan.Title,
         status = plan.Status.ToString(),
         totalEgp = TotalOf(plan),
+        discountEgp = plan.DiscountEgp,
         stages = plan.Stages.Count,
         items = plan.Stages.Sum(s => s.Items.Count),
     };
@@ -629,7 +653,12 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
                     Math.Round(i.PriceEgp * i.Quantity, 2, MidpointRounding.AwayFromZero), i.Tooth, i.Surfaces, i.Note)).ToList())).ToList(),
             p.CreatedByUserId,
             p.CreatedAt,
-            p.UpdatedAt)).ToList();
+            p.UpdatedAt,
+            p.GrossTotalEgp(),
+            p.DiscountEgp,
+            p.DiscountPercent,
+            p.DiscountReason,
+            p.DiscountAt)).ToList();
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

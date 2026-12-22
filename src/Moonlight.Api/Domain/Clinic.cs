@@ -53,6 +53,10 @@ public class Clinic
 
     public bool NoShowAutoBlock { get; set; }
 
+    // The most the clinic's admin lets a treatment-plan discount take off a plan, in percent. The admin sets it; the platform's
+    // own ceiling (50) always stands above it (F8, Dec 22, 2026).
+    public decimal MaxPlanDiscountPercent { get; set; } = 20m;
+
     // When false, public catalog responses hide consultation and service prices.
     public bool ShowPrices { get; set; } = true;
 

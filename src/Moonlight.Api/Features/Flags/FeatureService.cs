@@ -66,6 +66,8 @@ public static class FeatureKeys
     // (Ahmed, Dec 19, 2026). A clinic that does not do dental work leaves them off.
     public const string DentalPlans = "dentalPlans";
     public const string DentalInstallments = "dentalInstallments";
+    // The clinic admin's discount on a treatment plan, capped by the clinic's own percentage. Off unless the clinic asks.
+    public const string TreatmentPlanDiscount = "treatmentPlanDiscount";
     // The dental chart is the clinic's own part of patientRecords: the clinic opens and closes it for itself.
     public const string DentalChart = "dentalChart";
 
@@ -138,6 +140,7 @@ public static class FeatureKeys
         Inventory,
         DentalPlans,
         DentalInstallments,
+        TreatmentPlanDiscount,
         DentalChart,
 ];
 }
