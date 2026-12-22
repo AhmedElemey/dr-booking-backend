@@ -186,7 +186,8 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
         coupon.IsActive = request.IsActive ?? true;
         coupon.AppliesToAllClinics = request.AppliesToAllClinics ?? true;
         coupon.Funding = funding;
-        coupon.FirstBookingOnly = request.FirstBookingOnly ?? false;
+        // Not sent means unchanged, not off: a console build that predates the field must not switch the rule off.
+        coupon.FirstBookingOnly = request.FirstBookingOnly ?? coupon.FirstBookingOnly;
         // The coupon keeps the redemptions it already had, so the clinic list is replaced rather than the row recreated.
         var existing = await db.CouponClinics.Where(c => c.CouponId == id).ToListAsync(ct);
         db.CouponClinics.RemoveRange(existing.Where(c => !clinicIds.Contains(c.ClinicId)));

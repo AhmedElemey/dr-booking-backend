@@ -654,7 +654,8 @@ public sealed partial class CouponService(
         coupon.ServiceId = request.ServiceId;
         coupon.IsPublic = request.IsPublic ?? false;
         coupon.IsActive = request.IsActive ?? true;
-        coupon.FirstBookingOnly = request.FirstBookingOnly ?? false;
+        // A client that does not send the field keeps whatever the coupon already says: the form predates it.
+        coupon.FirstBookingOnly = request.FirstBookingOnly ?? coupon.FirstBookingOnly;
     }
 
     // A coupon a clinic publishes waits for the console's approval before it reaches the home screen; the coupon itself

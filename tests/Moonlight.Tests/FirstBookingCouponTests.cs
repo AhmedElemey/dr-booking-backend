@@ -117,4 +117,83 @@ public class FirstBookingCouponTests(PostgresFixture db) : Phase2TestBase(db)
         // The platform's code is about the whole platform, where it has.
         Assert.Equal("COUPON_FIRST_BOOKING_ONLY", await CodeForAsync(patient, "PLATFORMFIRST"));
     }
+
+    private Dictionary<string, object?> CouponBody(string code, bool? firstBookingOnly)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["code"] = code,
+            ["titleAr"] = "خصم",
+            ["titleEn"] = "Discount",
+            ["discountType"] = "Percent",
+            ["value"] = 10,
+            ["validFrom"] = ClinicTime.LocalDate(Now, Cairo).AddDays(-1).ToString("yyyy-MM-dd"),
+            ["validTo"] = ClinicTime.LocalDate(Now, Cairo).AddDays(30).ToString("yyyy-MM-dd"),
+            ["perPatientLimit"] = 1,
+            ["isPublic"] = true,
+            ["isActive"] = true,
+        };
+        if (firstBookingOnly is { } flag)
+        {
+            body["firstBookingOnly"] = flag;
+        }
+
+        return body;
+    }
+
+    [Fact]
+    public async Task An_update_that_does_not_send_the_flag_leaves_the_clinic_coupon_as_it_was()
+    {
+        Enable(FeatureKeys.Promotions);
+        var id = await NewCouponAsync("KEEPFLAG", tweak: b => b["firstBookingOnly"] = true);
+
+        // The coupon form sends the whole coupon back; a build that predates the field must not switch the rule off.
+        var updated = await ClinicAdmin.PutAsync($"/api/v1/dashboard/coupons/{id}", CouponBody("KEEPFLAG", firstBookingOnly: null));
+
+        Assert.Equal(200, updated.StatusCode);
+        Assert.True(updated["firstBookingOnly"].GetBoolean());
+
+        // And sending it off still turns it off.
+        var cleared = await ClinicAdmin.PutAsync($"/api/v1/dashboard/coupons/{id}", CouponBody("KEEPFLAG", firstBookingOnly: false));
+        Assert.Equal(200, cleared.StatusCode);
+        Assert.False(cleared["firstBookingOnly"].GetBoolean());
+    }
+
+    [Fact]
+    public async Task An_update_that_does_not_send_the_flag_leaves_the_platform_coupon_as_it_was()
+    {
+        var console = await World.LoginAsync(await World.NewAdminAsync());
+        var created = await console.PostAsync("/api/v1/console/platform-coupons", new Dictionary<string, object?>
+        {
+            ["code"] = "PLATFORMKEEP",
+            ["titleAr"] = "أول حجز",
+            ["titleEn"] = "First booking",
+            ["discountType"] = "Percent",
+            ["value"] = 10,
+            ["validFrom"] = ClinicTime.LocalDate(Now, Cairo).AddDays(-1).ToString("yyyy-MM-dd"),
+            ["validTo"] = ClinicTime.LocalDate(Now, Cairo).AddDays(30).ToString("yyyy-MM-dd"),
+            ["perPatientLimit"] = 1,
+            ["appliesToAllClinics"] = true,
+            ["funding"] = "Platform",
+            ["firstBookingOnly"] = true,
+        });
+        Assert.Equal(200, created.StatusCode);
+
+        var updated = await console.PutAsync($"/api/v1/console/platform-coupons/{created.Id}", new Dictionary<string, object?>
+        {
+            ["code"] = "PLATFORMKEEP",
+            ["titleAr"] = "أول حجز",
+            ["titleEn"] = "First booking",
+            ["discountType"] = "Percent",
+            ["value"] = 10,
+            ["validFrom"] = ClinicTime.LocalDate(Now, Cairo).AddDays(-1).ToString("yyyy-MM-dd"),
+            ["validTo"] = ClinicTime.LocalDate(Now, Cairo).AddDays(30).ToString("yyyy-MM-dd"),
+            ["perPatientLimit"] = 1,
+            ["appliesToAllClinics"] = true,
+            ["funding"] = "Platform",
+        });
+
+        Assert.Equal(200, updated.StatusCode);
+        Assert.True(updated["firstBookingOnly"].GetBoolean());
+    }
 }
