@@ -8,11 +8,29 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
+using Moonlight.Api.Features.Auth;
+using Moonlight.Api.Features.Family;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Me;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Dashboard;
+
+/// <summary>A visit the clinic never closed, as the desk sees it in the list that asks about it.</summary>
+public sealed record OpenVisitDto(
+    Guid Id,
+    Guid DoctorId,
+    string DoctorName,
+    Guid PatientUserId,
+    string PatientName,
+    string PatientPhone,
+    DateTime StartsAt,
+    AppointmentStatus Status,
+    Guid? ServiceId,
+    string? ServiceName,
+    // The member the visit is for, when the account booked it for one: the desk needs the name on the card, not the
+    // account holder's (Ahmed, Dec 22, 2026).
+    FamilyMemberRefDto? FamilyMember = null);
 
 [ApiController]
 [Route("api/v1/dashboard/appointments")]
@@ -54,6 +72,63 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
                     appointment.Slot!.StartsAt,
                     notice.CreatedAt))
             .Take(20).ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// The visits the clinic left open: one still checked in or in progress from an earlier day, and a confirmed one whose
+    /// day has passed without the patient ever being checked in. The line is the end of the day in Cairo time, and nothing
+    /// here closes anything: reception opens the visit and closes it, or records a no-show (Ahmed, Dec 22, 2026).
+    /// Reception and the clinic admin only; a doctor's own day is the agenda, not this list.
+    /// </summary>
+    [HttpGet("~/api/v1/dashboard/visits/open")]
+    // Reception and the clinic admin: the same gate as the clinic's own admin screens, which also lets in the doctor who
+    // administers the clinic and keeps out a plain doctor, whose own day is the agenda.
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
+    [ProducesResponseType(typeof(List<OpenVisitDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    public async Task<List<OpenVisitDto>> OpenVisits(CancellationToken ct)
+    {
+        var zone = ClinicTime.FindZone(Clinic.DefaultTimezone);
+        var startOfToday = ClinicTime.StartOfDayUtc(ClinicTime.LocalDate(clock.GetUtcNow().UtcDateTime, zone), zone);
+        var rows = await scope.Appointments().AsNoTracking()
+            .Where(a => a.Slot!.StartsAt < startOfToday)
+            .Where(a => a.Status == AppointmentStatus.CheckedIn || a.Status == AppointmentStatus.InProgress
+                || (a.Status == AppointmentStatus.Confirmed && a.CheckedInAt == null))
+            .OrderBy(a => a.Slot!.StartsAt).ThenBy(a => a.Id)
+            .Take(500)
+            .Select(a => new
+            {
+                a.Id,
+                a.Slot!.DoctorId,
+                DoctorNameAr = a.Slot!.Doctor!.NameAr,
+                DoctorNameEn = a.Slot!.Doctor!.NameEn,
+                a.PatientUserId,
+                PatientName = a.Patient!.FullName,
+                a.Patient!.Phone,
+                a.Slot!.StartsAt,
+                a.Status,
+                a.ServiceId,
+                ServiceNameAr = a.Service == null ? null : a.Service.NameAr,
+                ServiceNameEn = a.Service == null ? null : a.Service.NameEn,
+                a.FamilyMemberId,
+                FamilyName = a.FamilyMember == null ? null : a.FamilyMember.FullName,
+                FamilyRelation = a.FamilyMember == null ? (FamilyRelation?)null : a.FamilyMember.Relation,
+            })
+            .ToListAsync(ct);
+        return rows.Select(r => new OpenVisitDto(
+            r.Id,
+            r.DoctorId,
+            lang.Pick(r.DoctorNameAr, r.DoctorNameEn),
+            r.PatientUserId,
+            r.PatientName ?? "",
+            r.Phone,
+            r.StartsAt,
+            r.Status,
+            r.ServiceId,
+            lang.PickOptional(r.ServiceNameAr, r.ServiceNameEn),
+            r.FamilyMemberId is { } memberId && r.FamilyName is { } memberName && r.FamilyRelation is { } relation
+                ? new FamilyMemberRefDto(memberId, memberName, relation)
+                : null)).ToList();
     }
 
     /// <summary>Appointment detail including the patient's name and phone.</summary>
