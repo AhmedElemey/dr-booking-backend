@@ -97,7 +97,7 @@ public sealed class PaymentReceiptService(
             }
             else if (allocation.Installment is { } installment && installment.Plan is { } plan)
             {
-                AddLine(lines, PlanLine(plan.Title, installment.SortOrder));
+                AddLine(lines, PlanLine(plan.Title, installment.SortOrder + 1));
             }
         }
 
@@ -157,7 +157,7 @@ public sealed class PaymentReceiptService(
             payment.PaidOn,
             payment.AmountEgp,
             payment.Method.ToString(),
-            [PlanLine(plan.Title, payment.Installment!.SortOrder)],
+            [PlanLine(plan.Title, payment.Installment!.SortOrder + 1)],
             // A plan payment is cancelled with a reason, never refunded in part: there is no refunded figure to print.
             null,
             null,
@@ -212,6 +212,7 @@ public sealed class PaymentReceiptService(
     private static ReceiptLineDto VisitLine(DateOnly day) =>
         new($"زيارة يوم {day:yyyy-MM-dd}", $"visit on {day:yyyy-MM-dd}");
 
+    // The installment as the plan screen numbers it: the stored order is counted from zero, the receipt from one.
     private static ReceiptLineDto PlanLine(string title, int installment) =>
         new($"خطة: {title}، القسط {installment}", $"plan: {title}, installment {installment}");
 
