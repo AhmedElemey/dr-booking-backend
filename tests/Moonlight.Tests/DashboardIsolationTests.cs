@@ -215,6 +215,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "DELETE /api/v1/dashboard/doctors/{id}/services/{serviceId}",
         "PUT /api/v1/dashboard/coupons/{id}",
         "DELETE /api/v1/dashboard/coupons/{id}",
+        // The clinic's own patient list: taking a person off it is the admin's call (F6.1, issue #290).
+        "DELETE /api/v1/dashboard/patients/roster/{rosterId}",
         "PUT /api/v1/dashboard/recall-campaigns/{id}",
         "DELETE /api/v1/dashboard/recall-campaigns/{id}",
         "POST /api/v1/dashboard/recall-campaigns/{id}/send-now",
@@ -247,6 +249,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private Guid _appointmentB;
     private Guid _paymentB;
     private Guid _couponB;
+    private Guid _rosterB;
 
     private Guid _procedureB;
     private Guid _holidayB;
@@ -396,6 +399,21 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         _patientB = await _world.NewPatientAsync();
         _appointmentB = await _world.BookAsync(_patientB, _slotB);
         var patientBUserId = _patientB.User!.Id;
+        _rosterB = await _world.WithDbAsync(async d =>
+        {
+            var row = new ClinicPatient
+            {
+                ClinicId = _clinicB.Id,
+                DisplayName = "Clinic B roster",
+                Phone = "+201099999991",
+                Source = ClinicPatientSource.Import,
+                AddedByUserId = patientBUserId,
+                AddedAt = _factory.Clock.UtcNow,
+            };
+            d.ClinicPatients.Add(row);
+            await d.SaveChangesAsync();
+            return row.Id;
+        });
 
         await _world.WithDbAsync(async d =>
         {
@@ -812,6 +830,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
                 s.PostAsync($"/api/v1/dashboard/offers/{_couponB}/request-home", new { }),
             // A distinct code: the coupon of this run is already in clinic A, and a code is unique per clinic.
             ["PUT /api/v1/dashboard/coupons/{id}"] = s => s.PutAsync($"/api/v1/dashboard/coupons/{_couponB}", new Dictionary<string, object?>(couponBody) { ["code"] = $"ISOU{run}X20" }),
+            ["DELETE /api/v1/dashboard/patients/roster/{rosterId}"] = s => s.DeleteAsync($"/api/v1/dashboard/patients/roster/{_rosterB}"),
             ["DELETE /api/v1/dashboard/coupons/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/coupons/{_couponB}"),
             ["GET /api/v1/dashboard/coupons/{id}/redemptions"] = s => s.GetAsync($"/api/v1/dashboard/coupons/{_couponB}/redemptions"),
 
@@ -1190,6 +1209,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/expenses/categories",
         "POST /api/v1/dashboard/expenses/{id}/void",
         "DELETE /api/v1/dashboard/coupons/{id}",
+        "DELETE /api/v1/dashboard/patients/roster/{rosterId}",
         "GET /api/v1/dashboard/offers",
         "POST /api/v1/dashboard/offers/{couponId}/request-home",
         "DELETE /api/v1/dashboard/holidays/{id}",
