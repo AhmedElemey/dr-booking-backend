@@ -1,5 +1,5 @@
+using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
-using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Tests;
 
