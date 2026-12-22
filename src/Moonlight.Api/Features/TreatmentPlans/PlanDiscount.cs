@@ -76,7 +76,7 @@ public sealed class PlanDiscountService(MoonlightDbContext db, DashboardScope sc
         // The plan row is held from here to the commit, the same lock a payment takes, so a payment cannot land between
         // the read of what is unpaid and the write of the discount.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockPlanAsync(planId, ct);
+        await LockAsync(planId, ct);
         // The plan is looked up before the role is asked, so another clinic's plan is a 404 for everybody and only the
         // people of this clinic reach the 403 (the rule every route of the dashboard follows).
         var plan = await LoadAsync(planId, ct);
@@ -139,10 +139,15 @@ public sealed class PlanDiscountService(MoonlightDbContext db, DashboardScope sc
     public async Task<PlanMoneyDto> ClearAsync(Guid planId, ClearPlanDiscountDto? request, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await LockPlanAsync(planId, ct);
+        await LockAsync(planId, ct);
         var plan = await LoadAsync(planId, ct);
         await scope.RequireClinicAdminAsync(ct);
         var reason = ValidateReason(request?.Reason, required: false);
+        if (plan.Status is TreatmentPlanStatus.Completed or TreatmentPlanStatus.Cancelled)
+        {
+            throw new ApiException(ErrorCodes.PlanNotDiscountable);
+        }
+
         if (plan.DiscountEgp <= 0)
         {
             // Nothing to clear: the answer is the plan as it stands, and nothing is written.
@@ -238,8 +243,19 @@ public sealed class PlanDiscountService(MoonlightDbContext db, DashboardScope sc
         return text;
     }
 
-    private Task LockPlanAsync(Guid planId, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM treatment_plans WHERE id = {planId} FOR UPDATE", ct);
+    // Locks in the order a desk payment does: the patient's row first, then the plan. A payment holds the patient's row
+    // while it allocates to installments, so taking the plan alone would let one land between the read of what is paid
+    // and the write of the discount. A plan of another clinic is a 404 before any lock is taken.
+    private async Task LockAsync(Guid planId, CancellationToken ct)
+    {
+        var clinicId = scope.ClinicId;
+        var patientId = await db.TreatmentPlans.AsNoTracking()
+            .Where(p => p.Id == planId && p.ClinicId == clinicId)
+            .Select(p => (Guid?)p.PatientUserId)
+            .FirstOrDefaultAsync(ct) ?? throw ApiException.NotFound();
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM users WHERE id = {patientId} FOR UPDATE", ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM treatment_plans WHERE id = {planId} FOR UPDATE", ct);
+    }
 
     private async Task<TreatmentPlan> LoadAsync(Guid planId, CancellationToken ct)
     {

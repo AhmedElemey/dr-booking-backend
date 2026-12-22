@@ -286,6 +286,11 @@ public class PlanDiscountTests(PostgresFixture db) : Phase2TestBase(db)
         var cancelled = await ClinicAdmin.PostAsync(Discount(otherPlan), new { percent = 10, reason = "عميل قديم" });
         Assert.Equal(409, cancelled.StatusCode);
         Assert.Equal("PLAN_NOT_DISCOUNTABLE", cancelled.Code);
+
+        // Clearing is refused on a closed plan too, so the schedule of a cancelled plan is never rewritten.
+        var cleared = await ClinicAdmin.DeleteAsync(Discount(otherPlan));
+        Assert.Equal(409, cleared.StatusCode);
+        Assert.Equal("PLAN_NOT_DISCOUNTABLE", cleared.Code);
     }
 
     [Fact]
