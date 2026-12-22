@@ -146,6 +146,9 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
                 await DoctorCalendarCleanup.RemoveAsync(db, calendarProtector, google, logger, row.Id, row.ClinicId, ct);
             }
 
+            // The patient's own favourites are theirs, not the clinic's: they go with the account. Deleted by hand rather
+            // than left to the cascade, because a support-side scrub of the users row never fires one.
+            await db.FavoriteDoctors.Where(f => f.PatientUserId == id).ExecuteDeleteAsync(ct);
             db.Users.Remove(user); // Cascades to refresh tokens, devices, family profiles and waiting-list entries.
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);

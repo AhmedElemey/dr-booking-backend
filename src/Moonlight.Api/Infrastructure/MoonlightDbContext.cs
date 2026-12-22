@@ -842,8 +842,9 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
         modelBuilder.Entity<FavoriteDoctor>(e =>
         {
+            // The unique pair is also the index every read starts from, so a separate patient index would only be
+            // written twice on every save.
             e.HasIndex(f => new { f.PatientUserId, f.DoctorId }).IsUnique();
-            e.HasIndex(f => f.PatientUserId);
             e.HasOne(f => f.Patient).WithMany().HasForeignKey(f => f.PatientUserId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(f => f.Doctor).WithMany().HasForeignKey(f => f.DoctorId).OnDelete(DeleteBehavior.Cascade);
         });

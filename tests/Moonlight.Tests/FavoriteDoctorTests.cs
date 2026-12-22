@@ -136,4 +136,61 @@ public class FavoriteDoctorTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(403, list.StatusCode);
         Assert.Equal(403, save.StatusCode);
     }
+
+    // The cap from the plan: 100 doctors per patient, and the 101st is refused rather than dropped silently. Rows are
+    // written straight to the database because the point is the count, not a hundred round trips.
+    [Fact]
+    public async Task The_101st_favourite_is_refused()
+    {
+        Enable(FeatureKeys.FavoriteDoctors);
+        var patient = await World.NewPatientAsync();
+        var patientUserId = patient.User!.Id;
+        var oneHundredth = await World.WithDbAsync(async db =>
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                var user = new User { Phone = TestWorld.NewPhone(), FullName = $"Dr {i}", Role = UserRole.Doctor, CreatedAt = Now };
+                var doctor = new Doctor
+                {
+                    UserId = user.Id,
+                    ClinicId = Clinic.Id,
+                    SpecialtyId = Moonlight.Api.Infrastructure.ReferenceData.GeneralDentistryId,
+                    Slug = $"dr-{i}-{Guid.NewGuid():N}"[..24],
+                    NameAr = $"طبيب {i}",
+                    NameEn = $"Dr {i}",
+                    IsPublished = true,
+                    CreatedAt = Now,
+                };
+                db.Users.Add(user);
+                db.Doctors.Add(doctor);
+                db.FavoriteDoctors.Add(new FavoriteDoctor { PatientUserId = patientUserId, DoctorId = doctor.Id, CreatedAt = Now });
+            }
+
+            await db.SaveChangesAsync();
+            return await db.Doctors.Where(d => d.ClinicId == Clinic.Id).OrderByDescending(d => d.CreatedAt).Select(d => d.Id).FirstAsync();
+        });
+
+        var response = await patient.PostAsync($"{Url}/{Doctor.Id}");
+
+        Assert.Equal(409, response.StatusCode);
+        Assert.Equal("FAVORITES_FULL", response.Code);
+        Assert.Equal(100, await World.WithDbAsync(db => db.FavoriteDoctors.CountAsync(f => f.PatientUserId == patientUserId)));
+        Assert.True(oneHundredth != Guid.Empty);
+    }
+
+    // Patients are deleted by removing the users row, and the favourites are the patient's own: they must not outlive
+    // the account.
+    [Fact]
+    public async Task Deleting_the_account_takes_the_favourites_with_it()
+    {
+        Enable(FeatureKeys.FavoriteDoctors);
+        var patient = await World.NewPatientAsync();
+        var patientUserId = patient.User!.Id;
+        await patient.PostAsync($"{Url}/{Doctor.Id}");
+
+        var deleted = await patient.DeleteAsync("/api/v1/me");
+
+        Assert.Equal(204, deleted.StatusCode);
+        Assert.Equal(0, await World.WithDbAsync(db => db.FavoriteDoctors.CountAsync(f => f.PatientUserId == patientUserId)));
+    }
 }

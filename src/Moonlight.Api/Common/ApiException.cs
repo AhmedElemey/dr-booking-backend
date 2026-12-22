@@ -93,6 +93,12 @@ public static class ErrorCodes
 
     /// <summary>The doctor is off the clinic's team: his row keeps the history, but he cannot go back on the public site.</summary>
     public const string DoctorNotOnClinic = "DOCTOR_NOT_ON_CLINIC";
+    /// <summary>
+    /// The patient's own list of favourite doctors is full. The row is not written, and the list is not shortened
+    /// silently: the patient is told the cap and removes one himself.
+    /// </summary>
+    public const string FavoritesFull = "FAVORITES_FULL";
+
     public const string BookingLimit = "BOOKING_LIMIT";
     public const string FeatureDisabled = "FEATURE_DISABLED";
 
@@ -252,6 +258,7 @@ public static class ErrorCodes
         [MemberHasAppointments] = new(409, "Appointments still booked", "لا تزال هناك مواعيد محجوزة", "This doctor still has appointments booked. Cancel or move them first.", "لا يزال لدى هذا الطبيب مواعيد محجوزة. ألغِها أو انقلها أولا."),
         [FamilyMemberHasAppointments] = new(409, "Upcoming booking still open", "لسه فيه حجز قادم", "This family member still has an upcoming booking. Cancel it first, then remove them.", "فرد العيلة ده لسه عنده حجز قادم. ألغِ الحجز الأول، وبعدها امسحه."),
         [DoctorNotOnClinic] = new(409, "Doctor is off the clinic", "الطبيب خارج العيادة", "This doctor is no longer on the clinic's team, so he cannot be published. Add him back to the clinic first.", "هذا الطبيب لم يعد ضمن فريق العيادة، لذلك لا يمكن نشره. أضفه إلى العيادة أولا."),
+        [FavoritesFull] = new(409, "Favourites list is full", "قائمة الأطباء المفضلين ممتلئة", "You can save up to 100 doctors. Remove one to save another.", "يمكنك حفظ 100 طبيب كحد أقصى. احذف أحد الأطباء لحفظ طبيب آخر."),
         [BookingLimit] = new(409, "Booking limit reached", "تم الوصول للحد الأقصى للحجوزات", "You have reached the booking limit. Cancel an upcoming booking or pick another day.", "وصلت للحد الأقصى للحجوزات. ألغِ حجزا قادما أو اختر يوما آخر."),
         [FeatureLocked] = new(409, "Switch set by the platform", "المفتاح مقفول من المنصة", "The platform set this switch for your clinic, so it cannot be changed from the clinic settings. Ask the platform admin to change it.", "المنصة هي اللي ظبطت المفتاح ده لعيادتك، فمش بيتغير من إعدادات العيادة. اطلب من مشرف المنصة تغييره."),
         [FeatureDisabled] = new(403, "Feature unavailable", "الخدمة غير متاحة", "This feature is turned off for this clinic. Please call the clinic.", "هذه الخدمة غير مفعلة لدى العيادة. من فضلك اتصل بالعيادة."),

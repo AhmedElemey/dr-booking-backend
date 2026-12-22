@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Moonlight.Api.Infrastructure.Migrations
 {
     [DbContext(typeof(MoonlightDbContext))]
-    [Migration("20261222222549_AddFavoriteDoctors")]
+    [Migration("20261222230343_AddFavoriteDoctors")]
     partial class AddFavoriteDoctors
     {
         /// <inheritdoc />
@@ -1689,9 +1689,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
                     b.HasIndex("DoctorId")
                         .HasDatabaseName("ix_favorite_doctors_doctor_id");
-
-                    b.HasIndex("PatientUserId")
-                        .HasDatabaseName("ix_favorite_doctors_patient_user_id");
 
                     b.HasIndex("PatientUserId", "DoctorId")
                         .IsUnique()

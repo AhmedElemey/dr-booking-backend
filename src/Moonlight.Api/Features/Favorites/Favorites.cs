@@ -26,6 +26,12 @@ public sealed record FavoriteDoctorDto(
 public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, Language lang, TimeProvider clock, FeatureService features)
 {
     /// <summary>
+    /// How many doctors one patient may keep. A list this long is already more than anyone books from, and the cap is
+    /// what keeps a runaway client from writing rows nobody reads. Hidden favourites count: they still hold the slot.
+    /// </summary>
+    public const int MaxPerPatient = 100;
+
+    /// <summary>
     /// The caller's own favourites, newest first. A doctor who is no longer published (or whose clinic or account is
     /// closed) stays in the table but is not returned, so the list never shows a doctor nobody can book.
     /// </summary>
@@ -76,6 +82,12 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
         var favorite = await db.FavoriteDoctors.FirstOrDefaultAsync(f => f.PatientUserId == userId && f.DoctorId == doctorId, ct);
         if (favorite is null)
         {
+            // A doctor already saved is answered with its row, so the cap only counts a row that would be new.
+            if (await db.FavoriteDoctors.CountAsync(f => f.PatientUserId == userId, ct) >= MaxPerPatient)
+            {
+                throw new ApiException(ErrorCodes.FavoritesFull);
+            }
+
             favorite = new FavoriteDoctor { PatientUserId = userId, DoctorId = doctorId, CreatedAt = clock.GetUtcNow().UtcDateTime };
             db.FavoriteDoctors.Add(favorite);
             try

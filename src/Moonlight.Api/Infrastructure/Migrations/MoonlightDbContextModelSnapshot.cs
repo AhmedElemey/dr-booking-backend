@@ -2054,9 +2054,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasIndex("DoctorId")
                         .HasDatabaseName("ix_favorite_doctors_doctor_id");
 
-                    b.HasIndex("PatientUserId")
-                        .HasDatabaseName("ix_favorite_doctors_patient_user_id");
-
                     b.HasIndex("PatientUserId", "DoctorId")
                         .IsUnique()
                         .HasDatabaseName("ix_favorite_doctors_patient_user_id_doctor_id");
