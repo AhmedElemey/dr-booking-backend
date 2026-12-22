@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Moonlight.Api.Infrastructure.Migrations
 {
     [DbContext(typeof(MoonlightDbContext))]
-    [Migration("20261222230343_AddFavoriteDoctors")]
+    [Migration("20261222233352_AddFavoriteDoctors")]
     partial class AddFavoriteDoctors
     {
         /// <inheritdoc />
