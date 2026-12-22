@@ -53,7 +53,7 @@
     "features": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "favoriteDoctors", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "patientBlock", "clinicReports", "doctorLeave", "noShowRule", "followUpVisits", "partialRefund", "paymentReceipts", "doctorVerification", "clinicFinance", "customPermissions", "labOrders", "patientImport", "inventory", "dentalPlans", "dentalInstallments", "treatmentPlanDiscount", "dentalChart", "cashClose", "clinicQrCode", "prescriptionTemplates", "doctorCalendarSync"],
+      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "favoriteDoctors", "referralSource", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "patientBlock", "clinicReports", "doctorLeave", "noShowRule", "followUpVisits", "partialRefund", "paymentReceipts", "doctorVerification", "clinicFinance", "customPermissions", "labOrders", "patientImport", "inventory", "dentalPlans", "dentalInstallments", "treatmentPlanDiscount", "dentalChart", "cashClose", "clinicQrCode", "prescriptionTemplates", "doctorCalendarSync"],
       "properties": {
         "mobileApp": { "type": "boolean" },
         "website": { "type": "boolean" },
@@ -75,6 +75,7 @@
         "patientRecords": { "type": "boolean" },
         "reviews": { "type": "boolean" },
         "favoriteDoctors": { "type": "boolean" },
+        "referralSource": { "type": "boolean" },
         "promotions": { "type": "boolean" },
         "recallCampaigns": { "type": "boolean" },
         "reports": { "type": "boolean" },
