@@ -131,6 +131,9 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
     public DbSet<ToothEntry> ToothEntries => Set<ToothEntry>();
 
     public DbSet<CashClose> CashCloses => Set<CashClose>();
+    public DbSet<PrescriptionTemplate> PrescriptionTemplates => Set<PrescriptionTemplate>();
+
+    public DbSet<PrescriptionTemplateItem> PrescriptionTemplateItems => Set<PrescriptionTemplateItem>();
 
     public DbSet<Review> Reviews => Set<Review>();
 
@@ -945,6 +948,25 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<Clinic>().WithMany().HasForeignKey(c => c.ClinicId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(c => c.ClosedByUserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(c => c.SupersededByUserId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<PrescriptionTemplate>(e =>
+        {
+            e.Property(t => t.Name).HasMaxLength(200);
+            // One name per doctor inside one clinic, which is what the create and the edit check before they write.
+            e.HasIndex(t => new { t.ClinicId, t.DoctorId, t.Name }).IsUnique().HasDatabaseName("ux_prescription_templates_clinic_doctor_name");
+            e.HasOne<Clinic>().WithMany().HasForeignKey(t => t.ClinicId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Doctor>().WithMany().HasForeignKey(t => t.DoctorId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(t => t.CreatedBy).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PrescriptionTemplateItem>(e =>
+        {
+            e.Property(i => i.Drug).HasMaxLength(200);
+            e.Property(i => i.Dose).HasMaxLength(100);
+            e.Property(i => i.Frequency).HasMaxLength(100);
+            e.Property(i => i.Duration).HasMaxLength(100);
+            e.Property(i => i.Instructions).HasMaxLength(500);
+            e.HasIndex(i => new { i.TemplateId, i.SortOrder });
+            e.HasOne<PrescriptionTemplate>().WithMany(t => t.Items).HasForeignKey(i => i.TemplateId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<Review>(e =>

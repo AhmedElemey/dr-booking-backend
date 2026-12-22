@@ -78,6 +78,10 @@ public static class FeatureKeys
     // Closing the day's cash box: the drawer counted against what the system expected. Off unless the clinic asks for it;
     // while it is off the screen is hidden and the endpoints answer FEATURE_DISABLED (Ahmed, Dec 22, 2026).
     public const string CashClose = "cashClose";
+    // The doctor's own prescription templates: the drug lines he repeats, saved so one tap adds them to a prescription.
+    // Off unless the clinic asks for it: while it is off the screen is hidden and the endpoints answer FEATURE_DISABLED
+    // (Ahmed, Dec 22, 2026).
+    public const string PrescriptionTemplates = "prescriptionTemplates";
 
     // The clinic's own money: expenses and the money-out view. A clinic's books are its own, so this is not a platform key.
     public const string ClinicFinance = "clinicFinance";
@@ -158,6 +162,7 @@ public static class FeatureKeys
         DentalChart,
         CashClose,
         ClinicQrCode,
+        PrescriptionTemplates,
     ];
 }
 
