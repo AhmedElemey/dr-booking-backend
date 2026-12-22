@@ -251,7 +251,12 @@ public sealed partial class PlatformCouponAdminService(MoonlightDbContext db, Cu
             .AnyAsync(c => c.Code == code && (excludeId == null || c.Id != excludeId), ct);
         if (taken)
         {
-            throw new ApiException(ErrorCodes.CouponCodeTaken);
+            // The console puts the reason under the field that carries it, so the conflict names the field as well as its
+            // own code: a bare 409 left the supervisor with a generic toast and no idea which box to change.
+            throw new ApiException(ErrorCodes.CouponCodeTaken, errors: new Dictionary<string, string[]>
+            {
+                ["code"] = ["This code is already in use."],
+            });
         }
 
         var errors = new ValidationErrors()

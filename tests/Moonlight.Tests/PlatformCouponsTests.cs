@@ -212,4 +212,52 @@ public class PlatformCouponsTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(1, report.Body.GetProperty("redemptions").GetInt32());
         Assert.Equal(Math.Round((Service.PriceEgp ?? 0m) * 0.10m, 2, MidpointRounding.AwayFromZero), report.Body.GetProperty("discountEgp").GetDecimal());
     }
+
+    [Fact]
+    public async Task A_code_already_in_use_is_refused_on_the_code_field_so_the_console_can_show_it()
+    {
+        Enable(FeatureKeys.Promotions);
+        await NewPlatformCouponAsync("FIELDCODE");
+        var console = await ConsoleAsync();
+
+        var refused = await console.PostAsync("/api/v1/console/platform-coupons", Body("FIELDCODE"));
+
+        // The conflict keeps its own code, but it also names the field: the console puts the reason under the input named
+        // by the key, and a bare 409 left the supervisor with a generic toast (Ahmed, Dec 22, 2026).
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("COUPON_CODE_TAKEN", refused.Body.GetProperty("code").GetString());
+        Assert.Contains("already in use", refused.Body.GetProperty("errors").GetProperty("code")[0].GetString()!);
+    }
+
+    [Fact]
+    public async Task A_coupon_whose_dates_run_backwards_is_refused_on_the_date_field()
+    {
+        Enable(FeatureKeys.Promotions);
+        var console = await ConsoleAsync();
+        var today = ClinicTime.LocalDate(Now, Cairo);
+
+        var refused = await console.PostAsync("/api/v1/console/platform-coupons", Body("BACKWARDS", b =>
+        {
+            b["validFrom"] = today.ToString("yyyy-MM-dd");
+            b["validTo"] = today.AddDays(-3).ToString("yyyy-MM-dd");
+        }));
+
+        Assert.Equal(400, refused.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", refused.Body.GetProperty("code").GetString());
+        Assert.Contains("must not be before", refused.Body.GetProperty("errors").GetProperty("validTo")[0].GetString()!);
+    }
+
+    [Fact]
+    public async Task A_settlement_range_that_ends_before_it_starts_is_refused_on_the_to_field()
+    {
+        var console = await ConsoleAsync();
+        var today = ClinicTime.LocalDate(Now, Cairo);
+
+        var refused = await console.GetAsync(
+            $"/api/v1/console/platform-coupons/settlement?from={today:yyyy-MM-dd}&to={today.AddDays(-1):yyyy-MM-dd}");
+
+        Assert.Equal(400, refused.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", refused.Body.GetProperty("code").GetString());
+        Assert.Contains("must not be before", refused.Body.GetProperty("errors").GetProperty("to")[0].GetString()!);
+    }
 }
