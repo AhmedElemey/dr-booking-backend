@@ -13,18 +13,16 @@ public class DueBackTests(PostgresFixture db) : Phase2TestBase(db)
 {
     protected override bool IsolatedDatabase => true;
 
+    private int _slotMinutes;
+
+    /// <summary>
+    /// Books a slot and then moves it to the time the test wants. A past slot cannot be booked at all (the patient's own
+    /// call answers 409), so every booking is made in the future on its own minute and moved afterwards.
+    /// </summary>
     private async Task<Guid> BookAsync(TimeSpan fromNow, Session? patient = null)
     {
         patient ??= await World.NewPatientAsync();
-        var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = (await SlotAsync(fromNow)).Id });
-        Assert.Equal(201, booked.StatusCode);
-        return booked.Id;
-    }
-
-    /// <summary>Books a slot and then moves it into the past, which the patient's own booking call would refuse.</summary>
-    private async Task<Guid> BookInThePastAsync(TimeSpan fromNow, Session patient)
-    {
-        var slot = await SlotAsync(TimeSpan.FromDays(5));
+        var slot = await SlotAsync(TimeSpan.FromDays(30).Add(TimeSpan.FromMinutes(_slotMinutes += 30)));
         var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id });
         Assert.Equal(201, booked.StatusCode);
         await SetAsync(async d =>
@@ -151,7 +149,7 @@ public class DueBackTests(PostgresFixture db) : Phase2TestBase(db)
         var visit = await BookAsync(TimeSpan.FromDays(-2), patient);
         await SetFollowUpAsync(visit, -1);
         // The patient was in yesterday, before the due date: that does not answer today's follow-up.
-        await BookInThePastAsync(TimeSpan.FromDays(-1), patient);
+        await BookAsync(TimeSpan.FromDays(-1), patient);
 
         Assert.Single(await ListedAsync());
     }
