@@ -62,6 +62,61 @@ public class CashCloseTests(PostgresFixture db) : Phase2TestBase(db)
             return (payment.Id, row?.Id ?? Guid.Empty);
         });
 
+    private Task<(Guid PlanId, Guid InstallmentId)> SeedPlanAsync(Guid patientUserId, decimal amount) =>
+        World.WithDbAsync(async d =>
+        {
+            var plan = new TreatmentPlan
+            {
+                ClinicId = Clinic.Id,
+                PatientUserId = patientUserId,
+                DoctorId = Doctor.Id,
+                Title = "خطة",
+                Status = TreatmentPlanStatus.Active,
+                CreatedByUserId = ClinicAdmin.User!.Id,
+                CreatedAt = Now,
+                UpdatedAt = Now,
+            };
+            var installment = new TreatmentPlanInstallment
+            {
+                ClinicId = Clinic.Id,
+                PlanId = plan.Id,
+                SortOrder = 0,
+                AmountEgp = amount,
+                DueOn = DateOnly.FromDateTime(Now),
+                CreatedAt = Now,
+                UpdatedAt = Now,
+            };
+            plan.Installments.Add(installment);
+            d.TreatmentPlans.Add(plan);
+            await d.SaveChangesAsync();
+            return (plan.Id, installment.Id);
+        });
+
+    // Claude's review of F7.1: a plan payment taken at 23:30 UTC is already the next day in Cairo, and the cash close
+    // counts the drawer by the clinic's day. Before this it was dated by the UTC date and landed on the previous day.
+    [Fact]
+    public async Task A_plan_payment_at_half_past_eleven_utc_counts_on_the_clinic_day()
+    {
+        Enable(FeatureKeys.CashClose);
+        var (_, patient, _) = await CompletedVisitAsync();
+        var (planId, installmentId) = await SeedPlanAsync(patient.User!.Id, 300m);
+
+        Factory.Clock.Set(new DateTimeOffset(2026, 12, 22, 23, 30, 0, TimeSpan.Zero));
+        var paid = await ClinicAdmin.PostAsync(
+            $"/api/v1/dashboard/treatment-plans/{planId}/installments/{installmentId}/payments",
+            new { amountEgp = 300m, method = "Cash" });
+        Assert.Equal(200, paid.StatusCode);
+
+        var paidOn = await World.WithDbAsync(d => d.TreatmentPlanPayments
+            .Where(p => p.InstallmentId == installmentId).Select(p => p.PaidOn).FirstAsync());
+        Assert.Equal(new DateOnly(2026, 12, 23), paidOn);
+
+        var clinicDay = await ClinicAdmin.GetAsync($"{Url}?date=2026-12-23");
+        Assert.Equal(300m, clinicDay["figures"].GetProperty("planCashEgp").GetDecimal());
+        var utcDay = await ClinicAdmin.GetAsync($"{Url}?date=2026-12-22");
+        Assert.Equal(0m, utcDay["figures"].GetProperty("planCashEgp").GetDecimal());
+    }
+
     [Fact]
     public async Task The_expected_cash_is_the_reports_cash_column_to_the_piaster()
     {
