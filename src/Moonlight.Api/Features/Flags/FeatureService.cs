@@ -56,6 +56,10 @@ public static class FeatureKeys
     // and the app show while they hold. Off unless the clinic asks for it, and the console opens it (Ahmed, Dec 21, 2026).
     public const string DoctorVerification = "doctorVerification";
 
+    // The clinic's own patient list: people it wrote down (an uploaded file, later by hand) next to the patients it has
+    // seen. Off unless the clinic asks for it; the roster never opens a medical file (Ahmed, Dec 22, 2026).
+    public const string PatientImport = "patientImport";
+
     // Dental labs: the work a clinic sends out. Off unless the clinic asks for it.
     public const string LabOrders = "labOrders";
 
@@ -146,6 +150,7 @@ public static class FeatureKeys
         ClinicFinance,
         CustomPermissions,
         LabOrders,
+        PatientImport,
         Inventory,
         DentalPlans,
         DentalInstallments,

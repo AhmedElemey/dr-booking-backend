@@ -59,6 +59,7 @@
     "clinicFinance": false,
     "clinicQrCode": false,
     "customPermissions": false,
+    "patientImport": false,
     "labOrders": false,
     "inventory": false,
     "dentalPlans": false,
