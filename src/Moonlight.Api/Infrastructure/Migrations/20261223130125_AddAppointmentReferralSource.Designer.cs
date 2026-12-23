@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Moonlight.Api.Infrastructure.Migrations
 {
     [DbContext(typeof(MoonlightDbContext))]
-    [Migration("20261223113553_AddAppointmentReferralSource")]
+    [Migration("20261223130125_AddAppointmentReferralSource")]
     partial class AddAppointmentReferralSource
     {
         /// <inheritdoc />
