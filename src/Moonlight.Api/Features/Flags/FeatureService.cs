@@ -24,6 +24,8 @@ public static class FeatureKeys
     public const string PatientRecords = "patientRecords";
     public const string Reviews = "reviews";
 
+    // The patient's own list of doctors (F9). On for the whole platform (Ahmed, Dec 23, 2026); a clinic may still turn it
+    // off, which stops new saves of its doctors and leaves the patient's list and removal working.
     public const string FavoriteDoctors = "favoriteDoctors";
     // «كيف عرفت بنا» at booking, and the report that counts the answers (F10). Off unless the clinic asks for it: while
     // it is off the pickers stay hidden and an answer that still arrives is dropped, never refused, because a booking

@@ -34,6 +34,8 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
     /// <summary>
     /// The caller's own favourites, newest first. A doctor who is no longer published (or whose clinic or account is
     /// closed) stays in the table but is not returned, so the list never shows a doctor nobody can book.
+    /// The clinic's switch does not filter it: a clinic that turns favourites off stops new saves, while a doctor already
+    /// saved stays in sight, so the patient can still book him or remove him.
     /// </summary>
     public async Task<List<FavoriteDoctorDto>> ListAsync(CancellationToken ct)
     {
@@ -49,7 +51,7 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
 
         var doctors = await DoctorsAsync(rows.Select(f => f.DoctorId).ToList(), ct);
         return rows
-            .Where(f => doctors.TryGetValue(f.DoctorId, out var d) && IsBookable(d) && SavesAllowed(d))
+            .Where(f => doctors.TryGetValue(f.DoctorId, out var d) && IsBookable(d))
             .Select(f => ToDto(f, doctors[f.DoctorId]))
             .ToList();
     }
@@ -67,7 +69,7 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
 
     private static bool IsBookable(Doctor d) => d.IsPublished && d.Clinic is { IsActive: true } && d.User is { IsActive: true };
 
-    /// <summary>The doctor's own clinic allows its patients to save its doctors. Every path asks with the doctor's clinic id.</summary>
+    /// <summary>The doctor's own clinic allows its patients to save its doctors. Only a new save asks, and it asks with the doctor's clinic id.</summary>
     private bool SavesAllowed(Doctor d) => features.IsEnabled(FeatureKeys.FavoriteDoctors, d.ClinicId);
 
     /// <summary>Saving a doctor twice is one row, not an error: the second call answers with the row that is already there.</summary>
@@ -150,8 +152,8 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
 [Authorize(Roles = Roles.Patient)]
 // No class-level [RequireFeature] here: that filter answers from the deployment default, which on a multi-clinic
 // platform is not any clinic's answer. It was the actual cause of B17 - the route refused with FEATURE_DISABLED before
-// the action ran, even for a clinic that had the switch on. The service asks per doctor, by his clinic, and the removal
-// is never gated so a patient can always clear a saved doctor.
+// the action ran, even for a clinic that had the switch on. The service asks the doctor's own clinic on a save; the list
+// and the removal are never gated, so a patient always sees what he saved and can always clear it.
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]

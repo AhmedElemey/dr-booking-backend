@@ -30,7 +30,7 @@
     "workingHoursTemplates": false,
     "patientRecords": false,
     "reviews": false,
-    "favoriteDoctors": false,
+    "favoriteDoctors": true,
     "referralSource": false,
     "promotions": false,
     "recallCampaigns": false,
