@@ -20,6 +20,10 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
         ["Calendar:RedirectUri"] = "https://api.test/api/v1/dashboard/calendar/callback",
     };
 
+    // The pusher claims every clinic's rows, so these tests need a database of their own: on the shared one they would
+    // send the rows another test class left behind.
+    protected override bool IsolatedDatabase => true;
+
     private readonly FakeGoogleCalendarClient _google = new();
 
     protected override Action<IServiceCollection>? ConfigureServices => services =>
