@@ -40,6 +40,9 @@ public sealed class CalendarOptions
     /// <summary>Where a given-up grant is revoked, so disconnecting really ends it at Google and not only here.</summary>
     public string RevocationEndpoint { get; set; } = "https://oauth2.googleapis.com/revoke";
 
+    /// <summary>Google Calendar's own API root, where the doctor's calendar and its events live.</summary>
+    public string CalendarApiBase { get; set; } = "https://www.googleapis.com/calendar/v3";
+
     /// <summary>
     /// <c>calendar.app.created</c> rather than <c>calendar.events</c>: the design is one calendar we create, called
     /// "Dr-booking", and this scope reaches exactly that calendar and nothing else in the doctor's Google account.

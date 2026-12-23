@@ -192,6 +192,7 @@ public static class ServiceRegistration
         // A test swaps the interface for a fake; nothing here calls Google until a code is exchanged.
         services.AddSingleton<CalendarSecretProtector>();
         services.AddScoped<DoctorCalendarService>();
+        services.AddScoped<DoctorCalendarQueue>();
         services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(20));
 
         AddPhase2Providers(services, configuration, environment);

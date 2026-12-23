@@ -79,6 +79,102 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<DoctorCalendarConnection> DoctorCalendarConnections => Set<DoctorCalendarConnection>();
 
+    public DbSet<DoctorCalendarOutbox> DoctorCalendarOutbox => Set<DoctorCalendarOutbox>();
+
+    /// <summary>
+    /// A booking, a move or a cancellation queues its calendar write here, in the same save as the appointment itself,
+    /// so Google is never called while a patient waits and a broken calendar can never fail a booking. Nothing is queued
+    /// when the doctor has no live connection, and a row that has not gone out yet is reused, so a visit moved twice in
+    /// a minute is one write rather than three.
+    /// </summary>
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        var pending = CollectCalendarWrites();
+        var written = await base.SaveChangesAsync(cancellationToken);
+        if (pending.Count > 0 && await QueueCalendarWritesAsync(pending, cancellationToken) > 0)
+        {
+            await base.SaveChangesAsync(cancellationToken);
+        }
+
+        return written;
+    }
+
+    private sealed record PendingCalendarWrite(Guid AppointmentId, DoctorCalendarEventKind Kind);
+
+    // Read before the save, because afterwards every entry is Unchanged and the move or the cancellation is invisible.
+    private List<PendingCalendarWrite> CollectCalendarWrites()
+    {
+        var writes = new List<PendingCalendarWrite>();
+        foreach (var entry in ChangeTracker.Entries<Appointment>())
+        {
+            if (entry.State == EntityState.Added)
+            {
+                writes.Add(new PendingCalendarWrite(entry.Entity.Id, DoctorCalendarEventKind.Upsert));
+            }
+            else if (entry.State == EntityState.Modified)
+            {
+                var cancelled = entry.Entity.Status == AppointmentStatus.Cancelled;
+                var moved = entry.Property(a => a.SlotId).IsModified;
+                if (cancelled || moved)
+                {
+                    writes.Add(new PendingCalendarWrite(
+                        entry.Entity.Id,
+                        cancelled ? DoctorCalendarEventKind.Delete : DoctorCalendarEventKind.Upsert));
+                }
+            }
+        }
+
+        return writes;
+    }
+
+    private async Task<int> QueueCalendarWritesAsync(List<PendingCalendarWrite> pending, CancellationToken ct)
+    {
+        var ids = pending.Select(p => p.AppointmentId).Distinct().ToList();
+        var visits = await Appointments.AsNoTracking()
+            .Where(a => ids.Contains(a.Id))
+            .Select(a => new { a.Id, a.ClinicId, DoctorId = a.Slot!.DoctorId })
+            .ToListAsync(ct);
+        var now = DateTime.UtcNow;
+        var queued = 0;
+        foreach (var write in pending)
+        {
+            var visit = visits.FirstOrDefault(v => v.Id == write.AppointmentId);
+            if (visit is null)
+            {
+                continue;
+            }
+
+            var connected = await DoctorCalendarConnections
+                .AnyAsync(c => c.ClinicId == visit.ClinicId && c.DoctorId == visit.DoctorId && c.SyncEnabled, ct);
+            if (!connected)
+            {
+                continue;
+            }
+
+            var row = await DoctorCalendarOutbox
+                .FirstOrDefaultAsync(r => r.AppointmentId == write.AppointmentId && r.SentAt == null, ct);
+            if (row is null)
+            {
+                row = new DoctorCalendarOutbox
+                {
+                    ClinicId = visit.ClinicId,
+                    DoctorId = visit.DoctorId,
+                    AppointmentId = write.AppointmentId,
+                    CreatedAt = now,
+                };
+                DoctorCalendarOutbox.Add(row);
+            }
+
+            row.Kind = write.Kind;
+            row.Attempts = 0;
+            row.NextAttemptAt = now;
+            row.LastError = null;
+            queued++;
+        }
+
+        return queued;
+    }
+
     public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
 
     public DbSet<WorkSchedule> WorkSchedules => Set<WorkSchedule>();
@@ -771,6 +867,18 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.ToTable(t => t.HasCheckConstraint("ck_doctor_leaves_range", "to_date >= from_date"));
         });
 
+        modelBuilder.Entity<DoctorCalendarOutbox>(e =>
+        {
+            e.Property(r => r.Kind).HasConversion<string>().HasMaxLength(20);
+            e.Property(r => r.EventId).HasMaxLength(200);
+            e.Property(r => r.LastError).HasMaxLength(300);
+            // The pusher's own read: the rows that are due, oldest first.
+            e.HasIndex(r => new { r.SentAt, r.NextAttemptAt });
+            e.HasIndex(r => r.AppointmentId);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(r => r.ClinicId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Doctor>().WithMany().HasForeignKey(r => r.DoctorId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<DoctorCalendarConnection>(e =>
         {
             e.Property(c => c.GoogleSubject).HasMaxLength(100);
@@ -1129,6 +1237,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<ClinicHoliday>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<DoctorLeave>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<DoctorCalendarConnection>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<DoctorCalendarOutbox>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WorkingHoursTemplate>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Doctor>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Service>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);

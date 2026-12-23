@@ -108,6 +108,9 @@ public static class ErrorCodes
 
     /// <summary>Google refused the authorization code, so nothing was stored and the connection did not happen.</summary>
     public const string CalendarExchangeFailed = "CALENDAR_EXCHANGE_FAILED";
+
+    /// <summary>Google did not accept a calendar write. The booking is untouched: the write is retried from its own row.</summary>
+    public const string CalendarSyncFailed = "CALENDAR_SYNC_FAILED";
     public const string FeatureLocked = "FEATURE_LOCKED";
 
     /// <summary>
@@ -318,6 +321,7 @@ public static class ErrorCodes
         [ReceiptNotAvailable] = new(409, "No receipt for this payment", "لا يمكن إصدار إيصال لهذه الدفعة", "Only money the clinic actually took has a receipt. A payment that is pending, failed or cancelled, and a cancelled plan payment, have none.", "لا يمكن إصدار إيصال لدفعة لم تُحصَّل."),
         [PlanHasDiscount] = new(409, "Plan has a discount", "على الخطة خصم مطبّق", "The plan's lines cannot change while it carries a discount. Clear the discount first, change the lines, then apply it again.", "لا يمكن تعديل بنود الخطة وعليها خصم. أزل الخصم أولًا، ثم عدّل البنود، ثم طبّق الخصم من جديد."),
         [CalendarNotConfigured] = new(409, "Calendar is not set up", "تقويم جوجل مش متظبط", "The doctor's Google Calendar is not set up on this server yet: the platform admin has to add the Google OAuth client first.", "تقويم جوجل للدكتور لسه مش متظبط على السيرفر: لازم مشرف المنصة يضيف بيانات Google OAuth الأول."),
+        [CalendarSyncFailed] = new(502, "Calendar write failed", "الكتابة في التقويم فشلت", "Google did not accept the calendar write. It is retried on its own and the booking is unaffected.", "جوجل ما قبلش الكتابة في التقويم. بيتم إعادة المحاولة لوحده، والحجز ما اتأثرش."),
         [CalendarExchangeFailed] = new(502, "Google refused the connection", "جوجل رفض الربط", "Google did not accept this connection. Start it again from the doctor's page.", "جوجل ما قبلش الربط ده. ابدأه من صفحة الدكتور تاني."),
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
         [MethodNotAllowed] = new(405, "Method not allowed", "العملية غير متاحة", "This operation is not available at this address.", "هذه العملية غير متاحة على هذا العنوان."),

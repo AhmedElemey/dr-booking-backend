@@ -38,6 +38,65 @@ public sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
         return Task.CompletedTask;
     }
 
+    /// <summary>The calendars created, in order, by the name the queue asked for.</summary>
+    public List<string> Calendars { get; } = [];
+
+    /// <summary>Every event created, as the exact draft that went out. The privacy test reads these.</summary>
+    public List<CalendarEventDraft> Created { get; } = [];
+
+    /// <summary>Every event moved, with the id that was moved.</summary>
+    public List<(string EventId, CalendarEventDraft Draft)> Updated { get; } = [];
+
+    /// <summary>Every event deleted, by id.</summary>
+    public List<string> Deleted { get; } = [];
+
+    /// <summary>When set, every calendar write fails the way a Google outage would.</summary>
+    public bool FailWrites { get; set; }
+
+    /// <summary>When set, Google says the grant is gone (invalid_grant).</summary>
+    public bool Revoked { get; set; }
+
+    public Task<string> EnsureCalendarAsync(string refreshToken, string calendarName, CancellationToken ct = default)
+    {
+        Guard();
+        Calendars.Add(calendarName);
+        return Task.FromResult($"calendar-{Calendars.Count}");
+    }
+
+    public Task<string> CreateEventAsync(string refreshToken, string calendarId, CalendarEventDraft draft, CancellationToken ct = default)
+    {
+        Guard();
+        Created.Add(draft);
+        return Task.FromResult($"event-{Created.Count}");
+    }
+
+    public Task<string> UpdateEventAsync(string refreshToken, string calendarId, string eventId, CalendarEventDraft draft, CancellationToken ct = default)
+    {
+        Guard();
+        Updated.Add((eventId, draft));
+        return Task.FromResult(eventId);
+    }
+
+    public Task DeleteEventAsync(string refreshToken, string calendarId, string eventId, CancellationToken ct = default)
+    {
+        Guard();
+        Deleted.Add(eventId);
+        return Task.CompletedTask;
+    }
+
+    private void Guard()
+    {
+        if (Revoked)
+        {
+            throw new GoogleRevokedException("Google revoked the calendar grant.");
+        }
+
+        if (FailWrites)
+        {
+            throw new ApiException(ErrorCodes.CalendarSyncFailed, "Google did not accept the calendar write.") { StatusOverride = 502 };
+        }
+    }
+
     public Task<GoogleTokenResult> ExchangeCodeAsync(string code, string redirectUri, CancellationToken ct = default)
     {
         Calls++;
