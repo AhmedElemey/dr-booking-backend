@@ -24,6 +24,9 @@ public sealed record PermissionDefinition(
 public static class PermissionKeys
 {
     public const string PatientsView = "patients.view";
+    // The patient's own number, apart from opening the file: the WhatsApp reminder reads it, and the owner may let a
+    // member open the file without handing the number over (Ahmed, Dec 23, 2026, F1).
+    public const string PatientsPhone = "patients.phone";
     public const string MedicalInfoEdit = "medicalInfo.edit";
     public const string RecordsWrite = "records.write";
     public const string AccessLogView = "accessLog.view";
@@ -58,6 +61,12 @@ public static class PermissionCatalog
     [
         new(PermissionKeys.PatientsView, "patients", "عرض المرضى", "View patients",
             "فتح قائمة المرضى وملف المريض.", "Open the patient list and a patient's page.", true, true),
+        // The number is its own key, not part of patients.view: the reminder is the only thing that needs it, so the
+        // owner can keep the file open and the number away (Ahmed, Dec 23, 2026, F1). Both roles hold it by default and
+        // the admin always does, so a clinic that never opens the permissions screen sees exactly what it sees today;
+        // the server withholds the number itself, the screen does not hide it.
+        new(PermissionKeys.PatientsPhone, "patients", "عرض رقم المريض", "View the patient's number",
+            "عرض رقم تليفون المريض وزرار تذكير الواتساب.", "See the patient's phone number and the WhatsApp reminder button.", true, true),
         new(PermissionKeys.MedicalInfoEdit, "records", "تعديل البيانات الطبية", "Edit medical info",
             "حفظ فصيلة الدم والحساسية والحالات المزمنة في ملف المريض.", "Save blood type, allergies and chronic conditions on the patient's file.", true, true),
         new(PermissionKeys.RecordsWrite, "records", "كتابة سجل طبي", "Write record entries",

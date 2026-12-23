@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Infrastructure;
 
@@ -18,7 +19,7 @@ public sealed record PatientBalanceDto(Guid UserId, string FullName, string Phon
 /// remaining is the difference, and it goes below zero when a patient paid more than the clinic charged. The chart's
 /// priced procedures join the total when item 3 lands.
 /// </summary>
-public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope scope, CurrentUser current)
+public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, PermissionService permissions)
 {
     public async Task<(List<PatientBalanceDto> Items, int Total)> ListAsync(string? search, bool onlyOwing, PageRequest page, CancellationToken ct)
     {
@@ -139,20 +140,26 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
             .Select(u => new { u.Id, u.FullName, u.Phone, u.IsActive })
             .ToListAsync(ct);
 
-        IEnumerable<PatientBalanceDto> rows = users.Select(u =>
-        {
-            var total = totals.GetValueOrDefault(u.Id);
-            var paidEgp = paid.GetValueOrDefault(u.Id);
-            // A deactivated account's phone is scrubbed the same way the patients list scrubs it.
-            var phone = !u.IsActive && u.Phone.StartsWith('~') ? "" : u.Phone;
-            return new PatientBalanceDto(u.Id, u.FullName ?? "", phone, total, paidEgp, total - paidEgp);
-        });
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            var term = search.Trim();
-            rows = rows.Where(r => r.FullName.Contains(term, StringComparison.OrdinalIgnoreCase) || r.Phone.Contains(term, StringComparison.OrdinalIgnoreCase));
-        }
+        // F1: the number only for a caller the clinic gave patients.phone, and the search may not spell out a number the
+        // caller may not read: a complete normalised number still finds the patient, a fragment matches names only
+        // (Claude's review, Dec 23, 2026).
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
+        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        var wholeNumber = term is not null && !phoneVisible && PhoneNumber.TryNormalize(term, out var e164) ? e164 : null;
+        IEnumerable<PatientBalanceDto> rows = users
+            .Where(u => term is null
+                || (u.FullName ?? "").Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (phoneVisible
+                    ? u.Phone.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    : wholeNumber is not null && u.Phone == wholeNumber))
+            .Select(u =>
+            {
+                var total = totals.GetValueOrDefault(u.Id);
+                var paidEgp = paid.GetValueOrDefault(u.Id);
+                // A deactivated account's phone is scrubbed the same way the patients list scrubs it.
+                var phone = PatientPhoneField.For(u.Phone, u.IsActive, phoneVisible);
+                return new PatientBalanceDto(u.Id, u.FullName ?? "", phone, total, paidEgp, total - paidEgp);
+            });
 
         if (onlyOwing)
         {

@@ -10,6 +10,7 @@ using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Team;
 using Moonlight.Api.Infrastructure;
 
@@ -73,6 +74,7 @@ public sealed class PatientBlockService(
     CurrentUser current,
     DashboardScope scope,
     AppointmentService appointments,
+    PermissionService permissions,
     TimeProvider clock)
 {
     // The unique index that keeps one row per patient per clinic; a second block racing the first hits it.
@@ -113,6 +115,7 @@ public sealed class PatientBlockService(
             .Select(g => new { PatientUserId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.PatientUserId, x => x.Count, ct);
 
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         return blocks.Select(b =>
         {
             patients.TryGetValue(b.PatientUserId, out var patient);
@@ -120,7 +123,7 @@ public sealed class PatientBlockService(
             return new BlockedPatientDto(
                 b.PatientUserId,
                 patient?.FullName,
-                PhoneOf(patient?.Phone, patient?.IsActive ?? true),
+                PatientPhoneField.For(patient?.Phone, patient?.IsActive ?? true, phoneVisible),
                 b.Reason,
                 b.Source,
                 b.BlockedByUserId,
@@ -212,10 +215,11 @@ public sealed class PatientBlockService(
         }
 
         var patient = await db.Users.AsNoTracking().Where(u => u.Id == patientUserId).Select(u => new { u.FullName, u.Phone, u.IsActive }).FirstOrDefaultAsync(ct);
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         return new BlockedPatientDto(
             patientUserId,
             patient?.FullName,
-            PhoneOf(patient?.Phone, patient?.IsActive ?? true),
+            PatientPhoneField.For(patient?.Phone, patient?.IsActive ?? true, phoneVisible),
             block.Reason,
             block.Source,
             block.BlockedByUserId,
@@ -330,9 +334,6 @@ public sealed class PatientBlockService(
     private async Task<string?> ActorNameAsync(Guid? userId, CancellationToken ct) =>
         userId is { } id ? await db.Users.AsNoTracking().Where(u => u.Id == id).Select(u => u.FullName).FirstOrDefaultAsync(ct) : null;
 
-    // A deleted account keeps its row under a masked phone: the dashboard never shows that mask as a number.
-    private static string PhoneOf(string? phone, bool isActive) =>
-        phone is null ? "" : !isActive && phone.StartsWith('~') ? "" : phone;
 }
 
 [ApiController]

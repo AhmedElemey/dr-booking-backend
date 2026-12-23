@@ -9,6 +9,7 @@ using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Notifications;
@@ -32,7 +33,7 @@ public sealed record OutboundMessageDto(
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
-public class DashboardMessagesController(MoonlightDbContext db, CurrentUser current, DashboardScope scope) : ControllerBase
+public class DashboardMessagesController(MoonlightDbContext db, CurrentUser current, DashboardScope scope, PermissionService permissions) : ControllerBase
 {
     /// <summary>Outbox: every push, SMS and WhatsApp message the system sent, newest first. Staff see their clinic's messages, the platform admin sees all. <c>from</c>/<c>to</c> are clinic-local dates.</summary>
     [HttpGet]
@@ -69,10 +70,15 @@ public class DashboardMessagesController(MoonlightDbContext db, CurrentUser curr
             query = query.Where(m => m.CreatedAt < end);
         }
 
+        // F1: the outbox names who each message went to, and for a patient that is their number. It is withheld like
+        // every other patient number from a caller who does not hold patients.phone (Claude's review, Dec 23, 2026).
+        // The platform admin has no clinic to resolve a clinic's permission against, and reads the platform's own outbox.
+        var phoneVisible = current.Role == UserRole.PlatformAdmin
+            || await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         return await query.OrderByDescending(m => m.CreatedAt).ThenBy(m => m.Id).ToPagedAsync(
             request,
             rows => Task.FromResult<IReadOnlyList<OutboundMessageDto>>(rows.Select(m => new OutboundMessageDto(
-                m.Id, m.Channel, m.To, m.UserId, m.Kind, m.Body, m.Status, m.ProviderRef, m.Error, m.CreatedAt)).ToList()),
+                m.Id, m.Channel, phoneVisible ? m.To : "", m.UserId, m.Kind, m.Body, m.Status, m.ProviderRef, m.Error, m.CreatedAt)).ToList()),
             ct);
     }
 }

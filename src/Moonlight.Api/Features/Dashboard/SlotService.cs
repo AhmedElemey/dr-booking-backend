@@ -8,6 +8,7 @@ using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Holidays;
 using Moonlight.Api.Features.Leaves;
 using Moonlight.Api.Features.Me;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Templates;
 using Moonlight.Api.Features.WaitingList;
 using Moonlight.Api.Infrastructure;
@@ -21,7 +22,8 @@ public sealed class SlotService(
     TimeProvider clock,
     HolidayService holidays,
     DoctorLeaveService leaves,
-    WaitingListService waitingList)
+    WaitingListService waitingList,
+    PermissionService permissions)
 {
     public const int MaxCalendarDays = 31;
     public const int MaxDeleteRangeDays = SlotGenerator.MaxDays;
@@ -49,10 +51,12 @@ public sealed class SlotService(
             .Where(a => slotIds.Contains(a.SlotId) && a.Status != AppointmentStatus.Cancelled)
             .ToDictionaryAsync(a => a.SlotId, ct);
 
+        // F1: a reserved slot names the patient it holds, and the number only for a caller who may read it.
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         return slots.Select(x =>
         {
             appointments.TryGetValue(x.Id, out var appointment);
-            return ToDto(x, zone, appointment);
+            return ToDto(x, zone, appointment, phoneVisible);
         }).ToList();
     }
 
@@ -80,7 +84,7 @@ public sealed class SlotService(
         db.Slots.Add(slot);
         await SaveSlotsAsync(ct);
         await waitingList.NotifySlotsOpenedAsync(doctor.Id, [slot.StartsAt], ct);
-        return ToDto(slot, ClinicTime.FindZone(doctor.Clinic!.Timezone), null);
+        return ToDto(slot, ClinicTime.FindZone(doctor.Clinic!.Timezone), null, phoneVisible: false);
     }
 
     public async Task<BulkSlotsResultDto> BulkCreateAsync(Guid doctorId, BulkSlotsDto request, CancellationToken ct)
@@ -192,7 +196,7 @@ public sealed class SlotService(
 
         slot.Status = SlotStatus.Blocked;
         await db.SaveChangesAsync(ct);
-        return ToDto(slot, ClinicTime.FindZone(doctor.Clinic!.Timezone), null);
+        return ToDto(slot, ClinicTime.FindZone(doctor.Clinic!.Timezone), null, phoneVisible: false);
     }
 
     public async Task<ManagedSlotDto> UnblockAsync(Guid doctorId, Guid slotId, CancellationToken ct)
@@ -208,7 +212,7 @@ public sealed class SlotService(
         slot.Status = SlotStatus.Open;
         await db.SaveChangesAsync(ct);
         await waitingList.NotifySlotsOpenedAsync(doctor.Id, [slot.StartsAt], ct);
-        return ToDto(slot, ClinicTime.FindZone(doctor.Clinic!.Timezone), null);
+        return ToDto(slot, ClinicTime.FindZone(doctor.Clinic!.Timezone), null, phoneVisible: false);
     }
 
     public async Task DeleteAsync(Guid doctorId, Guid slotId, CancellationToken ct)
@@ -311,7 +315,7 @@ public sealed class SlotService(
         }
     }
 
-    private static ManagedSlotDto ToDto(Slot slot, TimeZoneInfo zone, Appointment? appointment)
+    private static ManagedSlotDto ToDto(Slot slot, TimeZoneInfo zone, Appointment? appointment, bool phoneVisible)
     {
         var offset = zone.GetUtcOffset(DateTime.SpecifyKind(slot.StartsAt, DateTimeKind.Utc));
         return new ManagedSlotDto(
@@ -323,6 +327,6 @@ public sealed class SlotService(
             slot.Status,
             appointment?.Id,
             appointment?.Patient?.FullName,
-            appointment?.Patient is { } user && !DeletedPatientHistory.IsAnonymous(user) ? user.Phone : null);
+            appointment?.Patient is { } user && !DeletedPatientHistory.IsAnonymous(user) && phoneVisible ? user.Phone : null);
     }
 }
