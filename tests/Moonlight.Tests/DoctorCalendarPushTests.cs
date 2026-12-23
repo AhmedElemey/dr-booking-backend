@@ -73,9 +73,28 @@ public class DoctorCalendarPushTests(PostgresFixture db) : Phase2TestBase(db, Ca
         Enable(FeatureKeys.DoctorCalendarSync);
         await ConnectAsync();
 
+        // A booking for a family member, with a note: every field a patient can fill in is set, so the assertion below
+        // has something real to look for in the event that reaches Google.
         var patient = await World.NewPatientAsync();
+        var member = await World.WithDbAsync(async d =>
+        {
+            var created = new FamilyMember
+            {
+                OwnerUserId = patient.User!.Id,
+                FullName = "سلمى عبد الله 4471",
+                Relation = FamilyRelation.Child,
+                CreatedAt = Now,
+            };
+            d.FamilyMembers.Add(created);
+            await d.SaveChangesAsync();
+            return created;
+        });
+        const string note = "ملاحظة سرية 9021";
+
         var slot = await SlotAsync(TimeSpan.FromHours(3));
-        var booked = await World.BookAsync(patient, slot);
+        var booking = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, familyMemberId = member.Id, patientNote = note });
+        Assert.Equal(201, booking.StatusCode);
+        var booked = booking.Id;
 
         // The booking itself never calls Google: one row waits, and the fake has seen nothing.
         var row = Assert.Single(await OutboxAsync(booked));
@@ -86,7 +105,7 @@ public class DoctorCalendarPushTests(PostgresFixture db) : Phase2TestBase(db, Ca
         await PushAsync(booked);
 
         var draft = Assert.Single(_google.Created);
-        Assert.Equal($"موعد كشف - {Clinic.NameAr}", draft.Summary);
+        Assert.Equal(Clinic.NameAr, draft.Summary);
         Assert.Equal(Clinic.AddressAr, draft.Location);
         Assert.Equal("", draft.Description);
 
@@ -95,6 +114,8 @@ public class DoctorCalendarPushTests(PostgresFixture db) : Phase2TestBase(db, Ca
         var body = $"{draft.Summary}|{draft.Location}|{draft.Description}|{draft.StartsAt:o}|{draft.EndsAt:o}";
         Assert.DoesNotContain(patient.User!.Phone, body);
         Assert.DoesNotContain(patient.User.FullName ?? "no-name-on-this-account", body);
+        Assert.DoesNotContain(member.FullName, body);
+        Assert.DoesNotContain(note, body);
         Assert.DoesNotContain(Service.NameAr, body);
         Assert.DoesNotContain(Service.NameEn, body);
 

@@ -83,6 +83,7 @@ public sealed class DoctorCalendarQueue(
             // The key changed under the stored token. The connection is broken and the doctor connects again.
             await BreakAsync(connection, "The calendar connection has to be made again.", ct);
             db.DoctorCalendarOutbox.Remove(row);
+            await db.SaveChangesAsync(ct);
             return true;
         }
 
@@ -133,6 +134,7 @@ public sealed class DoctorCalendarQueue(
             // rather than retried forever against a token that will never work again.
             await BreakAsync(connection, "Google refused the connection. Connect the calendar again.", ct);
             db.DoctorCalendarOutbox.Remove(row);
+            await db.SaveChangesAsync(ct);
             return true;
         }
         catch (Exception ex)
@@ -141,6 +143,9 @@ public sealed class DoctorCalendarQueue(
             row.LastError = ex is ApiException api ? api.Detail ?? api.Code : "Google could not be reached.";
             row.NextAttemptAt = Now.AddMinutes(BackoffMinutes(row.Attempts));
             logger.LogWarning(ex, "The calendar write for appointment {AppointmentId} failed (attempt {Attempts}).", row.AppointmentId, row.Attempts);
+            // The attempt count and the reason have to survive the request that failed, or the row retries forever and
+            // the doctor's page never says why.
+            await db.SaveChangesAsync(ct);
             return false;
         }
     }
@@ -162,7 +167,8 @@ public sealed class DoctorCalendarQueue(
         return $"Dr-booking - {name}";
     }
 
-    /// <summary>The event the booking makes: clinic name, clinic address, the visit's own time, and an empty description.</summary>
+    /// <summary>The event the booking makes: the clinic's name and nothing else, the clinic's address, the visit's own
+    /// time, and an empty description.</summary>
     private async Task<CalendarEventDraft> DraftAsync(Appointment appointment, CancellationToken ct)
     {
         var clinic = await db.Clinics.AsNoTracking().FirstAsync(c => c.Id == appointment.ClinicId, ct);
@@ -172,7 +178,7 @@ public sealed class DoctorCalendarQueue(
         var start = new DateTimeOffset(startLocal, zone.GetUtcOffset(startLocal));
         var end = new DateTimeOffset(endLocal, zone.GetUtcOffset(endLocal));
         return new CalendarEventDraft(
-            Summary: $"موعد كشف - {clinic.NameAr}",
+            Summary: clinic.NameAr,
             Location: clinic.AddressAr,
             Description: "",
             StartsAt: start,
