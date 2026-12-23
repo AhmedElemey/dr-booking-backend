@@ -77,26 +77,25 @@ public class DueBackTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
-    public async Task The_window_is_the_last_thirty_days_and_a_date_that_has_arrived()
+    public async Task The_window_takes_thirty_days_either_side_and_nothing_past_them()
     {
         Enable(FeatureKeys.FollowUpVisits);
-        var dueToday = await BookAsync(TimeSpan.FromDays(-1));
+        var insideFuture = await BookAsync(TimeSpan.FromDays(-1));
         var insidePast = await BookAsync(TimeSpan.FromDays(-2));
-        var tomorrow = await BookAsync(TimeSpan.FromDays(-3));
-        var tooOld = await BookAsync(TimeSpan.FromDays(-4));
-        await SetFollowUpAsync(dueToday, 0);
+        var outsideFuture = await BookAsync(TimeSpan.FromDays(-3));
+        var outsidePast = await BookAsync(TimeSpan.FromDays(-4));
+        await SetFollowUpAsync(insideFuture, 30);
         await SetFollowUpAsync(insidePast, -30);
-        await SetFollowUpAsync(tomorrow, 1);
-        await SetFollowUpAsync(tooOld, -31);
+        await SetFollowUpAsync(outsideFuture, 31);
+        await SetFollowUpAsync(outsidePast, -31);
 
         var listed = await ListedAsync();
         Assert.Equal(2, listed.Count);
+        Assert.Contains(listed, r => r.Id == insideFuture);
         Assert.Contains(listed, r => r.Id == insidePast);
-        Assert.Contains(listed, r => r.Id == dueToday);
-        // A date still to come is not the desk's work today.
-        Assert.DoesNotContain(listed, r => r.Id == tomorrow);
-        Assert.DoesNotContain(listed, r => r.Id == tooOld);
-        // Oldest first: the desk works the ones already late.
+        Assert.DoesNotContain(listed, r => r.Id == outsideFuture);
+        Assert.DoesNotContain(listed, r => r.Id == outsidePast);
+        // Overdue first: the desk works the ones already late, then the ones still to come.
         Assert.Equal(insidePast, listed[0].Id);
     }
 

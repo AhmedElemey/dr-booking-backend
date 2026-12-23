@@ -158,8 +158,9 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
     /// first, so the desk works the overdue ones before the ones still to come.
     /// </summary>
     /// <remarks>
-    /// Only dates that have arrived: a visit due back next week is not the desk's work today. A cancelled visit never
-    /// appears, whatever follow-up it carried before it was cancelled.
+    /// Both sides of today: the next 30 days, so the desk can book a patient before they are late, and the last 30, so
+    /// nobody who was missed is dropped. A cancelled visit never appears, whatever follow-up it carried before it was
+    /// cancelled.
     ///
     /// The "already booked" test is a clinic-local date comparison, and a local date cannot be compared to a UTC
     /// instant in SQL without the clinic's offset at that date (Cairo observes daylight saving), so the candidate rows
@@ -176,9 +177,9 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
         var zone = ClinicTime.FindZone(Clinic.DefaultTimezone);
         var today = ClinicTime.LocalDate(clock.GetUtcNow().UtcDateTime, zone);
         var windowStart = today.AddDays(-30);
+        var windowEnd = today.AddDays(30);
         var rows = await scope.Appointments().AsNoTracking()
-            // The date has to have arrived: today counts, tomorrow does not.
-            .Where(a => a.FollowUpOn != null && a.FollowUpOn >= windowStart && a.FollowUpOn <= today)
+            .Where(a => a.FollowUpOn != null && a.FollowUpOn >= windowStart && a.FollowUpOn <= windowEnd)
             // A cancelled visit is not a patient to ring back, whatever follow-up it carried.
             .Where(a => a.Status != AppointmentStatus.Cancelled)
             .OrderBy(a => a.FollowUpOn).ThenBy(a => a.Id)
