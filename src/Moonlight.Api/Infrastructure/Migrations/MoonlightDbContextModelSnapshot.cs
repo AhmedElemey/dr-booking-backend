@@ -42,6 +42,14 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTime?>("DueFlaggedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_flagged_at");
+
+                    b.Property<DateOnly?>("DueFlaggedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("due_flagged_on");
+
                     b.Property<string>("Note")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")

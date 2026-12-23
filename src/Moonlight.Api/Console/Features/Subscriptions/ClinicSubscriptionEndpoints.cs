@@ -26,6 +26,8 @@ public sealed record ClinicSubscriptionDto(
     string Status,
     string? Note,
     bool Due,
+    // The renewal day the daily check last flagged, or null when it has not been flagged for the current renewal.
+    DateOnly? DueFlaggedOn,
     int PaymentsCount,
     decimal PaidEgp,
     DateTime UpdatedAt);
@@ -237,6 +239,9 @@ public sealed class ClinicSubscriptionService(MoonlightDbContext db, CurrentUser
         var from = subscription.RenewsOn;
         subscription.RenewsOn = AddPeriod(from, subscription.Period);
         subscription.UpdatedAt = Now;
+        // The renewal moved, so the mark the daily check left belongs to the day that has now been paid for.
+        subscription.DueFlaggedOn = null;
+        subscription.DueFlaggedAt = null;
 
         audit.Add(await ActorAsync(ct), "clinic-subscription.payment-recorded", clinicId, new
         {
@@ -358,6 +363,7 @@ public sealed class ClinicSubscriptionService(MoonlightDbContext db, CurrentUser
         s.Status.ToString(),
         s.Note,
         s.Status == SubscriptionStatus.Active && s.RenewsOn <= today,
+        s.DueFlaggedOn == s.RenewsOn ? s.DueFlaggedOn : null,
         s.Payments.Count,
         s.Payments.Sum(p => p.AmountEgp),
         s.UpdatedAt);
