@@ -14,7 +14,8 @@ public class PatientLanguageTests(PostgresFixture db) : AppointmentTestBase(db)
     [Fact]
     public async Task The_agenda_row_and_the_drawer_both_say_which_language_the_patient_reads()
     {
-        var slot = await SlotAsync(TimeSpan.FromDays(1));
+        // Each patient gets his own hour: two slots for the same doctor may not overlap.
+        var slot = await LocalSlotAsync(1, 10);
         var patient = await World.NewPatientAsync();
         var id = await World.BookAsync(patient, slot);
         Assert.Equal(200, (await patient.PutAsync("/api/v1/me", new { preferredLanguage = "en" })).StatusCode);
@@ -26,7 +27,7 @@ public class PatientLanguageTests(PostgresFixture db) : AppointmentTestBase(db)
         Assert.Equal("en", (await Staff.GetAsync(Dash(id)))["patientLanguage"].GetString());
 
         // A patient who never chose reads Arabic, the clinic's own language.
-        var arabicSlot = await SlotAsync(TimeSpan.FromDays(1));
+        var arabicSlot = await LocalSlotAsync(1, 11);
         var arabic = await World.NewPatientAsync();
         var arabicId = await World.BookAsync(arabic, arabicSlot);
         var arabicRow = (await Staff.GetAsync($"/api/v1/dashboard/appointments?{Tomorrow()}"))["items"].EnumerateArray()
