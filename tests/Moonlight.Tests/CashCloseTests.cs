@@ -97,7 +97,8 @@ public class CashCloseTests(PostgresFixture db) : Phase2TestBase(db)
     [Fact]
     public async Task A_plan_payment_at_half_past_eleven_utc_counts_on_the_clinic_day()
     {
-        Enable(FeatureKeys.CashClose);
+        // The plan money lives behind its own switch, so the payment route is only open with the installments on.
+        Enable(FeatureKeys.CashClose, FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
         var (_, patient, _) = await CompletedVisitAsync();
         var (planId, installmentId) = await SeedPlanAsync(patient.User!.Id, 300m);
 
