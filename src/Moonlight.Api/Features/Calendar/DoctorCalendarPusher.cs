@@ -48,19 +48,30 @@ public sealed class DoctorCalendarPusher(
         }
 
         using var scope = scopes.CreateScope();
-        if (!scope.ServiceProvider.GetRequiredService<FeatureService>().IsEnabled(FeatureKeys.DoctorCalendarSync))
-        {
-            return 0;
-        }
 
         // The queue holds every clinic's rows and this is not a request: nothing here belongs to one clinic's scope.
         scope.ServiceProvider.GetRequiredService<ClinicScope>().CrossClinic();
         var db = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
         var queue = scope.ServiceProvider.GetRequiredService<DoctorCalendarQueue>();
 
+        // The switch is a clinic's, not the deployment's: one clinic can be on from the console while the platform
+        // default is off, and another can be off while the default is on. So the clinics that are due are filtered
+        // before the claim, not after it, or a switched-off clinic's rows would fill every batch and be leased forever.
+        var features = scope.ServiceProvider.GetRequiredService<FeatureService>();
+        var dueClinics = await db.DoctorCalendarOutbox.AsNoTracking()
+            .Where(r => r.SentAt == null && r.NextAttemptAt <= clock.GetUtcNow().UtcDateTime)
+            .Select(r => r.ClinicId)
+            .Distinct()
+            .ToListAsync(ct);
+        var sending = dueClinics.Where(clinicId => features.IsEnabled(FeatureKeys.DoctorCalendarSync, clinicId)).ToList();
+        if (sending.Count == 0)
+        {
+            return 0;
+        }
+
         // The claim leases the rows and commits before a single Google call, so a booking or a cancellation of a visit
         // in this batch never waits behind Google: it only has to wait for a short UPDATE.
-        var rows = await ClaimAsync(db, options.Value.PushBatchSize, ct);
+        var rows = await ClaimAsync(db, options.Value.PushBatchSize, sending, ct);
         var done = 0;
         foreach (var row in rows)
         {
@@ -82,12 +93,12 @@ public sealed class DoctorCalendarPusher(
     }
 
     /// <summary>
-    /// Takes the rows that are due and leases them: each one's next attempt moves a whole lease into the future, in one
+    /// Takes the due rows of the clinics that may send, and leases them: each one's next attempt moves a whole lease into the future, in one
     /// short statement that takes the row locks with <c>FOR UPDATE SKIP LOCKED</c> and releases them immediately. A second
     /// instance steps over a leased row instead of sending it again, and a row whose push dies with the process comes
     /// back on its own when the lease runs out.
     /// </summary>
-    public async Task<List<DoctorCalendarOutbox>> ClaimAsync(MoonlightDbContext db, int batch, CancellationToken ct)
+    public async Task<List<DoctorCalendarOutbox>> ClaimAsync(MoonlightDbContext db, int batch, IReadOnlyList<Guid> clinics, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var take = Math.Clamp(batch, 1, 200);
@@ -101,7 +112,7 @@ public sealed class DoctorCalendarPusher(
                 SET next_attempt_at = @lease
                 WHERE id IN (
                     SELECT id FROM doctor_calendar_outbox
-                    WHERE sent_at IS NULL AND next_attempt_at <= @now
+                    WHERE sent_at IS NULL AND next_attempt_at <= @now AND clinic_id = ANY(@clinics)
                     ORDER BY next_attempt_at
                     LIMIT @take
                     FOR UPDATE SKIP LOCKED)
@@ -119,6 +130,10 @@ public sealed class DoctorCalendarPusher(
             limit.ParameterName = "take";
             limit.Value = take;
             command.Parameters.Add(limit);
+            var clinicFilter = command.CreateParameter();
+            clinicFilter.ParameterName = "clinics";
+            clinicFilter.Value = clinics.ToArray();
+            command.Parameters.Add(clinicFilter);
 
             await using var reader = await command.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
