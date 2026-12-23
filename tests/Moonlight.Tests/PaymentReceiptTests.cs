@@ -227,7 +227,9 @@ public class PaymentReceiptTests(PostgresFixture db) : Phase2TestBase(db)
         Enable(FeatureKeys.PaymentReceipts);
         var (_, paymentId, patientUserId) = await PaidVisitAsync();
         var phone = TestWorld.NewPhone();
-        var created = await ClinicAdmin.PostAsync($"/api/v1/admin/clinics/{Clinic.Id}/users", new { phone, fullName = "Receptionist", role = "ClinicStaff" });
+        // The admin surface answers the console's scheme alone, so the receptionist is created by a console admin.
+        var console = await World.ConsoleSessionAsync((await World.NewAdminAsync()).Phone);
+        var created = await console.PostAsync($"/api/v1/admin/clinics/{Clinic.Id}/users", new { phone, fullName = "Receptionist", role = "ClinicStaff" });
         Assert.Equal(201, created.StatusCode);
         var receptionist = await World.LoginAsync(phone);
 
