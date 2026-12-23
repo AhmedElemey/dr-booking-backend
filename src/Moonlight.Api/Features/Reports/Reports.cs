@@ -36,13 +36,21 @@ public sealed record BookingBySourceDto(int Patient, int Staff);
 /// <summary>No-shows by the reason the desk recorded. Visits closed without one are counted as <c>Unspecified</c>.</summary>
 public sealed record BookingNoShowReasonDto(string Reason, int Count);
 
+/// <summary>
+/// How the clinic's patients said they found it (F10.4): one row per fixed code that was chosen, and one row for the
+/// bookings with no answer (<see cref="ReportService.NotAnswered"/>).
+/// </summary>
+public sealed record BookingReferralSourceDto(string Source, int Count);
+
 public sealed record BookingsReportDto(
     BookingTotalsDto Totals,
     IReadOnlyList<BookingPeriodDto> Series,
     IReadOnlyList<BookingByDoctorDto> ByDoctor,
     IReadOnlyList<BookingByServiceDto> ByService,
     BookingBySourceDto BySource,
-    IReadOnlyList<BookingNoShowReasonDto> NoShowByReason);
+    IReadOnlyList<BookingNoShowReasonDto> NoShowByReason,
+    // Null unless the referralSource switch is on for the clinic and the caller is its admin (Ahmed, Dec 22, 2026).
+    IReadOnlyList<BookingReferralSourceDto>? ByReferralSource = null);
 
 /// <summary>
 /// The clinic's money for the period. <c>CollectedEgp</c> is every payment that still stands, the visit payments and the
@@ -95,12 +103,15 @@ public sealed record RevenueByDoctorDto(
 public sealed record RevenueReportDto(RevenueTotalsDto Totals, IReadOnlyList<RevenuePeriodDto> Series, IReadOnlyList<RevenueByDoctorDto> ByDoctor);
 
 // Reports over the caller's scope, by clinic-local date of the appointment (payments: of the payment / refund).
-public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, PermissionService permissions, Language lang, TimeProvider clock)
+public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, PermissionService permissions, FeatureService features, Language lang, TimeProvider clock)
 {
     public const int MaxRangeDays = 366;
 
     /// <summary>The bucket for a no-show the desk closed without a reason.</summary>
     public const string UnspecifiedReason = "Unspecified";
+
+    /// <summary>The bucket for bookings where the patient did not say how they found the clinic.</summary>
+    public const string NotAnswered = "not_answered";
 
     public async Task<BookingsReportDto> BookingsAsync(DateOnly? from, DateOnly? to, Guid? doctorId, ReportGroupBy groupBy, CancellationToken ct)
     {
@@ -145,7 +156,22 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
             .OrderByDescending(r => r.Count)
             .ThenBy(r => r.Reason, StringComparer.Ordinal)
             .ToList();
-        return new BookingsReportDto(totals, series, byDoctor, byService, bySource, noShowByReason);
+        // How patients found the clinic is the admin's to read, and only while the clinic has the switch on. Every other
+        // caller gets no field at all rather than a count they were not meant to see. The bookings with no answer are
+        // always listed, so the rows add up to the booked total.
+        List<BookingReferralSourceDto>? byReferralSource = null;
+        if (scope.IsClinicAdmin && features.IsEnabled(FeatureKeys.ReferralSource, scope.ClinicId))
+        {
+            byReferralSource = ReferralSources.All
+                .Select(code => new BookingReferralSourceDto(code, rows.Count(r => r.ReferralSource == code)))
+                .Where(r => r.Count > 0)
+                .OrderByDescending(r => r.Count)
+                .ThenBy(r => r.Source, StringComparer.Ordinal)
+                .ToList();
+            byReferralSource.Add(new BookingReferralSourceDto(NotAnswered, rows.Count(r => r.ReferralSource is null)));
+        }
+
+        return new BookingsReportDto(totals, series, byDoctor, byService, bySource, noShowByReason, byReferralSource);
     }
 
     public async Task<RevenueReportDto> RevenueAsync(DateOnly? from, DateOnly? to, Guid? doctorId, ReportGroupBy groupBy, CancellationToken ct)
@@ -312,6 +338,16 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
             lines.Add(string.Join(',', "total", report.NoShowByReason.Sum(r => r.Count)));
         }
 
+        // A third block for the admin: how patients found the clinic. Absent for everyone else, so the file never
+        // carries what the screen would not show.
+        if (report.ByReferralSource is { } sources)
+        {
+            lines.Add("");
+            lines.Add("referralSource,booked");
+            lines.AddRange(sources.Select(r => string.Join(',', Csv(r.Source), r.Count)));
+            lines.Add(string.Join(',', "total", sources.Sum(r => r.Count)));
+        }
+
         return Encode(lines);
     }
 
@@ -350,6 +386,7 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
         Guid? ServiceId,
         string ServiceName,
         bool ByPatient,
+        string? ReferralSource,
         decimal Total,
         decimal Discount);
 
@@ -413,6 +450,7 @@ public sealed class ReportService(MoonlightDbContext db, DashboardScope scope, P
                 a.ServiceId,
                 a.Service is null ? lang.Pick("بدون خدمة", "No service") : lang.Pick(a.Service.NameAr, a.Service.NameEn),
                 a.CreatedByUserId == a.PatientUserId,
+                a.ReferralSource,
                 Math.Max(0, price - a.DiscountEgp),
                 a.DiscountEgp);
         }).ToList();
