@@ -56,6 +56,7 @@ public sealed class CatalogService(
         return governorates
             .Select(g => new PlaceGovernorateDto(
                 g.Id,
+                g.Code,
                 lang.Pick(g.NameAr, g.NameEn),
                 g.NameAr,
                 g.NameEn,
