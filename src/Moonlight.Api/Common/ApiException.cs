@@ -203,12 +203,19 @@ public static class ErrorCodes
     public const string PlanHasDiscount = "PLAN_HAS_DISCOUNT";
 
     public const string ExpenseCategoryExists = "EXPENSE_CATEGORY_EXISTS";
+
+    /// <summary>
+    /// Two requests tried to create the same clinic's subscription at once and the unique index refused the second. The
+    /// caller has nothing to correct, only to read the row that now exists, so this is a 409 and not a 500 (F12.1, Dec 23, 2026).
+    /// </summary>
+    public const string SubscriptionExists = "SUBSCRIPTION_EXISTS";
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
 
     private sealed record Entry(int Status, string TitleEn, string TitleAr, string DetailEn, string DetailAr);
 
     private static readonly Dictionary<string, Entry> Catalog = new()
     {
+        [SubscriptionExists] = new(409, "This clinic already has a subscription", "لهذه العيادة باقة بالفعل.", "Another request created this clinic's subscription at the same moment. Read it back and change it instead of creating it again.", "أنشأ طلب آخر باقة هذه العيادة في اللحظة نفسها. أعد قراءتها وعدّلها بدلًا من إنشائها مرة أخرى."),
         [ValidationFailed] = new(400, "Validation failed", "فشل التحقق من البيانات", "One or more fields are invalid.", "بعض الحقول غير صحيحة."),
         [OtpInvalid] = new(400, "Invalid code", "رمز غير صحيح", "The verification code is incorrect.", "رمز التحقق غير صحيح."),
         [OtpExpired] = new(400, "Code expired", "انتهت صلاحية الرمز", "The verification code has expired. Request a new one.", "انتهت صلاحية رمز التحقق. اطلب رمزا جديدا."),

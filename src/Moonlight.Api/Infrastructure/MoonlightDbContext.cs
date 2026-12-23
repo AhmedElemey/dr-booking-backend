@@ -59,6 +59,10 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<ConsoleRecoveryCode> ConsoleRecoveryCodes => Set<ConsoleRecoveryCode>();
 
+    public DbSet<ClinicSubscription> ClinicSubscriptions => Set<ClinicSubscription>();
+
+    public DbSet<ClinicSubscriptionPayment> ClinicSubscriptionPayments => Set<ClinicSubscriptionPayment>();
+
     public DbSet<ConsoleAuditEntry> ConsoleAuditEntries => Set<ConsoleAuditEntry>();
 
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
@@ -501,6 +505,29 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasIndex(a => a.ClinicId);
             e.Property(a => a.Actor).HasMaxLength(200);
             e.Property(a => a.Action).HasMaxLength(100);
+        });
+
+        // A clinic's subscription is the platform's billing record: one row per clinic, corrected in place, and its
+        // payments are the history next to it. Nothing here carries a clinic's own query filter: the console reads every
+        // clinic's row, and no clinic route reads it at all (F12, Dec 22, 2026).
+        modelBuilder.Entity<ClinicSubscription>(e =>
+        {
+            e.HasIndex(s => s.ClinicId).IsUnique();
+            e.HasIndex(s => s.RenewsOn);
+            e.Property(s => s.PlanName).HasMaxLength(100);
+            e.Property(s => s.Note).HasMaxLength(500);
+            e.Property(s => s.AmountEgp).HasPrecision(10, 2);
+            e.HasOne(s => s.Clinic).WithMany().HasForeignKey(s => s.ClinicId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ClinicSubscriptionPayment>(e =>
+        {
+            e.HasIndex(p => p.ClinicId);
+            e.HasIndex(p => p.SubscriptionId);
+            e.Property(p => p.Reference).HasMaxLength(100);
+            e.Property(p => p.Note).HasMaxLength(500);
+            e.Property(p => p.AmountEgp).HasPrecision(10, 2);
+            e.HasOne(p => p.Subscription).WithMany(s => s.Payments).HasForeignKey(p => p.SubscriptionId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ConsoleRecoveryCode>(e =>
