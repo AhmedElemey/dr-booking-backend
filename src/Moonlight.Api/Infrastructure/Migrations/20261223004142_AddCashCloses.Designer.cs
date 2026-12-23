@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Moonlight.Api.Infrastructure.Migrations
 {
     [DbContext(typeof(MoonlightDbContext))]
-    [Migration("20261223000401_AddCashCloses")]
+    [Migration("20261223004142_AddCashCloses")]
     partial class AddCashCloses
     {
         /// <inheritdoc />
