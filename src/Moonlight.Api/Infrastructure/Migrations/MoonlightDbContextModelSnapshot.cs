@@ -3237,6 +3237,105 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.PrescriptionTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_prescription_templates");
+
+                    b.HasIndex("CreatedBy")
+                        .HasDatabaseName("ix_prescription_templates_created_by");
+
+                    b.HasIndex("DoctorId")
+                        .HasDatabaseName("ix_prescription_templates_doctor_id");
+
+                    b.HasIndex("ClinicId", "DoctorId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ux_prescription_templates_clinic_doctor_name");
+
+                    b.ToTable("prescription_templates", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.PrescriptionTemplateItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Dose")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("dose");
+
+                    b.Property<string>("Drug")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("drug");
+
+                    b.Property<string>("Duration")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("duration");
+
+                    b.Property<string>("Frequency")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("frequency");
+
+                    b.Property<string>("Instructions")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("instructions");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_prescription_template_items");
+
+                    b.HasIndex("TemplateId", "SortOrder")
+                        .HasDatabaseName("ix_prescription_template_items_template_id_sort_order");
+
+                    b.ToTable("prescription_template_items", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.RecallCampaign", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5715,6 +5814,40 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_payslip_lines_payslips_payslip_id");
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.PrescriptionTemplate", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_prescription_templates_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_prescription_templates_users_created_by");
+
+                    b.HasOne("Moonlight.Api.Domain.Doctor", null)
+                        .WithMany()
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_prescription_templates_doctors_doctor_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.PrescriptionTemplateItem", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.PrescriptionTemplate", null)
+                        .WithMany("Items")
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_prescription_template_items_prescription_templates_template");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.RecallCampaign", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.Clinic", null)
@@ -6100,6 +6233,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
             modelBuilder.Entity("Moonlight.Api.Domain.Coupon", b =>
                 {
                     b.Navigation("Clinics");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.PrescriptionTemplate", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlan", b =>
