@@ -309,6 +309,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("price_egp");
 
+                    b.Property<string>("ReferralSource")
+                        .HasColumnType("text")
+                        .HasColumnName("referral_source");
+
                     b.Property<DateTime?>("ReminderSentAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("reminder_sent_at");

@@ -47,6 +47,7 @@
     "promotions": true,
     "recallCampaigns": false,
     "favoriteDoctors": false,
+    "referralSource": false,
     "reports": true,
     "liveQueue": true,
     "manualReview": false,

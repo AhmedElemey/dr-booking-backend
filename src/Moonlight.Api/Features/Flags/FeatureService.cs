@@ -24,9 +24,11 @@ public static class FeatureKeys
     public const string PatientRecords = "patientRecords";
     public const string Reviews = "reviews";
 
-    // A patient's own list of doctors to come back to (F9). Off unless the clinic asks for it: while it is off the
-    // favourites endpoints answer FEATURE_DISABLED and no client shows a heart.
     public const string FavoriteDoctors = "favoriteDoctors";
+    // «كيف عرفت بنا» at booking, and the report that counts the answers (F10). Off unless the clinic asks for it: while
+    // it is off the pickers stay hidden and an answer that still arrives is dropped, never refused, because a booking
+    // must not fail over an optional question.
+    public const string ReferralSource = "referralSource";
     public const string Promotions = "promotions";
     public const string RecallCampaigns = "recallCampaigns";
     public const string Reports = "reports";
@@ -158,6 +160,7 @@ public static class FeatureKeys
         PatientRecords,
         Reviews,
         FavoriteDoctors,
+        ReferralSource,
         Promotions,
         RecallCampaigns,
         Reports,
