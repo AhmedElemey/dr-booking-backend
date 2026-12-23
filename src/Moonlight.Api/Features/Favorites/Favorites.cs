@@ -37,7 +37,6 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
     /// </summary>
     public async Task<List<FavoriteDoctorDto>> ListAsync(CancellationToken ct)
     {
-        features.Require(FeatureKeys.FavoriteDoctors);
         var userId = current.Id;
         var rows = await db.FavoriteDoctors.AsNoTracking()
             .Where(f => f.PatientUserId == userId)
@@ -50,7 +49,7 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
 
         var doctors = await DoctorsAsync(rows.Select(f => f.DoctorId).ToList(), ct);
         return rows
-            .Where(f => doctors.TryGetValue(f.DoctorId, out var d) && IsBookable(d))
+            .Where(f => doctors.TryGetValue(f.DoctorId, out var d) && IsBookable(d) && SavesAllowed(d))
             .Select(f => ToDto(f, doctors[f.DoctorId]))
             .ToList();
     }
@@ -68,15 +67,25 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
 
     private static bool IsBookable(Doctor d) => d.IsPublished && d.Clinic is { IsActive: true } && d.User is { IsActive: true };
 
+    /// <summary>The doctor's own clinic allows its patients to save its doctors. Every path asks with the doctor's clinic id.</summary>
+    private bool SavesAllowed(Doctor d) => features.IsEnabled(FeatureKeys.FavoriteDoctors, d.ClinicId);
+
     /// <summary>Saving a doctor twice is one row, not an error: the second call answers with the row that is already there.</summary>
     public async Task<FavoriteDoctorDto> AddAsync(Guid doctorId, CancellationToken ct)
     {
-        features.Require(FeatureKeys.FavoriteDoctors);
         var userId = current.Id;
         var doctors = await DoctorsAsync([doctorId], ct);
         if (!doctors.TryGetValue(doctorId, out var doctor) || !IsBookable(doctor))
         {
             throw ApiException.NotFound();
+        }
+
+        // The switch belongs to the doctor's own clinic: it means "patients may save this clinic's doctors". Asking for
+        // it without a clinic (the deployment default) answered for the wrong thing on a multi-clinic platform, so a
+        // clinic that had it on was refused while its own doctors showed the heart.
+        if (!SavesAllowed(doctor))
+        {
+            throw ApiException.FeatureDisabled(FeatureKeys.FavoriteDoctors);
         }
 
         var favorite = await db.FavoriteDoctors.FirstOrDefaultAsync(f => f.PatientUserId == userId && f.DoctorId == doctorId, ct);
@@ -111,7 +120,8 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
     /// </summary>
     public async Task RemoveAsync(Guid doctorId, CancellationToken ct)
     {
-        features.Require(FeatureKeys.FavoriteDoctors);
+        // Never gated by the switch: turning favourites off must not trap a patient with a list he cannot clear, and a
+        // removed doctor must stay removable whatever his clinic's switch says now.
         var userId = current.Id;
         var deleted = await db.FavoriteDoctors.Where(f => f.PatientUserId == userId && f.DoctorId == doctorId).ExecuteDeleteAsync(ct);
         if (deleted == 0)

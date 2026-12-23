@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
@@ -13,6 +14,12 @@ public class FavoriteDoctorTests(PostgresFixture db) : Phase2TestBase(db)
 
     private Task<int> CountAsync(Guid patientUserId, Guid doctorId) =>
         World.WithDbAsync(db => db.FavoriteDoctors.CountAsync(f => f.PatientUserId == patientUserId && f.DoctorId == doctorId));
+
+    // The switch is per clinic, so a test of it needs two clinics: with one clinic the deployment default and the clinic's
+    // own answer are the same value, and the bug that shipped (a clinic refused while its doctors showed the heart) hides.
+    private void SetClinicSwitch(Guid clinicId, bool on) =>
+        Factory.Services.GetRequiredService<ClinicFeatureOverrides>()
+            .SetLocal(clinicId, new Dictionary<string, bool> { [FeatureKeys.FavoriteDoctors] = on });
 
     [Fact]
     public async Task Saving_the_same_doctor_twice_is_one_row()
@@ -192,5 +199,104 @@ public class FavoriteDoctorTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(204, deleted.StatusCode);
         Assert.Equal(0, await World.WithDbAsync(db => db.FavoriteDoctors.CountAsync(f => f.PatientUserId == patientUserId)));
+    }
+
+    // The defect: the switch answered for the deployment, not for the doctor's clinic. A clinic with favourites on was
+    // refused while its own doctors showed the heart on the live site.
+    [Fact]
+    public async Task A_clinic_with_the_switch_on_can_save_its_doctors_while_the_default_is_off()
+    {
+        Disable(FeatureKeys.FavoriteDoctors);
+        var clinic = await World.NewClinicAsync("Sara Clinic");
+        var doctor = await World.NewDoctorAsync(clinic, "Dr Sara");
+        SetClinicSwitch(clinic.Id, true);
+        var patient = await World.NewPatientAsync();
+
+        var response = await patient.PostAsync($"{Url}/{doctor.Id}");
+
+        Assert.Equal(200, response.StatusCode);
+        Assert.Equal(1, await CountAsync(patient.User!.Id, doctor.Id));
+    }
+
+    // And the other side of it: a clinic that never turned it on is refused, whatever another clinic in the platform does.
+    [Fact]
+    public async Task A_clinic_without_the_switch_is_refused_while_another_clinic_has_it()
+    {
+        Disable(FeatureKeys.FavoriteDoctors);
+        var on = await World.NewClinicAsync("Sara Clinic");
+        var off = await World.NewClinicAsync("Bakly Clinic");
+        var offDoctor = await World.NewDoctorAsync(off, "Dr Bakly");
+        SetClinicSwitch(on.Id, true);
+        SetClinicSwitch(off.Id, false);
+        var patient = await World.NewPatientAsync();
+
+        var response = await patient.PostAsync($"{Url}/{offDoctor.Id}");
+
+        Assert.Equal(403, response.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", response.Code);
+        Assert.Equal(0, await CountAsync(patient.User!.Id, offDoctor.Id));
+    }
+
+    // Turning the switch off must not trap a patient with a list he cannot clear.
+    [Fact]
+    public async Task A_saved_doctor_can_be_removed_while_the_switch_is_off()
+    {
+        Enable(FeatureKeys.FavoriteDoctors);
+        var patient = await World.NewPatientAsync();
+        await patient.PostAsync($"{Url}/{Doctor.Id}");
+        Disable(FeatureKeys.FavoriteDoctors);
+
+        var removed = await patient.DeleteAsync($"{Url}/{Doctor.Id}");
+
+        Assert.Equal(204, removed.StatusCode);
+        Assert.Equal(0, await CountAsync(patient.User!.Id, Doctor.Id));
+    }
+
+    // The list follows the same rule as the heart: a doctor whose clinic has favourites off is not shown.
+    [Fact]
+    public async Task The_list_hides_a_doctor_whose_clinic_switched_favourites_off()
+    {
+        Disable(FeatureKeys.FavoriteDoctors);
+        var on = await World.NewClinicAsync("Sara Clinic");
+        var off = await World.NewClinicAsync("Bakly Clinic");
+        var onDoctor = await World.NewDoctorAsync(on, "Dr Sara");
+        var offDoctor = await World.NewDoctorAsync(off, "Dr Bakly");
+        SetClinicSwitch(on.Id, true);
+        SetClinicSwitch(off.Id, false);
+        var patient = await World.NewPatientAsync();
+        await patient.PostAsync($"{Url}/{onDoctor.Id}");
+        // Saved while its clinic was on, then the clinic turned it off: the row stays, the list hides it.
+        SetClinicSwitch(off.Id, true);
+        await patient.PostAsync($"{Url}/{offDoctor.Id}");
+        SetClinicSwitch(off.Id, false);
+
+        var list = await patient.GetAsync(Url);
+
+        Assert.Equal(200, list.StatusCode);
+        Assert.Equal(1, list.Body.GetArrayLength());
+        Assert.Equal(onDoctor.Id, list.Body[0].GetProperty("doctorId").GetGuid());
+    }
+
+    // The clients gate the heart on the doctor payload, so the payload must answer with the doctor's own clinic, not the
+    // deployment default. This is the read that was wrong on the live site.
+    [Fact]
+    public async Task The_doctor_payload_carries_his_own_clinics_switch()
+    {
+        Disable(FeatureKeys.FavoriteDoctors);
+        var on = await World.NewClinicAsync("Sara Clinic");
+        var off = await World.NewClinicAsync("Bakly Clinic");
+        var onDoctor = await World.NewDoctorAsync(on, "Dr Sara");
+        var offDoctor = await World.NewDoctorAsync(off, "Dr Bakly");
+        SetClinicSwitch(on.Id, true);
+        SetClinicSwitch(off.Id, false);
+        var patient = await World.NewPatientAsync();
+
+        var onProfile = await patient.GetAsync($"/api/v1/doctors/{onDoctor.Slug}");
+        var offProfile = await patient.GetAsync($"/api/v1/doctors/{offDoctor.Slug}");
+
+        Assert.Equal(200, onProfile.StatusCode);
+        Assert.True(onProfile.Body.GetProperty("favoritesEnabled").GetBoolean());
+        Assert.Equal(200, offProfile.StatusCode);
+        Assert.False(offProfile.Body.GetProperty("favoritesEnabled").GetBoolean());
     }
 }
