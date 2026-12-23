@@ -47,6 +47,9 @@ public static class PermissionKeys
     public const string LabEdit = "lab.edit";
     public const string InventoryView = "inventory.view";
     public const string InventoryEdit = "inventory.edit";
+
+    // Closing the day's cash box: the money in the drawer counted against what the system expected.
+    public const string FinanceCashClose = "finance.cashClose";
 }
 
 /// <summary>
@@ -119,6 +122,11 @@ public static class PermissionCatalog
             "فتح المخزون وحركته.", "Open the stock and its movements.", true, true),
         new(PermissionKeys.InventoryEdit, "inventory", "إدارة المخزون", "Manage the stock",
             "إضافة صنف وتعديله وصرف منه وتسجيل حركة.", "Add an item, change it, take from it and record a movement.", true, true),
+        // Closing the day's cash box. Nobody holds it by default: the owner hands it to whoever counts the drawer, so a
+        // receptionist can close a day without being made the clinic admin (Ahmed, Dec 22, 2026).
+        new(PermissionKeys.FinanceCashClose, "finance", "تقفيل الكاش", "Close the cash box",
+            "عدّ كاش الدرج في آخر اليوم وتقفيله، ومقارنته بالمطلوب من النظام.",
+            "Count the drawer at the end of the day, close it, and compare it with what the system expected.", false, false),
     ];
 
     public static IReadOnlyList<PermissionDefinition> All => Entries;

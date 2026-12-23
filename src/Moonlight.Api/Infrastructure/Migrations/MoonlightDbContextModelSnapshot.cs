@@ -378,6 +378,109 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("attendance_entries", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.CashClose", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("BusinessDate")
+                        .HasColumnType("date")
+                        .HasColumnName("business_date");
+
+                    b.Property<decimal>("CashPaymentsEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("cash_payments_egp");
+
+                    b.Property<decimal>("CashRefundsEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("cash_refunds_egp");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid>("ClosedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by_user_id");
+
+                    b.Property<decimal>("CountedCashEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("counted_cash_egp");
+
+                    b.Property<decimal>("DifferenceEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("difference_egp");
+
+                    b.Property<decimal>("ExpectedCashEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("expected_cash_egp");
+
+                    b.Property<decimal>("InstaPayEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("insta_pay_egp");
+
+                    b.Property<decimal>("MoneyOutEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("money_out_egp");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<decimal>("PlanCashEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("plan_cash_egp");
+
+                    b.Property<string>("ReopenReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reopen_reason");
+
+                    b.Property<DateTime?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("superseded_at");
+
+                    b.Property<Guid?>("SupersededByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("superseded_by_user_id");
+
+                    b.Property<decimal>("WalletEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("wallet_egp");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cash_closes");
+
+                    b.HasIndex("ClosedByUserId")
+                        .HasDatabaseName("ix_cash_closes_closed_by_user_id");
+
+                    b.HasIndex("SupersededByUserId")
+                        .HasDatabaseName("ix_cash_closes_superseded_by_user_id");
+
+                    b.HasIndex("ClinicId", "BusinessDate")
+                        .IsUnique()
+                        .HasDatabaseName("ux_cash_closes_clinic_day")
+                        .HasFilter("superseded_at IS NULL");
+
+                    b.ToTable("cash_closes", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.City", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4680,6 +4783,29 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_attendance_entries_staff_members_staff_member_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.CashClose", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cash_closes_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("ClosedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cash_closes_users_closed_by_user_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("SupersededByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_cash_closes_users_superseded_by_user_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.City", b =>

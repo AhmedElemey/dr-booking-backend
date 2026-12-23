@@ -125,6 +125,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<ToothEntry> ToothEntries => Set<ToothEntry>();
 
+    public DbSet<CashClose> CashCloses => Set<CashClose>();
+
     public DbSet<Review> Reviews => Set<Review>();
 
     public DbSet<Coupon> Coupons => Set<Coupon>();
@@ -878,6 +880,28 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<Appointment>().WithMany().HasForeignKey(t => t.AppointmentId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Doctor>().WithMany().HasForeignKey(t => t.DoctorId).OnDelete(DeleteBehavior.SetNull);
             e.ToTable(t => t.HasCheckConstraint("ck_tooth_entries_tooth", "tooth BETWEEN 11 AND 85"));
+        });
+
+        modelBuilder.Entity<CashClose>(e =>
+        {
+            e.Property(c => c.Note).HasMaxLength(500);
+            e.Property(c => c.ReopenReason).HasMaxLength(500);
+            e.Property(c => c.ExpectedCashEgp).HasPrecision(10, 2);
+            e.Property(c => c.CountedCashEgp).HasPrecision(10, 2);
+            e.Property(c => c.DifferenceEgp).HasPrecision(10, 2);
+            e.Property(c => c.CashPaymentsEgp).HasPrecision(10, 2);
+            e.Property(c => c.PlanCashEgp).HasPrecision(10, 2);
+            e.Property(c => c.CashRefundsEgp).HasPrecision(10, 2);
+            e.Property(c => c.InstaPayEgp).HasPrecision(10, 2);
+            e.Property(c => c.WalletEgp).HasPrecision(10, 2);
+            e.Property(c => c.MoneyOutEgp).HasPrecision(10, 2);
+            // One live close per clinic per day. The partial index is the rule: a second close of the same day is
+            // refused by the database itself, so two parallel closes cannot both write a row.
+            e.HasIndex(c => new { c.ClinicId, c.BusinessDate }).IsUnique().HasFilter("superseded_at IS NULL")
+                .HasDatabaseName("ux_cash_closes_clinic_day");
+            e.HasOne<Clinic>().WithMany().HasForeignKey(c => c.ClinicId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(c => c.ClosedByUserId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(c => c.SupersededByUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Review>(e =>

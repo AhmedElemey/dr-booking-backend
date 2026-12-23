@@ -74,6 +74,10 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "PUT /api/v1/dashboard/clinic/cover",
         "DELETE /api/v1/dashboard/clinic/cover",
         "GET /api/v1/dashboard/reports/revenue",
+        // The day's cash box: finance.cashClose is nobody's by default, so the clinic admin is the one who reaches it.
+        "GET /api/v1/dashboard/finance/cash-close",
+        "POST /api/v1/dashboard/finance/cash-close",
+        "GET /api/v1/dashboard/finance/cash-close/history",
         "GET /api/v1/dashboard/clinic/features",
         "PUT /api/v1/dashboard/clinic/features",
         // The no-show rule is the clinic admin's setting: reception reads the badge, never the rule.
@@ -157,6 +161,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         // The doctor's photo follows his row (Ahmed, Dec 20, 2026): the admin gets 404 for clinic B's id, everyone else 403.
         "PUT /api/v1/dashboard/procedures/{id}",
         "POST /api/v1/dashboard/expenses",
+        // Opening a closed day again is the clinic admin's call, and clinic B's close is a 404 for him.
+        "POST /api/v1/dashboard/finance/cash-close/{id}/reopen",
         // Blocking, lifting a block and cancelling the blocked patient's bookings: the clinic owner's calls.
         "POST /api/v1/dashboard/patient-blocks/{patientUserId}",
         "POST /api/v1/dashboard/patient-blocks/{patientUserId}/unblock",
@@ -249,6 +255,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private Guid _templateB;
     private Guid _recordB;
     private Guid _toothB;
+
+    private Guid _cashCloseB;
 
     private Guid _planB;
 
@@ -556,6 +564,18 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             plan.Stages.Add(planStage);
             d.TreatmentPlans.Add(plan);
             d.ClinicProcedures.Add(procedure);
+            var cashClose = new CashClose
+            {
+                ClinicId = _clinicB.Id,
+                BusinessDate = DateOnly.FromDateTime(now).AddDays(-1),
+                ExpectedCashEgp = 100m,
+                CountedCashEgp = 100m,
+                DifferenceEgp = 0m,
+                CashPaymentsEgp = 100m,
+                ClosedByUserId = _doctorB.UserId,
+                ClosedAt = now,
+            };
+            d.CashCloses.Add(cashClose);
             d.InsuranceProviders.Add(provider);
             await d.SaveChangesAsync();
 
@@ -565,6 +585,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             _templateB = template.Id;
             _recordB = record.Id;
             _toothB = tooth.Id;
+            _cashCloseB = cashClose.Id;
             _planB = plan.Id;
             _planStageB = planStage.Id;
             _planItemB = planItem.Id;
@@ -821,6 +842,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
 
             // expenses: the money clinic B spent
             ["GET /api/v1/dashboard/expenses"] = s => s.GetAsync("/api/v1/dashboard/expenses"),
+            // the day's cash box: the admin's screen, and clinic B's close for the reopen.
+            ["GET /api/v1/dashboard/finance/cash-close"] = s => s.GetAsync($"/api/v1/dashboard/finance/cash-close?date={DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(-2):yyyy-MM-dd}"),
+            ["POST /api/v1/dashboard/finance/cash-close"] = s => s.PostAsync("/api/v1/dashboard/finance/cash-close", new { businessDate = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(-2).ToString("yyyy-MM-dd"), countedCashEgp = 10m }),
+            ["GET /api/v1/dashboard/finance/cash-close/history"] = s => s.GetAsync("/api/v1/dashboard/finance/cash-close/history"),
+            ["POST /api/v1/dashboard/finance/cash-close/{id}/reopen"] = s => s.PostAsync($"/api/v1/dashboard/finance/cash-close/{_cashCloseB}/reopen", new { reason = "خطأ في العد" }),
             ["GET /api/v1/dashboard/expenses/categories"] = s => s.GetAsync("/api/v1/dashboard/expenses/categories"),
             ["GET /api/v1/dashboard/expenses/money-out"] = s => s.GetAsync($"/api/v1/dashboard/expenses/money-out?from={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}&to={DateOnly.FromDateTime(_factory.Clock.UtcNow):yyyy-MM-dd}"),
             ["GET /api/v1/dashboard/expenses/{id}"] = s => s.GetAsync($"/api/v1/dashboard/expenses/{_expenseB}"),
@@ -884,6 +910,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         yield return ("template", _templateB);
         yield return ("record", _recordB);
         yield return ("tooth", _toothB);
+        yield return ("cashClose", _cashCloseB);
         yield return ("plan", _planB);
         yield return ("planStage", _planStageB);
         yield return ("planItem", _planItemB);
@@ -983,6 +1010,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             (await d.Coupons.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.ClinicHolidays.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.WorkingHoursTemplates.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.CashCloses.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.ClinicExpenses.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.ClinicExpenses.AsNoTracking().FirstAsync(x => x.Id == _expenseB)).Status.ToString(),
             (await d.ClinicExpenses.AsNoTracking().FirstAsync(x => x.Id == _expenseB)).AmountEgp.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -1139,6 +1167,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/procedures",
         "PUT /api/v1/dashboard/procedures/{id}",
         "POST /api/v1/dashboard/expenses",
+        // Closing the cash box: a doctor holds no finance.cashClose by default.
+        "GET /api/v1/dashboard/finance/cash-close",
+        "POST /api/v1/dashboard/finance/cash-close",
+        "GET /api/v1/dashboard/finance/cash-close/history",
+        "POST /api/v1/dashboard/finance/cash-close/{id}/reopen",
         "GET /api/v1/dashboard/permissions",
         "GET /api/v1/dashboard/reports/revenue",
         "GET /api/v1/dashboard/patients/{userId}/access-log",

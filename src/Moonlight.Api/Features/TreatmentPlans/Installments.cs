@@ -268,7 +268,9 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
             throw ApiException.Unprocessable("amountEgp", $"This installment has {remaining:0.00} EGP left; record no more than that against it.");
         }
 
-        var paidOn = request.PaidOn ?? DateOnly.FromDateTime(Now);
+        // The clinic's own day, not the server's: a payment taken at 23:30 UTC is already the next day in Cairo, and the
+        // day's cash close counts the drawer by the clinic's day (Claude's review of F7.1, Dec 23, 2026).
+        var paidOn = request.PaidOn ?? await ClinicTodayAsync(ct);
         RequireDate(paidOn);
         var method = request.Method ?? PlanPaymentMethod.Cash;
         var reference = Clean(request.ReferenceNumber);
@@ -409,6 +411,13 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         {
             throw ApiException.Unprocessable("amountEgp", $"The schedule would ask for {scheduled:0.00} EGP against a plan of {total:0.00} EGP.");
         }
+    }
+
+    // The clinic's own date, the same one the desk payments and the cash close use.
+    private async Task<DateOnly> ClinicTodayAsync(CancellationToken ct)
+    {
+        var clinic = await scope.RequireClinicAsync(ct);
+        return ClinicTime.LocalDate(Now, ClinicTime.FindZone(clinic.Timezone));
     }
 
     private static void RequireOpen(TreatmentPlan plan)

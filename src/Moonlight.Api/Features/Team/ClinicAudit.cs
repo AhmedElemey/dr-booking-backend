@@ -34,6 +34,13 @@ public static class ClinicAudit
     /// <summary>Money recorded at the desk: correcting which way it came in is a books change to look back at.</summary>
     public const string PaymentEntity = "payment";
 
+    /// <summary>The day's cash box: counting it and opening it again are the money decisions to look back at.</summary>
+    public const string CashCloseEntity = "cashClose";
+
+    public const string CashCloseClosedAction = "cashClose.closed";
+
+    public const string CashCloseReopenedAction = "cashClose.reopened";
+
     /// <summary>A doctor's own days away from the clinic, and the day the leave was called off.</summary>
     public const string DoctorLeaveEntity = "doctorLeave";
 
