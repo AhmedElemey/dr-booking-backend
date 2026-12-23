@@ -83,8 +83,8 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
 
         // The first claim holds its row locks until its transaction ends, which is exactly what a slow Google call does.
         await using var txOne = await dbOne.Database.BeginTransactionAsync();
-        var claimedByOne = await Pusher.ClaimAsync(dbOne, 1, default);
-        var claimedByTwo = await Pusher.ClaimAsync(dbTwo, 2, default);
+        var claimedByOne = await Pusher.ClaimAsync(dbOne, 1, [Clinic.Id], default);
+        var claimedByTwo = await Pusher.ClaimAsync(dbTwo, 2, [Clinic.Id], default);
 
         var held = Assert.Single(claimedByOne);
         Assert.Contains(held.AppointmentId, new[] { first, second });
@@ -137,7 +137,7 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
         // The pusher claims the row, so the row is leased and out with it.
         using var scope = Factory.Services.CreateScope();
         var db = ContextOf(scope);
-        var claimed = Assert.Single(await Pusher.ClaimAsync(db, 1, default));
+        var claimed = Assert.Single(await Pusher.ClaimAsync(db, 1, [Clinic.Id], default));
 
         // The visit is cancelled while that write is on the wire. The queue reuses the unsent row, so the row now says
         // Delete while the pusher still holds the older state.
@@ -182,6 +182,67 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
         Assert.Equal(2, _google.Created.Count);
         Assert.NotNull(Assert.Single(await OutboxAsync(first)).SentAt);
         Assert.NotNull(Assert.Single(await OutboxAsync(second)).SentAt);
+    }
+
+    [Fact]
+    public async Task A_row_whose_doctor_disconnected_is_dropped_for_good()
+    {
+        Enable(FeatureKeys.DoctorCalendarSync);
+        await ConnectAsync();
+        var booked = await BookAsync(TimeSpan.FromHours(3));
+
+        // The doctor disconnects after the booking queued its write.
+        await World.WithDbAsync(async d =>
+        {
+            await d.DoctorCalendarConnections.Where(c => c.ClinicId == Clinic.Id).ExecuteDeleteAsync();
+            return 0;
+        });
+
+        Assert.Equal(1, await Pusher.RunOnceAsync(default));
+
+        // The row is gone from the database, not merely skipped: it does not come back when a lease runs out.
+        Assert.Empty(await OutboxAsync(booked));
+        Assert.Empty(_google.Created);
+    }
+
+    [Fact]
+    public async Task A_clinic_switched_on_from_the_console_is_sent_while_the_platform_default_stays_off()
+    {
+        // The platform default is off; one clinic is switched on through the console's own override.
+        var overrides = Factory.Services.GetRequiredService<ClinicFeatureOverrides>();
+        overrides.SetLocal(Clinic.Id, new Dictionary<string, bool> { [FeatureKeys.DoctorCalendarSync] = true });
+
+        await ConnectAsync();
+        var ours = await BookAsync(TimeSpan.FromHours(3));
+
+        // A second clinic, with its own doctor, connection and booking, stays off.
+        var other = await World.NewClinicAsync("Other clinic");
+        var otherDoctor = await World.NewDoctorAsync(other);
+        var protector = Factory.Services.GetRequiredService<CalendarSecretProtector>();
+        await World.WithDbAsync(async d =>
+        {
+            d.DoctorCalendarConnections.Add(new DoctorCalendarConnection
+            {
+                ClinicId = other.Id,
+                DoctorId = otherDoctor.Id,
+                GoogleSubject = "google-subject-2",
+                EncryptedRefreshToken = protector.Protect("refresh-token-2"),
+                CreatedAt = Now,
+                UpdatedAt = Now,
+            });
+            await d.SaveChangesAsync();
+            return 0;
+        });
+        var otherSlot = await World.NewSlotAsync(otherDoctor, TimeSpan.FromHours(4));
+        var otherPatient = await World.NewPatientAsync();
+        var theirs = await World.BookAsync(otherPatient, otherSlot);
+
+        Assert.Equal(1, await Pusher.RunOnceAsync(default));
+
+        Assert.NotNull(Assert.Single(await OutboxAsync(ours)).SentAt);
+        var waiting = Assert.Single(await OutboxAsync(theirs));
+        Assert.Null(waiting.SentAt);
+        Assert.Single(_google.Created);
     }
 
     private static MoonlightDbContext ContextOf(IServiceScope scope)

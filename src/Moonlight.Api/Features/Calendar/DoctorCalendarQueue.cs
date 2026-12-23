@@ -38,7 +38,9 @@ public sealed class DoctorCalendarQueue(
         if (connection is null)
         {
             // The doctor gave the connection up, or left the clinic: there is nothing to write to, and the row is done.
+            // The removal is saved here, or the row comes back every time its lease runs out.
             db.DoctorCalendarOutbox.Remove(row);
+            await db.SaveChangesAsync(ct);
             return true;
         }
 
@@ -56,8 +58,9 @@ public sealed class DoctorCalendarQueue(
             .FirstOrDefaultAsync(a => a.Id == row.AppointmentId, ct);
         if (appointment?.Slot is null)
         {
-            // The visit is gone; a delete has nothing to delete either.
+            // The visit is gone; a delete has nothing to delete either. Saved for the same reason as above.
             db.DoctorCalendarOutbox.Remove(row);
+            await db.SaveChangesAsync(ct);
             return true;
         }
 
@@ -85,23 +88,23 @@ public sealed class DoctorCalendarQueue(
                     : await google.CreateEventAsync(refresh, connection.CalendarId, draft, ct);
             }
 
-            // The row may have changed while the call was out: a visit in this batch can be cancelled while its write is
-            // on the wire, and the queue reuses the unsent row for that. If the kind is no longer what was sent, this row
-            // stays unsent and due, and the next run sends the state that is actually there.
-            var current = await db.DoctorCalendarOutbox.AsNoTracking()
-                .Where(r => r.Id == row.Id)
-                .Select(r => r.Kind)
-                .FirstOrDefaultAsync(ct);
-            if (current != pushed)
+            // The mark is one conditional UPDATE, not a read and then a write: the row may change while the call is out
+            // (a visit in this batch can be cancelled while its write is on the wire, and the queue reuses the unsent row
+            // for that). Only a row that still says what was sent is marked, and a row that changed stays due so the next
+            // run sends the state that is actually there.
+            var marked = await db.DoctorCalendarOutbox
+                .Where(r => r.Id == row.Id && r.Kind == pushed && r.SentAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.SentAt, (DateTime?)Now).SetProperty(r => r.LastError, (string?)null), ct);
+            if (marked == 0)
             {
                 row.NextAttemptAt = Now;
                 await db.SaveChangesAsync(ct);
                 return false;
             }
 
-            row.SentAt = Now;
-            row.LastError = null;
-            connection.LastSyncedAt = row.SentAt;
+            // The row was written by the statement above, so the tracked copy is stale and must not be saved again.
+            db.Entry(row).State = EntityState.Detached;
+            connection.LastSyncedAt = Now;
             connection.LastError = null;
             connection.UpdatedAt = Now;
             await db.SaveChangesAsync(ct);
