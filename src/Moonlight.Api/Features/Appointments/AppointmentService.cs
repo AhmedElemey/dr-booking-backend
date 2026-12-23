@@ -682,6 +682,15 @@ public sealed class AppointmentService(
         appointment.Status = to;
         appointment.CompletedAt = to == AppointmentStatus.Completed ? Now : null;
         appointment.UpdatedAt = Now;
+        if (to == AppointmentStatus.NoShow)
+        {
+            // A visit the patient never came to has no follow-up: the date the doctor set when he closed it as Completed
+            // would otherwise stay on a no-show, and the desk would call a patient back for a visit that did not happen
+            // (F4.1).
+            appointment.FollowUpDays = null;
+            appointment.FollowUpOn = null;
+        }
+
         db.AppointmentStatusCorrections.Add(new AppointmentStatusCorrection
         {
             ClinicId = appointment.ClinicId,

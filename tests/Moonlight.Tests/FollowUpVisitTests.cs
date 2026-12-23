@@ -108,4 +108,22 @@ public class FollowUpVisitTests(PostgresFixture db) : Phase2TestBase(db)
         // The refusal is the follow-up's, not the visit's: the same call without one closes the visit.
         Assert.Equal(200, (await Staff.PostAsync($"{Dash(id)}/complete")).StatusCode);
     }
+
+    [Fact]
+    public async Task Correcting_a_completed_visit_to_a_no_show_takes_the_follow_up_with_it()
+    {
+        Enable(FeatureKeys.FollowUpVisits);
+        var (id, patient) = await VisitToCloseAsync();
+        Assert.Equal(200, (await Staff.PostAsync($"{Dash(id)}/complete", new { followUpDays = 14 })).StatusCode);
+
+        // The visit did not happen after all: the date the doctor set must not survive on a no-show.
+        var corrected = await ClinicAdmin.PostAsync($"{Dash(id)}/correct-status", new { toStatus = "NoShow", reason = "PatientNeverCame" });
+
+        Assert.Equal(200, corrected.StatusCode);
+        Assert.Equal("NoShow", corrected["status"].GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, corrected["followUpDays"].ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, corrected["followUpOn"].ValueKind);
+        var own = await patient.GetAsync(Patient(id));
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, own["followUpOn"].ValueKind);
+    }
 }
