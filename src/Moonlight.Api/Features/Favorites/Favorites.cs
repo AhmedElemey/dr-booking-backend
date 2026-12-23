@@ -148,7 +148,10 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
 [ApiController]
 [Route("api/v1/me/favorites")]
 [Authorize(Roles = Roles.Patient)]
-[RequireFeature(FeatureKeys.FavoriteDoctors)]
+// No class-level [RequireFeature] here: that filter answers from the deployment default, which on a multi-clinic
+// platform is not any clinic's answer. It was the actual cause of B17 - the route refused with FEATURE_DISABLED before
+// the action ran, even for a clinic that had the switch on. The service asks per doctor, by his clinic, and the removal
+// is never gated so a patient can always clear a saved doctor.
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
