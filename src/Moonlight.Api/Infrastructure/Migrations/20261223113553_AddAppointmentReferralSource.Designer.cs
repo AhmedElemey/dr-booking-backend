@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Moonlight.Api.Infrastructure.Migrations
 {
     [DbContext(typeof(MoonlightDbContext))]
-    [Migration("20261222231636_AddAppointmentReferralSource")]
+    [Migration("20261223113553_AddAppointmentReferralSource")]
     partial class AddAppointmentReferralSource
     {
         /// <inheritdoc />
@@ -24,6 +24,136 @@ namespace Moonlight.Api.Infrastructure.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("Moonlight.Api.Console.Domain.ClinicSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("amount_egp");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime?>("DueFlaggedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_flagged_at");
+
+                    b.Property<DateOnly?>("DueFlaggedOn")
+                        .HasColumnType("date")
+                        .HasColumnName("due_flagged_on");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<int>("Period")
+                        .HasColumnType("integer")
+                        .HasColumnName("period");
+
+                    b.Property<string>("PlanName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("plan_name");
+
+                    b.Property<DateOnly>("RenewsOn")
+                        .HasColumnType("date")
+                        .HasColumnName("renews_on");
+
+                    b.Property<DateOnly>("StartsOn")
+                        .HasColumnType("date")
+                        .HasColumnName("starts_on");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_subscriptions");
+
+                    b.HasIndex("ClinicId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_clinic_subscriptions_clinic_id");
+
+                    b.HasIndex("RenewsOn")
+                        .HasDatabaseName("ix_clinic_subscriptions_renews_on");
+
+                    b.ToTable("clinic_subscriptions", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Console.Domain.ClinicSubscriptionPayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("amount_egp");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("Method")
+                        .HasColumnType("integer")
+                        .HasColumnName("method");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<DateOnly>("PaidOn")
+                        .HasColumnType("date")
+                        .HasColumnName("paid_on");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by_user_id");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reference");
+
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subscription_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_subscription_payments");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_clinic_subscription_payments_clinic_id");
+
+                    b.HasIndex("SubscriptionId")
+                        .HasDatabaseName("ix_clinic_subscription_payments_subscription_id");
+
+                    b.ToTable("clinic_subscription_payments", (string)null);
+                });
 
             modelBuilder.Entity("Moonlight.Api.Console.Domain.ConsoleAuditEntry", b =>
                 {
@@ -393,6 +523,109 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("attendance_entries", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.CashClose", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("BusinessDate")
+                        .HasColumnType("date")
+                        .HasColumnName("business_date");
+
+                    b.Property<decimal>("CashPaymentsEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("cash_payments_egp");
+
+                    b.Property<decimal>("CashRefundsEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("cash_refunds_egp");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid>("ClosedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by_user_id");
+
+                    b.Property<decimal>("CountedCashEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("counted_cash_egp");
+
+                    b.Property<decimal>("DifferenceEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("difference_egp");
+
+                    b.Property<decimal>("ExpectedCashEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("expected_cash_egp");
+
+                    b.Property<decimal>("InstaPayEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("insta_pay_egp");
+
+                    b.Property<decimal>("MoneyOutEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("money_out_egp");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<decimal>("PlanCashEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("plan_cash_egp");
+
+                    b.Property<string>("ReopenReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reopen_reason");
+
+                    b.Property<DateTime?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("superseded_at");
+
+                    b.Property<Guid?>("SupersededByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("superseded_by_user_id");
+
+                    b.Property<decimal>("WalletEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("wallet_egp");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cash_closes");
+
+                    b.HasIndex("ClosedByUserId")
+                        .HasDatabaseName("ix_cash_closes_closed_by_user_id");
+
+                    b.HasIndex("SupersededByUserId")
+                        .HasDatabaseName("ix_cash_closes_superseded_by_user_id");
+
+                    b.HasIndex("ClinicId", "BusinessDate")
+                        .IsUnique()
+                        .HasDatabaseName("ux_cash_closes_clinic_day")
+                        .HasFilter("superseded_at IS NULL");
+
+                    b.ToTable("cash_closes", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.City", b =>
                 {
                     b.Property<Guid>("Id")
@@ -497,6 +730,13 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("longitude");
 
+                    b.Property<decimal>("MaxPlanDiscountPercent")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(20m)
+                        .HasColumnName("max_plan_discount_percent");
+
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -569,7 +809,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_clinics_slug");
 
-                    b.ToTable("clinics", (string)null);
+                    b.ToTable("clinics", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_clinics_max_plan_discount_percent", "max_plan_discount_percent BETWEEN 0 AND 50");
+                        });
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicAuditEntry", b =>
@@ -861,6 +1104,63 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasDatabaseName("ix_clinic_holidays_clinic_id_date");
 
                     b.ToTable("clinic_holidays", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicPatient", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_at");
+
+                    b.Property<Guid>("AddedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("added_by_user_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("display_name");
+
+                    b.Property<Guid?>("PatientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_user_id");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("phone");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_patients");
+
+                    b.HasIndex("AddedByUserId")
+                        .HasDatabaseName("ix_clinic_patients_added_by_user_id");
+
+                    b.HasIndex("PatientUserId")
+                        .HasDatabaseName("ix_clinic_patients_patient_user_id");
+
+                    b.HasIndex("ClinicId", "Phone")
+                        .IsUnique()
+                        .HasDatabaseName("ux_clinic_patients_clinic_phone");
+
+                    b.ToTable("clinic_patients", (string)null);
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicProcedure", b =>
@@ -1439,6 +1739,73 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("doctors", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.DoctorCalendarConnection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CalendarId")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("calendar_id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<string>("EncryptedRefreshToken")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("encrypted_refresh_token");
+
+                    b.Property<string>("GoogleSubject")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("google_subject");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTime?>("LastSyncedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_synced_at");
+
+                    b.Property<bool>("SyncEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sync_enabled");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_doctor_calendar_connections");
+
+                    b.HasIndex("DoctorId")
+                        .HasDatabaseName("ix_doctor_calendar_connections_doctor_id");
+
+                    b.HasIndex("ClinicId", "DoctorId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_doctor_calendar_connections_clinic_id_doctor_id");
+
+                    b.ToTable("doctor_calendar_connections", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.DoctorInsuranceProvider", b =>
                 {
                     b.Property<Guid>("DoctorId")
@@ -1675,6 +2042,38 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasDatabaseName("ix_family_members_owner_user_id");
 
                     b.ToTable("family_members", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.FavoriteDoctor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<Guid>("PatientUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("patient_user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_favorite_doctors");
+
+                    b.HasIndex("DoctorId")
+                        .HasDatabaseName("ix_favorite_doctors_doctor_id");
+
+                    b.HasIndex("PatientUserId", "DoctorId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_favorite_doctors_patient_user_id_doctor_id");
+
+                    b.ToTable("favorite_doctors", (string)null);
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.Governorate", b =>
@@ -2952,6 +3351,105 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.PrescriptionTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_prescription_templates");
+
+                    b.HasIndex("CreatedBy")
+                        .HasDatabaseName("ix_prescription_templates_created_by");
+
+                    b.HasIndex("DoctorId")
+                        .HasDatabaseName("ix_prescription_templates_doctor_id");
+
+                    b.HasIndex("ClinicId", "DoctorId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("ux_prescription_templates_clinic_doctor_name");
+
+                    b.ToTable("prescription_templates", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.PrescriptionTemplateItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Dose")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("dose");
+
+                    b.Property<string>("Drug")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("drug");
+
+                    b.Property<string>("Duration")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("duration");
+
+                    b.Property<string>("Frequency")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("frequency");
+
+                    b.Property<string>("Instructions")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("instructions");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("template_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_prescription_template_items");
+
+                    b.HasIndex("TemplateId", "SortOrder")
+                        .HasDatabaseName("ix_prescription_template_items_template_id_sort_order");
+
+                    b.ToTable("prescription_template_items", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.RecallCampaign", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3326,12 +3824,22 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name_en");
 
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("slug");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer")
                         .HasColumnName("sort_order");
 
                     b.HasKey("Id")
                         .HasName("pk_specialties");
+
+                    b.HasIndex("Slug")
+                        .IsUnique()
+                        .HasDatabaseName("ix_specialties_slug");
 
                     b.ToTable("specialties", (string)null);
 
@@ -3341,6 +3849,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000001"),
                             NameAr = "طب الأسنان العام",
                             NameEn = "General Dentistry",
+                            Slug = "general-dentistry",
                             SortOrder = 100
                         },
                         new
@@ -3348,6 +3857,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000002"),
                             NameAr = "تقويم الأسنان",
                             NameEn = "Orthodontics",
+                            Slug = "orthodontics",
                             SortOrder = 101
                         },
                         new
@@ -3355,6 +3865,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000003"),
                             NameAr = "طب أسنان الأطفال",
                             NameEn = "Pediatric Dentistry",
+                            Slug = "pediatric-dentistry",
                             SortOrder = 102
                         },
                         new
@@ -3362,6 +3873,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000004"),
                             NameAr = "علاج الجذور",
                             NameEn = "Endodontics",
+                            Slug = "endodontics",
                             SortOrder = 103
                         },
                         new
@@ -3369,6 +3881,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000005"),
                             NameAr = "تجميل الأسنان",
                             NameEn = "Cosmetic Dentistry",
+                            Slug = "cosmetic-dentistry",
                             SortOrder = 104
                         },
                         new
@@ -3376,6 +3889,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000006"),
                             NameAr = "جراحة الفم",
                             NameEn = "Oral Surgery",
+                            Slug = "oral-surgery",
                             SortOrder = 105
                         },
                         new
@@ -3383,6 +3897,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000101"),
                             NameAr = "الباطنة",
                             NameEn = "Internal Medicine",
+                            Slug = "internal-medicine",
                             SortOrder = 10
                         },
                         new
@@ -3390,6 +3905,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000102"),
                             NameAr = "طب الأطفال",
                             NameEn = "Pediatrics",
+                            Slug = "pediatrics",
                             SortOrder = 11
                         },
                         new
@@ -3397,6 +3913,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000103"),
                             NameAr = "الجلدية",
                             NameEn = "Dermatology",
+                            Slug = "dermatology",
                             SortOrder = 13
                         },
                         new
@@ -3404,6 +3921,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000104"),
                             NameAr = "النساء والتوليد",
                             NameEn = "Obstetrics and Gynecology",
+                            Slug = "obstetrics-and-gynecology",
                             SortOrder = 12
                         },
                         new
@@ -3411,6 +3929,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000105"),
                             NameAr = "العظام",
                             NameEn = "Orthopedics",
+                            Slug = "orthopedics",
                             SortOrder = 14
                         },
                         new
@@ -3418,6 +3937,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000106"),
                             NameAr = "الأنف والأذن والحنجرة",
                             NameEn = "Ear, Nose and Throat",
+                            Slug = "ear-nose-and-throat",
                             SortOrder = 15
                         },
                         new
@@ -3425,6 +3945,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000107"),
                             NameAr = "العيون",
                             NameEn = "Ophthalmology",
+                            Slug = "ophthalmology",
                             SortOrder = 16
                         },
                         new
@@ -3432,6 +3953,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000108"),
                             NameAr = "القلب",
                             NameEn = "Cardiology",
+                            Slug = "cardiology",
                             SortOrder = 17
                         },
                         new
@@ -3439,6 +3961,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000109"),
                             NameAr = "الطب النفسي",
                             NameEn = "Psychiatry",
+                            Slug = "psychiatry",
                             SortOrder = 18
                         },
                         new
@@ -3446,6 +3969,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000110"),
                             NameAr = "المسالك البولية",
                             NameEn = "Urology",
+                            Slug = "urology",
                             SortOrder = 19
                         },
                         new
@@ -3453,6 +3977,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000111"),
                             NameAr = "العلاج الطبيعي",
                             NameEn = "Physical Therapy",
+                            Slug = "physical-therapy",
                             SortOrder = 30
                         },
                         new
@@ -3460,6 +3985,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000112"),
                             NameAr = "المخ والأعصاب",
                             NameEn = "Neurology",
+                            Slug = "neurology",
                             SortOrder = 31
                         },
                         new
@@ -3467,6 +3993,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000113"),
                             NameAr = "الجراحة العامة",
                             NameEn = "General Surgery",
+                            Slug = "general-surgery",
                             SortOrder = 32
                         },
                         new
@@ -3474,6 +4001,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000114"),
                             NameAr = "الجهاز الهضمي والكبد",
                             NameEn = "Gastroenterology & Hepatology",
+                            Slug = "gastroenterology-hepatology",
                             SortOrder = 33
                         },
                         new
@@ -3481,6 +4009,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000115"),
                             NameAr = "الصدر",
                             NameEn = "Chest & Pulmonology",
+                            Slug = "chest-pulmonology",
                             SortOrder = 34
                         },
                         new
@@ -3488,6 +4017,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000116"),
                             NameAr = "السكر والغدد الصماء",
                             NameEn = "Diabetes & Endocrinology",
+                            Slug = "diabetes-endocrinology",
                             SortOrder = 35
                         },
                         new
@@ -3495,6 +4025,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000117"),
                             NameAr = "الكلى",
                             NameEn = "Nephrology",
+                            Slug = "nephrology",
                             SortOrder = 36
                         },
                         new
@@ -3502,6 +4033,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000118"),
                             NameAr = "التغذية العلاجية",
                             NameEn = "Clinical Nutrition",
+                            Slug = "clinical-nutrition",
                             SortOrder = 37
                         },
                         new
@@ -3509,6 +4041,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000119"),
                             NameAr = "جراحة التجميل",
                             NameEn = "Plastic Surgery",
+                            Slug = "plastic-surgery",
                             SortOrder = 38
                         },
                         new
@@ -3516,6 +4049,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000120"),
                             NameAr = "الذكورة والعقم",
                             NameEn = "Andrology & Infertility",
+                            Slug = "andrology-infertility",
                             SortOrder = 39
                         },
                         new
@@ -3523,6 +4057,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000121"),
                             NameAr = "الروماتيزم",
                             NameEn = "Rheumatology",
+                            Slug = "rheumatology",
                             SortOrder = 40
                         },
                         new
@@ -3530,6 +4065,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000122"),
                             NameAr = "الحساسية والمناعة",
                             NameEn = "Allergy & Immunology",
+                            Slug = "allergy-immunology",
                             SortOrder = 41
                         },
                         new
@@ -3537,6 +4073,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000123"),
                             NameAr = "الأورام",
                             NameEn = "Oncology",
+                            Slug = "oncology",
                             SortOrder = 42
                         },
                         new
@@ -3544,6 +4081,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000124"),
                             NameAr = "أمراض الدم",
                             NameEn = "Hematology",
+                            Slug = "hematology",
                             SortOrder = 43
                         },
                         new
@@ -3551,6 +4089,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000125"),
                             NameAr = "جراحة المخ والأعصاب",
                             NameEn = "Neurosurgery",
+                            Slug = "neurosurgery",
                             SortOrder = 44
                         },
                         new
@@ -3558,6 +4097,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000126"),
                             NameAr = "التخاطب",
                             NameEn = "Speech Therapy",
+                            Slug = "speech-therapy",
                             SortOrder = 45
                         },
                         new
@@ -3565,6 +4105,7 @@ namespace Moonlight.Api.Infrastructure.Migrations
                             Id = new Guid("a1000000-0000-0000-0000-000000000127"),
                             NameAr = "طب الأسرة",
                             NameEn = "Family Medicine",
+                            Slug = "family-medicine",
                             SortOrder = 46
                         });
                 });
@@ -3956,6 +4497,31 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
 
+                    b.Property<DateTime?>("DiscountAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("discount_at");
+
+                    b.Property<Guid?>("DiscountByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("discount_by_user_id");
+
+                    b.Property<decimal>("DiscountEgp")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("discount_amount_egp");
+
+                    b.Property<decimal?>("DiscountPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("discount_percent");
+
+                    b.Property<string>("DiscountReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("discount_reason");
+
                     b.Property<Guid?>("DoctorId")
                         .HasColumnType("uuid")
                         .HasColumnName("doctor_id");
@@ -3995,6 +4561,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasIndex("CreatedByUserId")
                         .HasDatabaseName("ix_treatment_plans_created_by_user_id");
 
+                    b.HasIndex("DiscountByUserId")
+                        .HasDatabaseName("ix_treatment_plans_discount_by_user_id");
+
                     b.HasIndex("DoctorId")
                         .HasDatabaseName("ix_treatment_plans_doctor_id");
 
@@ -4007,7 +4576,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasIndex("PatientUserId", "ClinicId", "CreatedAt")
                         .HasDatabaseName("ix_treatment_plans_patient_user_id_clinic_id_created_at");
 
-                    b.ToTable("treatment_plans", (string)null);
+                    b.ToTable("treatment_plans", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_treatment_plans_discount", "discount_amount_egp >= 0 AND (discount_percent IS NULL OR discount_percent BETWEEN 0 AND 50)");
+                        });
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlanInstallment", b =>
@@ -4029,6 +4601,13 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<decimal>("DiscountEgp")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("discount_egp");
 
                     b.Property<DateOnly>("DueOn")
                         .HasColumnType("date")
@@ -4550,6 +5129,30 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("working_hours_templates", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Console.Domain.ClinicSubscription", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", "Clinic")
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_subscriptions_clinics_clinic_id");
+
+                    b.Navigation("Clinic");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Console.Domain.ClinicSubscriptionPayment", b =>
+                {
+                    b.HasOne("Moonlight.Api.Console.Domain.ClinicSubscription", "Subscription")
+                        .WithMany("Payments")
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_subscription_payments_clinic_subscriptions_subscript");
+
+                    b.Navigation("Subscription");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.Appointment", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.Clinic", null)
@@ -4649,6 +5252,29 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_attendance_entries_staff_members_staff_member_id");
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.CashClose", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cash_closes_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("ClosedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cash_closes_users_closed_by_user_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("SupersededByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_cash_closes_users_superseded_by_user_id");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.City", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.Governorate", null)
@@ -4720,6 +5346,29 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_clinic_holidays_clinics_clinic_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicPatient", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("AddedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_patients_users_added_by_user_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_patients_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_clinic_patients_users_patient_user_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicReport", b =>
@@ -4890,6 +5539,23 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.DoctorCalendarConnection", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_doctor_calendar_connections_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Doctor", null)
+                        .WithMany()
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_doctor_calendar_connections_doctors_doctor_id");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.DoctorInsuranceProvider", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.Doctor", null)
@@ -4971,6 +5637,27 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_family_members_users_owner_user_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.FavoriteDoctor", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Doctor", "Doctor")
+                        .WithMany()
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_favorite_doctors_doctors_doctor_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", "Patient")
+                        .WithMany()
+                        .HasForeignKey("PatientUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_favorite_doctors_users_patient_user_id");
+
+                    b.Navigation("Doctor");
+
+                    b.Navigation("Patient");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.HomeOffer", b =>
@@ -5279,6 +5966,40 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_payslip_lines_payslips_payslip_id");
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.PrescriptionTemplate", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_prescription_templates_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_prescription_templates_users_created_by");
+
+                    b.HasOne("Moonlight.Api.Domain.Doctor", null)
+                        .WithMany()
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_prescription_templates_doctors_doctor_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.PrescriptionTemplateItem", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.PrescriptionTemplate", null)
+                        .WithMany("Items")
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_prescription_template_items_prescription_templates_template");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.RecallCampaign", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.Clinic", null)
@@ -5490,6 +6211,12 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_treatment_plans_users_created_by_user_id");
 
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("DiscountByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_treatment_plans_users_discount_by_user_id");
+
                     b.HasOne("Moonlight.Api.Domain.Doctor", null)
                         .WithMany()
                         .HasForeignKey("DoctorId")
@@ -5641,6 +6368,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_working_hours_templates_clinics_clinic_id");
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Console.Domain.ClinicSubscription", b =>
+                {
+                    b.Navigation("Payments");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.Appointment", b =>
                 {
                     b.Navigation("Allocations");
@@ -5653,6 +6385,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
             modelBuilder.Entity("Moonlight.Api.Domain.Coupon", b =>
                 {
                     b.Navigation("Clinics");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.PrescriptionTemplate", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlan", b =>
