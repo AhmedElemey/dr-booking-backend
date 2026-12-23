@@ -13,7 +13,7 @@ namespace Moonlight.Tests;
 public class PaymentReceiptTests(PostgresFixture db) : Phase2TestBase(db)
 {
     private const string Payments = "/api/v1/dashboard/payments";
-    private const string DisclaimerAr = "هذا إيصال استلام نقدية وليس فاتورة ضريبية.";
+    private const string DisclaimerAr = "هذا إيصال دفع وليس فاتورة ضريبية.";
     private const string DisclaimerEn = "This is a payment receipt, not a tax invoice.";
 
     private static string Receipt(Guid paymentId) => $"{Payments}/{paymentId}/receipt";

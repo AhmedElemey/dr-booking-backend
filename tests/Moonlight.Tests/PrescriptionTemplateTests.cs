@@ -112,9 +112,12 @@ public class PrescriptionTemplateTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(400, (await DoctorSession.PostAsync(Url, new { name = "من غير سطور", items = Array.Empty<object>() })).StatusCode);
         Assert.Equal(400, (await DoctorSession.PostAsync(Url, new { name = "", items = new[] { new { drug = "Paracetamol" } } })).StatusCode);
 
-        // One name per doctor inside one clinic.
+        // One name per doctor inside one clinic. The refusal carries its own code, so the dashboard answers in Arabic
+        // instead of passing on the API's English field message (B16, Dec 23, 2026).
         Assert.Equal(201, (await DoctorSession.PostAsync(Url, Template("اسم مكرر", "Paracetamol"))).StatusCode);
-        Assert.Equal(400, (await DoctorSession.PostAsync(Url, Template("اسم مكرر", "Ibuprofen"))).StatusCode);
+        var duplicate = await DoctorSession.PostAsync(Url, Template("اسم مكرر", "Ibuprofen"));
+        Assert.Equal(409, duplicate.StatusCode);
+        Assert.Equal("PRESCRIPTION_TEMPLATE_NAME_TAKEN", duplicate.Body.GetProperty("code").GetString());
 
         // Fifty templates is the ceiling; the fifty-first is refused.
         for (var index = 3; index <= 50; index++)
