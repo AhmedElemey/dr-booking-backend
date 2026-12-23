@@ -239,10 +239,18 @@ public class DoctorCalendarTests(PostgresFixture db) : Phase2TestBase(db, Calend
         Assert.Equal(403, refused.StatusCode);
         Assert.Equal(ErrorCodes.Forbidden, refused.Code);
 
-        // A real state with one character changed is refused too: the signature is what carries the authority.
+        // A real state whose signature carries a different byte is refused too: the signature is what carries the
+        // authority. The tamper flips a bit of the decoded signature and re-encodes it, because changing the last
+        // base64 character can leave the 32 bytes the signature is made of exactly as they were (its last character
+        // holds only four meaningful bits), and then nothing was tampered with at all.
         var state = await ConnectAndStateAsync(DoctorSession);
-        var tampered = state[..^1] + (state[^1] == 'A' ? 'B' : 'A');
-        Assert.Equal(403, (await CallbackAsync("code-1", tampered)).StatusCode);
+        var separator = state.IndexOf('.');
+        var body = state[..separator];
+        var signature = CalendarSecretProtector.FromBase64Url(state[(separator + 1)..]);
+        var forged = (byte[])signature.Clone();
+        forged[0] ^= 0x01;
+        Assert.NotEqual(Convert.ToHexString(signature), Convert.ToHexString(forged));
+        Assert.Equal(403, (await CallbackAsync("code-1", body + "." + CalendarSecretProtector.Base64Url(forged))).StatusCode);
 
         var rows = await World.WithDbAsync(d => d.DoctorCalendarConnections.AsNoTracking().Where(c => c.ClinicId == Clinic.Id).ToListAsync());
         Assert.Empty(rows);
