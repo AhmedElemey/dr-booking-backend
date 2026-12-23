@@ -239,6 +239,7 @@ public static class ServiceRegistration
         services.AddScoped<WaitingListService>();
         services.AddScoped<Moonlight.Api.Features.PatientBlocks.PatientBlockService>();
         services.AddScoped<Moonlight.Api.Features.Records.ClinicRosterService>();
+        services.AddScoped<Moonlight.Api.Features.Records.PatientImportService>();
         services.AddScoped<Moonlight.Api.Features.ClinicReports.ClinicReportService>();
         services.AddScoped<Moonlight.Api.Features.DoctorVerification.DoctorVerificationService>();
         services.AddScoped<Moonlight.Api.Console.Features.Verifications.DoctorVerificationConsoleService>();
