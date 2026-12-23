@@ -283,7 +283,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
 
     public async Task InitializeAsync()
     {
-        _factory = new MoonlightApiFactory(db.ConnectionString);
+        // The clinic's link route answers 409 until the deployment has a website domain, and this test wants the route
+        // to reach its clinic check, so the host gets a real domain the way ClinicLinkTests gives it one.
+        _factory = new MoonlightApiFactory(
+            db.ConnectionString,
+            configureServices: services => services.AddSingleton(TestClinicConfig.WithDomain("drbooking.test")));
         _world = new TestWorld(_factory);
         // Every route must reach its scope guard, not stop at a feature switch.
         var features = _factory.Services.GetRequiredService<FeatureService>();
