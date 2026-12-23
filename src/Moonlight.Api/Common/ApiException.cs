@@ -39,6 +39,7 @@ public sealed class ApiException(string code, string? detail = null, IDictionary
 public static class ErrorCodes
 {
     public const string ValidationFailed = "VALIDATION_FAILED";
+    public const string StatsRangeTooLong = "STATS_RANGE_TOO_LONG";
     public const string OtpInvalid = "OTP_INVALID";
     public const string OtpExpired = "OTP_EXPIRED";
     public const string Unauthorized = "UNAUTHORIZED";
@@ -254,6 +255,7 @@ public static class ErrorCodes
         [PhoneTaken] = new(409, "Phone already used", "رقم الهاتف مستخدم", "An account with this phone number already exists.", "يوجد حساب بهذا الرقم بالفعل."),
         [LastAdmin] = new(409, "Last super admin", "آخر مشرف عام", "You cannot deactivate yourself or the last active super admin.", "لا يمكنك تعطيل نفسك أو آخر مشرف عام نشط."),
         [MembershipExists] = new(409, "Already on this clinic", "موجود في هذه العيادة بالفعل", "This person is already on this clinic's team.", "هذا الشخص موجود في فريق هذه العيادة بالفعل."),
+        [StatsRangeTooLong] = new(400, "Range is too long", "المدة أطول من المسموح", "The range can cover at most 366 days. Narrow it and ask again.", "لا يمكن أن تغطي المدة أكثر من 366 يوماً. قلّل المدة ثم أعد المحاولة."),
         [PatientNameRequired] = new(400, "Your name is required", "الاسم مطلوب", "Add your name before booking: the clinic reads it on its list.", "من فضلك اكتب اسمك قبل الحجز، لأن العيادة بتشوفه في قائمة المواعيد."),
         [MemberHasAppointments] = new(409, "Appointments still booked", "لا تزال هناك مواعيد محجوزة", "This doctor still has appointments booked. Cancel or move them first.", "لا يزال لدى هذا الطبيب مواعيد محجوزة. ألغِها أو انقلها أولا."),
         [FamilyMemberHasAppointments] = new(409, "Upcoming booking still open", "لسه فيه حجز قادم", "This family member still has an upcoming booking. Cancel it first, then remove them.", "فرد العيلة ده لسه عنده حجز قادم. ألغِ الحجز الأول، وبعدها امسحه."),

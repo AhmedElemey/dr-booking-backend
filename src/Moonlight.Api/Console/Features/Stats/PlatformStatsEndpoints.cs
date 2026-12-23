@@ -6,7 +6,12 @@ using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Console.Features.Stats;
 
-/// <summary>The platform's totals over a range of Cairo days. Counts only: no id, no phone, no name of any patient.</summary>
+/// <summary>
+/// The platform's totals over a range of Cairo days. Counts only: no id, no phone, no name of any patient.
+/// <c>ClinicsWithBookings</c> is the number of clinics that had at least one booking <em>created</em> in the range, not
+/// the number of active clinics on the platform. <c>PublishedDoctorsNow</c> is a count taken now and is not bound by
+/// the range at all: it is how many doctors are published today.
+/// </summary>
 public sealed record PlatformStatsTotalsDto(
     int BookingsCreated,
     int Completed,
@@ -14,9 +19,9 @@ public sealed record PlatformStatsTotalsDto(
     int CancelledByClinic,
     int NoShow,
     decimal NoShowRate,
-    int ActiveClinics,
+    int ClinicsWithBookings,
     int NewPatients,
-    int PublishedDoctors);
+    int PublishedDoctorsNow);
 
 /// <summary>One clinic's row under the totals: its name and the same counts, still nothing about a patient.</summary>
 public sealed record ClinicStatsDto(
@@ -48,6 +53,9 @@ public static class PlatformStatsEndpoints
 {
     public const int DefaultDays = 30;
 
+    /// <summary>The longest range one request may ask for, in days.</summary>
+    public const int MaxRangeDays = 366;
+
     public static void MapPlatformStats(this RouteGroupBuilder api) =>
         api.MapGet("stats", async (DateOnly? from, DateOnly? to, MoonlightDbContext db, TimeProvider clock, CancellationToken ct) =>
         {
@@ -59,30 +67,47 @@ public static class PlatformStatsEndpoints
                 throw ApiException.Validation("from", "from must be on or before to.");
             }
 
+            // A range is a window over the appointments table, and the table only grows: an unbounded one would ask the
+            // database for every booking the platform ever took. 366 days covers a year and a leap year.
+            if (end.DayNumber - start.DayNumber + 1 > MaxRangeDays)
+            {
+                throw new ApiException(ErrorCodes.StatsRangeTooLong, extensions: new Dictionary<string, object?> { ["field"] = "from" });
+            }
+
             var (windowStart, windowEnd) = ClinicTime.DayRangeUtc(start, end, zone);
 
-            var appointments = await db.Appointments.AsNoTracking()
+            // One GROUP BY, so the counting happens in Postgres: only one row per clinic crosses the wire, whatever the
+            // range holds. A cancelled visit with no recorded side counts as the clinic's, as it always has.
+            var counts = await db.Appointments.AsNoTracking()
                 .Where(a => a.CreatedAt >= windowStart && a.CreatedAt < windowEnd)
-                .Select(a => new { a.ClinicId, a.Status, a.CancelledBy })
+                .GroupBy(a => a.ClinicId)
+                .Select(group => new
+                {
+                    ClinicId = group.Key,
+                    Created = group.Count(),
+                    Completed = group.Count(a => a.Status == AppointmentStatus.Completed),
+                    CancelledByPatient = group.Count(a => a.Status == AppointmentStatus.Cancelled && a.CancelledBy == CancelledBy.Patient),
+                    CancelledByClinic = group.Count(a => a.Status == AppointmentStatus.Cancelled && a.CancelledBy != CancelledBy.Patient),
+                    NoShow = group.Count(a => a.Status == AppointmentStatus.NoShow),
+                })
                 .ToListAsync(ct);
 
             var clinics = await db.Clinics.AsNoTracking()
                 .Select(c => new { c.Id, c.NameAr, c.NameEn })
                 .ToDictionaryAsync(c => c.Id, ct);
 
-            var rows = appointments
-                .GroupBy(a => a.ClinicId)
-                .Where(group => clinics.ContainsKey(group.Key))
-                .Select(group => new ClinicStatsDto(
-                    group.Key,
-                    clinics[group.Key].NameAr,
-                    clinics[group.Key].NameEn,
-                    group.Count(),
-                    group.Count(a => a.Status == AppointmentStatus.Completed),
-                    group.Count(a => a.Status == AppointmentStatus.Cancelled && a.CancelledBy == CancelledBy.Patient),
-                    group.Count(a => a.Status == AppointmentStatus.Cancelled && a.CancelledBy != CancelledBy.Patient),
-                    group.Count(a => a.Status == AppointmentStatus.NoShow),
-                    Rate(group.Count(a => a.Status == AppointmentStatus.NoShow), group.Count(a => a.Status == AppointmentStatus.Completed))))
+            var rows = counts
+                .Where(count => clinics.ContainsKey(count.ClinicId))
+                .Select(count => new ClinicStatsDto(
+                    count.ClinicId,
+                    clinics[count.ClinicId].NameAr,
+                    clinics[count.ClinicId].NameEn,
+                    count.Created,
+                    count.Completed,
+                    count.CancelledByPatient,
+                    count.CancelledByClinic,
+                    count.NoShow,
+                    Rate(count.NoShow, count.Completed)))
                 .OrderBy(row => row.NameEn, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(row => row.ClinicId)
                 .ToList();

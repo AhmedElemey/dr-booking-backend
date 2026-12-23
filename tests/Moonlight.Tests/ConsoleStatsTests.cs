@@ -65,9 +65,9 @@ public class ConsoleStatsTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(1, totals.GetProperty("cancelledByClinic").GetInt32());
         Assert.Equal(1, totals.GetProperty("noShow").GetInt32());
         Assert.Equal(0.5m, totals.GetProperty("noShowRate").GetDecimal());
-        Assert.Equal(1, totals.GetProperty("activeClinics").GetInt32());
+        Assert.Equal(1, totals.GetProperty("clinicsWithBookings").GetInt32());
         Assert.Equal(1, totals.GetProperty("newPatients").GetInt32());
-        Assert.True(totals.GetProperty("publishedDoctors").GetInt32() >= 1);
+        Assert.True(totals.GetProperty("publishedDoctorsNow").GetInt32() >= 1);
 
         var clinic = Assert.Single(response["clinics"].EnumerateArray());
         Assert.Equal(Clinic.Id, clinic.GetProperty("clinicId").GetGuid());
@@ -78,7 +78,7 @@ public class ConsoleStatsTests(PostgresFixture db) : Phase2TestBase(db)
         // The exact field lists. A new field, and above all a field that could name a patient, has to be a deliberate
         // change here as well as in the endpoint.
         Assert.Equal(
-            new[] { "bookingsCreated", "completed", "cancelledByPatient", "cancelledByClinic", "noShow", "noShowRate", "activeClinics", "newPatients", "publishedDoctors" },
+            new[] { "bookingsCreated", "completed", "cancelledByPatient", "cancelledByClinic", "noShow", "noShowRate", "clinicsWithBookings", "newPatients", "publishedDoctorsNow" },
             Names(totals));
         Assert.Equal(
             new[] { "clinicId", "nameAr", "nameEn", "bookingsCreated", "completed", "cancelledByPatient", "cancelledByClinic", "noShow", "noShowRate" },
@@ -127,7 +127,7 @@ public class ConsoleStatsTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(0, totals.GetProperty("completed").GetInt32());
         Assert.Equal(0, totals.GetProperty("noShow").GetInt32());
         Assert.Equal(0m, totals.GetProperty("noShowRate").GetDecimal());
-        Assert.Equal(0, totals.GetProperty("activeClinics").GetInt32());
+        Assert.Equal(0, totals.GetProperty("clinicsWithBookings").GetInt32());
         Assert.Empty(response["clinics"].EnumerateArray());
         Assert.Equal("2020-01-01", response["from"].GetString());
         Assert.Equal("2020-01-31", response["to"].GetString());
@@ -152,6 +152,22 @@ public class ConsoleStatsTests(PostgresFixture db) : Phase2TestBase(db)
         var response = await admin.GetAsync($"{Stats}?from=2026-02-01&to=2026-01-01");
         Assert.Equal(400, response.StatusCode);
         Assert.Equal("VALIDATION_FAILED", response.Code);
+    }
+
+    [Fact]
+    public async Task A_range_longer_than_a_year_is_refused_and_names_the_field()
+    {
+        var admin = await ConsoleAdminAsync();
+
+        var response = await admin.GetAsync($"{Stats}?from=2024-01-01&to=2025-12-31");
+
+        Assert.Equal(400, response.StatusCode);
+        Assert.Equal("STATS_RANGE_TOO_LONG", response.Code);
+        Assert.Equal("from", response["field"].GetString());
+
+        // A year and a day is still inside the cap, so the boundary itself is allowed.
+        var atTheCap = await admin.GetAsync($"{Stats}?from=2025-01-01&to=2026-01-01");
+        Assert.Equal(200, atTheCap.StatusCode);
     }
 
     [Fact]
