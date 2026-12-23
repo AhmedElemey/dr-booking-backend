@@ -947,6 +947,12 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["POST /api/v1/dashboard/doctors/{doctorId}/leaves"] = s => s.PostAsync($"{DoctorB}/leaves", new { fromDate = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(3).ToString("yyyy-MM-dd"), toDate = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(4).ToString("yyyy-MM-dd"), reason = "clinic A was here" }),
             ["POST /api/v1/dashboard/doctors/{doctorId}/leaves/{leaveId}/cancel"] = s => s.PostAsync($"{DoctorB}/leaves/{Guid.NewGuid()}/cancel", new { note = "clinic A was here" }),
             ["GET /api/v1/dashboard/doctors/{doctorId}/leaves/{leaveId}/conflicts"] = s => s.GetAsync($"{DoctorB}/leaves/{Guid.NewGuid()}/conflicts"),
+
+            // the doctor's own Google Calendar
+            ["GET /api/v1/dashboard/calendar"] = s => s.GetAsync("/api/v1/dashboard/calendar"),
+            ["POST /api/v1/dashboard/calendar/connect"] = s => s.PostAsync("/api/v1/dashboard/calendar/connect"),
+            ["DELETE /api/v1/dashboard/calendar"] = s => s.DeleteAsync("/api/v1/dashboard/calendar"),
+            ["GET /api/v1/dashboard/calendar/callback"] = s => s.GetAsync("/api/v1/dashboard/calendar/callback"),
             ["GET /api/v1/dashboard/patient-blocks"] = s => s.GetAsync("/api/v1/dashboard/patient-blocks"),
             ["GET /api/v1/dashboard/patient-blocks/{patientUserId}"] = s => s.GetAsync($"/api/v1/dashboard/patient-blocks/{_patientB.User!.Id}"),
             ["POST /api/v1/dashboard/patient-blocks/{patientUserId}"] = s => s.PostAsync($"/api/v1/dashboard/patient-blocks/{_patientB.User!.Id}", new { reason = "clinic A was here" }),
@@ -1146,6 +1152,19 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             return actor == Actor.ClinicAdmin ? response.StatusCode == 404 : response.StatusCode == 403;
         }
 
+        if (CalendarRoutes.Contains(key))
+        {
+            // No state on the callback, so it is refused for everyone. The three signed routes are the doctor's own and
+            // refuse everyone else; the switch is off in this fixture and this deployment has no Google client, and
+            // both of those are refusals too.
+            if (key.EndsWith("/callback", StringComparison.Ordinal) || actor != Actor.Doctor)
+            {
+                return response.StatusCode == 403;
+            }
+
+            return response.StatusCode is 200 or 204 or 403 || response.Code == "CALENDAR_NOT_CONFIGURED";
+        }
+
         // Every other route takes clinic B's id: it must be invisible. A doctor may be refused by role first.
         return actor == Actor.Doctor && DoctorRejectedByRole.Contains(key) ? response.StatusCode == 403 : response.StatusCode == 404;
     }
@@ -1219,6 +1238,16 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
 
     // The routes the doctor role is refused on before any clinic check runs. Spelled out so a route cannot hide behind a
     // blanket "403 is fine for a doctor": every other route must reach the clinic check and answer 404.
+    // The doctor's own Google Calendar connection. Only the signed-in doctor reaches it, so every other caller is
+    // refused; the callback is anonymous by necessity and refuses a request with no state before it reads anything.
+    private static readonly HashSet<string> CalendarRoutes =
+    [
+        "GET /api/v1/dashboard/calendar",
+        "POST /api/v1/dashboard/calendar/connect",
+        "DELETE /api/v1/dashboard/calendar",
+        "GET /api/v1/dashboard/calendar/callback",
+    ];
+
     private static readonly HashSet<string> DoctorRejectedByRole =
     [
         // The desk's list of visits it never closed, not a doctor's own day.

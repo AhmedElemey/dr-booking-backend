@@ -119,6 +119,12 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/dashboard/doctors/{doctorId}/leaves/{leaveId}/cancel",
         "GET /api/v1/dashboard/doctors/{doctorId}/leaves/{leaveId}/conflicts",
         "GET /api/v1/dashboard/doctor-leaves",
+
+        // The doctor's own Google Calendar: connect, come back, read the state, give it up.
+        "GET /api/v1/dashboard/calendar",
+        "POST /api/v1/dashboard/calendar/connect",
+        "DELETE /api/v1/dashboard/calendar",
+        "GET /api/v1/dashboard/calendar/callback",
         "GET /api/v1/dashboard/patients/{userId}/treatment-plans",
         "POST /api/v1/dashboard/patients/{userId}/treatment-plans",
         "GET /api/v1/dashboard/treatment-plans/{id}",
@@ -348,6 +354,7 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/console/session",
         "POST /api/v1/console/session/totp/enrol",
         "POST /api/v1/console/session/totp",
+        "GET /api/v1/dashboard/calendar/callback",
         "GET /health",
         "GET /health/details",
     ];

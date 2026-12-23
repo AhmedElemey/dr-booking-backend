@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Auth;
+using Moonlight.Api.Features.Calendar;
 using Moonlight.Api.Features.Places;
 using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Infrastructure;
@@ -38,7 +39,8 @@ public sealed record DeviceTokenIdDto(Guid Id);
 [Authorize]
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
-public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvider clock, IOptions<NotificationsOptions> notifications, CouponService coupons, PlacesService places) : ControllerBase
+public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvider clock, IOptions<NotificationsOptions> notifications, CouponService coupons, PlacesService places,
+    CalendarSecretProtector calendarProtector, IGoogleCalendarClient google, ILogger<MeController> logger) : ControllerBase
 {
     /// <summary>The current user, with doctorId / clinicId for doctors and staff.</summary>
     [HttpGet]
@@ -136,6 +138,14 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
 
             await DeletedPatientHistory.DetachAsync(db, coupons, id, user.Phone, clock.GetUtcNow().UtcDateTime, ct);
             await db.OtpCodes.Where(o => o.Phone == user.Phone).ExecuteDeleteAsync(ct);
+            // A doctor's calendar connection goes with his account, and the grant is revoked at Google first.
+            var doctorRows = await db.Doctors.IgnoreQueryFilters()
+                .Where(d => d.UserId == id).Select(d => new { d.Id, d.ClinicId }).ToListAsync(ct);
+            foreach (var row in doctorRows)
+            {
+                await DoctorCalendarCleanup.RemoveAsync(db, calendarProtector, google, logger, row.Id, row.ClinicId, ct);
+            }
+
             db.Users.Remove(user); // Cascades to refresh tokens, devices, family profiles and waiting-list entries.
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);

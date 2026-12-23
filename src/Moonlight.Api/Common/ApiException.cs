@@ -95,6 +95,12 @@ public static class ErrorCodes
     public const string DoctorNotOnClinic = "DOCTOR_NOT_ON_CLINIC";
     public const string BookingLimit = "BOOKING_LIMIT";
     public const string FeatureDisabled = "FEATURE_DISABLED";
+
+    /// <summary>The doctor's calendar has no OAuth client on this server yet: the owner's Google Cloud project comes first.</summary>
+    public const string CalendarNotConfigured = "CALENDAR_NOT_CONFIGURED";
+
+    /// <summary>Google refused the authorization code, so nothing was stored and the connection did not happen.</summary>
+    public const string CalendarExchangeFailed = "CALENDAR_EXCHANGE_FAILED";
     public const string FeatureLocked = "FEATURE_LOCKED";
 
     /// <summary>
@@ -295,6 +301,8 @@ public static class ErrorCodes
         [DiscountExceedsRemaining] = new(400, "Discount is more than what is unpaid", "الخصم أكبر من المتبقي", "The discount is more than the plan has left to pay. Money already paid is never changed, so choose a smaller percentage.", "الخصم أكبر من المبلغ المتبقي على الخطة. المبالغ المدفوعة لا تتغير، لذا اختر نسبة أصغر."),
         [PlanNotDiscountable] = new(409, "This plan takes no discount", "الخطة لا تقبل خصما", "A cancelled, completed or fully paid plan cannot be discounted.", "لا يمكن تطبيق خصم على خطة ملغاة أو مكتملة أو مدفوعة بالكامل."),
         [PlanHasDiscount] = new(409, "Plan has a discount", "على الخطة خصم مطبّق", "The plan's lines cannot change while it carries a discount. Clear the discount first, change the lines, then apply it again.", "لا يمكن تعديل بنود الخطة وعليها خصم. أزل الخصم أولًا، ثم عدّل البنود، ثم طبّق الخصم من جديد."),
+        [CalendarNotConfigured] = new(409, "Calendar is not set up", "تقويم جوجل مش متظبط", "The doctor's Google Calendar is not set up on this server yet: the platform admin has to add the Google OAuth client first.", "تقويم جوجل للدكتور لسه مش متظبط على السيرفر: لازم مشرف المنصة يضيف بيانات Google OAuth الأول."),
+        [CalendarExchangeFailed] = new(502, "Google refused the connection", "جوجل رفض الربط", "Google did not accept this connection. Start it again from the doctor's page.", "جوجل ما قبلش الربط ده. ابدأه من صفحة الدكتور تاني."),
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
         [MethodNotAllowed] = new(405, "Method not allowed", "العملية غير متاحة", "This operation is not available at this address.", "هذه العملية غير متاحة على هذا العنوان."),
         [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),

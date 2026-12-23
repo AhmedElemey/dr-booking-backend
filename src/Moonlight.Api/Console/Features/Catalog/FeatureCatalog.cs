@@ -65,6 +65,9 @@ public static class FeatureCatalog
         new("prescriptionTemplates", "قوالب الروشتة", "Prescription templates", "الدكتور يحفظ الأدوية والجرعات اللي بيكررها ويضيفها للروشتة بضغطة، والقوالب بتاعته لوحده.", "A doctor saves the drugs and doses he repeats and adds them to a prescription in one tap. The templates are his own.", "Records", true, false),
         new("inventory", "المخزون", "Inventory", "الخامات والكميات وحد التنبيه والصرف.", "Materials, quantities, a low-stock threshold and what was used.", "Records", true, false),
         new("labOrders", "طلبات المعمل", "Lab orders", "طلبات العمل للمعامل: نوع الشغل والسن والمعمل وتاريخ التسليم والحالة والتكلفة.", "Send work to a dental lab: what it is, which tooth, which lab, when it is due, its state and cost.", "Records", true, false),
+        new("doctorCalendarSync", "تقويم جوجل للدكتور", "Doctor's Google Calendar", "مواعيد الدكتور تظهر في تقويم جوجل بتاعه لوحده، اتجاه واحد من عندنا: الحجز يتكتب، والإلغاء يتشال، ومن غير اسم المريض ولا سبب الزيارة.", "The doctor's visits appear in his own Google Calendar, one direction only: a booking is written, a cancellation removes it, and the patient's name and reason are never part of it.", "Channels", true, false,
+            "يتطلب إعدادا في الخادم: Calendar:ClientId وCalendar:ClientSecret وCalendar:RedirectUri من مشروع Google Cloud بتاع صاحب المنصة. بدونها شاشة الدكتور بتقول إن الخدمة لسه مش متظبطة.",
+            "Needs setup in the clinic backend: Calendar:ClientId, Calendar:ClientSecret and Calendar:RedirectUri from the owner's Google Cloud project. Without them the doctor's screen says the server is not set up yet."),
         new("insurance", "التأمين الطبي", "Insurance", "قبول شركات التأمين الطبي.", "Accept insurance providers.", "Payments", true, false),
     ];
 

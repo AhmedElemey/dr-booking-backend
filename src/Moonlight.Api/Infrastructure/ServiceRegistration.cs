@@ -20,6 +20,7 @@ using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Admin;
 using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Auth;
+using Moonlight.Api.Features.Calendar;
 using Moonlight.Api.Features.Catalog;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Family;
@@ -103,6 +104,7 @@ public static class ServiceRegistration
         services.Configure<VideoOptions>(configuration.GetSection(VideoOptions.Section));
         services.Configure<BackgroundJobsOptions>(configuration.GetSection(BackgroundJobsOptions.Section));
         services.Configure<ConsoleOptions>(configuration.GetSection(ConsoleOptions.Section));
+        services.Configure<CalendarOptions>(configuration.GetSection(CalendarOptions.Section));
 
         // The console's key is read from Console:Jwt:Key (Console__Jwt__Key), the name the README documents, so the route
         // gate, the token validation and the signing key are one setting. The flat Console:JwtKey is still accepted.
@@ -184,6 +186,12 @@ public static class ServiceRegistration
         {
             services.AddSingleton<IPushSender>(sp => new FcmPushSender(fcmJson, sp.GetRequiredService<ILogger<FcmPushSender>>()));
         }
+
+        // The doctor's Google Calendar: the key that keeps refresh tokens unreadable, and one HTTP client for Google.
+        // A test swaps the interface for a fake; nothing here calls Google until a code is exchanged.
+        services.AddSingleton<CalendarSecretProtector>();
+        services.AddScoped<DoctorCalendarService>();
+        services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(20));
 
         AddPhase2Providers(services, configuration, environment);
 
