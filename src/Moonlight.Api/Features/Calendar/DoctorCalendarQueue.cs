@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
@@ -23,7 +22,6 @@ public sealed class DoctorCalendarQueue(
     MoonlightDbContext db,
     CalendarSecretProtector protector,
     IGoogleCalendarClient google,
-    IOptions<CalendarOptions> options,
     TimeProvider clock,
     ILogger<DoctorCalendarQueue> logger)
 {

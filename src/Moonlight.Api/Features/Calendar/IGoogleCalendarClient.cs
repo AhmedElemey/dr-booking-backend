@@ -18,7 +18,7 @@ public interface IGoogleCalendarClient
 {
     /// <summary>
     /// Creates the doctor's own calendar and answers its id, or answers the id of the one already there. The name is
-    /// «Dr-booking - <clinic>», so a doctor in two clinics can tell the two calendars apart in his own Google account.
+    /// «Dr-booking - the clinic's name», so a doctor in two clinics can tell the two calendars apart in his own account.
     /// </summary>
     Task<string> EnsureCalendarAsync(string refreshToken, string calendarName, CancellationToken ct = default);
 
