@@ -154,17 +154,19 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
 
     /// <summary>
     /// The patients due back: visits whose doctor set a follow-up that falls in the next 30 days or was missed in the
-    /// last 30, and whose patient has no booking on or after that date yet (F4). Ordered by the date, latest missed
-    /// first, so the desk works the overdue ones before the ones still to come.
+    /// last 30, and whose patient has not booked again since that visit (F4). Ordered oldest first, so the desk works
+    /// the missed ones before the ones still to come.
     /// </summary>
     /// <remarks>
-    /// Both sides of today: the next 30 days, so the desk can book a patient before they are late, and the last 30, so
-    /// nobody who was missed is dropped. A cancelled visit never appears, whatever follow-up it carried before it was
-    /// cancelled.
+    /// A cancelled visit never appears, whatever follow-up it carried before it was cancelled.
     ///
-    /// The "already booked" test is a clinic-local date comparison, and a local date cannot be compared to a UTC
-    /// instant in SQL without the clinic's offset at that date (Cairo observes daylight saving), so the candidate rows
-    /// and the patients' later bookings are read in two bounded queries and the rule is applied here.
+    /// "Already booked" means a later visit at <b>this clinic</b> for the same patient — and the same family member, so a
+    /// booking the account holder made for himself does not hide his child's follow-up. It is compared to the closing
+    /// visit's own start, not to the suggested date: a patient who booked a few days earlier than the doctor suggested
+    /// has still answered the follow-up. Both sides are UTC instants, so no timezone arithmetic is involved.
+    ///
+    /// Two bounded queries, because the rule relates each visit to the patient's later ones and that is not a predicate
+    /// on a single row.
     /// </remarks>
     [HttpGet("~/api/v1/dashboard/visits/due-back")]
     [RequireFeature(FeatureKeys.FollowUpVisits)]
@@ -174,13 +176,15 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
     public async Task<List<DueBackVisitDto>> DueBack(CancellationToken ct)
     {
-        var zone = ClinicTime.FindZone(Clinic.DefaultTimezone);
+        // The clinic's own timezone, not the deployment default: a clinic that is not on the default would otherwise
+        // get its window and its "days from today" from another country's calendar.
+        var clinic = await scope.RequireClinicAsync(ct);
+        var zone = ClinicTime.FindZone(clinic.Timezone);
         var today = ClinicTime.LocalDate(clock.GetUtcNow().UtcDateTime, zone);
         var windowStart = today.AddDays(-30);
         var windowEnd = today.AddDays(30);
         var rows = await scope.Appointments().AsNoTracking()
             .Where(a => a.FollowUpOn != null && a.FollowUpOn >= windowStart && a.FollowUpOn <= windowEnd)
-            // A cancelled visit is not a patient to ring back, whatever follow-up it carried.
             .Where(a => a.Status != AppointmentStatus.Cancelled)
             .OrderBy(a => a.FollowUpOn).ThenBy(a => a.Id)
             .Take(500)
@@ -196,6 +200,7 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
                 a.Patient!.IsActive,
                 DueBackOn = a.FollowUpOn!.Value,
                 a.FollowUpDays,
+                ClosingVisitStart = a.Slot!.StartsAt,
                 a.ServiceId,
                 ServiceNameAr = a.Service == null ? null : a.Service.NameAr,
                 ServiceNameEn = a.Service == null ? null : a.Service.NameEn,
@@ -206,26 +211,23 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
             .ToListAsync(ct);
         if (rows.Count == 0) return [];
 
-        // Every booking of these patients from the earliest due date on, so "already booked on or after the due date"
-        // is one date comparison per row and never a second request per patient.
+        // Every later visit of these patients at this clinic, so "booked again" is one comparison per row and never a
+        // second request per patient.
         var patientIds = rows.Select(r => r.PatientUserId).Distinct().ToList();
-        var earliestDue = rows.Min(r => r.DueBackOn);
-        var earliestUtc = ClinicTime.StartOfDayUtc(earliestDue, zone);
-        var bookings = await db.Appointments.AsNoTracking()
+        var earliestClosing = rows.Min(r => r.ClosingVisitStart);
+        var later = await scope.Appointments().AsNoTracking()
             .Where(b => patientIds.Contains(b.PatientUserId))
-            .Where(b => b.Status != AppointmentStatus.Cancelled && b.Slot!.StartsAt >= earliestUtc)
-            .Select(b => new { b.Id, b.PatientUserId, b.Slot!.StartsAt })
+            .Where(b => b.Status != AppointmentStatus.Cancelled && b.Slot!.StartsAt > earliestClosing)
+            .Select(b => new { b.Id, b.PatientUserId, b.FamilyMemberId, b.Slot!.StartsAt })
             .ToListAsync(ct);
-        var booked = bookings
-            .GroupBy(b => b.PatientUserId)
-            .ToDictionary(
-                g => g.Key,
-                g => g.Select(b => ClinicTime.LocalDate(b.StartsAt, zone)).ToList());
 
         // F1: the desk sees the number only if the clinic gave it patients.phone.
         var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         return rows
-            .Where(r => !(booked.TryGetValue(r.PatientUserId, out var dates) && dates.Any(d => d >= r.DueBackOn)))
+            .Where(r => !later.Any(b => b.Id != r.Id
+                && b.PatientUserId == r.PatientUserId
+                && b.FamilyMemberId == r.FamilyMemberId
+                && b.StartsAt > r.ClosingVisitStart))
             .Select(r => new DueBackVisitDto(
                 r.Id,
                 r.DoctorId,

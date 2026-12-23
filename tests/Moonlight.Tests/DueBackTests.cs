@@ -19,11 +19,11 @@ public class DueBackTests(PostgresFixture db) : Phase2TestBase(db)
     /// Books a slot and then moves it to the time the test wants. A past slot cannot be booked at all (the patient's own
     /// call answers 409), so every booking is made in the future on its own minute and moved afterwards.
     /// </summary>
-    private async Task<Guid> BookAsync(TimeSpan fromNow, Session? patient = null)
+    private async Task<Guid> BookAsync(TimeSpan fromNow, Session? patient = null, Guid? familyMemberId = null)
     {
         patient ??= await World.NewPatientAsync();
         var slot = await SlotAsync(TimeSpan.FromDays(30).Add(TimeSpan.FromMinutes(_slotMinutes += 30)));
-        var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id });
+        var booked = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, familyMemberId });
         Assert.Equal(201, booked.StatusCode);
         await SetAsync(async d =>
         {
@@ -93,8 +93,71 @@ public class DueBackTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Contains(listed, r => r.Id == insidePast);
         Assert.DoesNotContain(listed, r => r.Id == outsideFuture);
         Assert.DoesNotContain(listed, r => r.Id == outsidePast);
-        // Overdue first: the desk works the ones already late, then the ones still to come.
+        // Oldest first: the desk works the ones already late, then the ones still to come.
         Assert.Equal(insidePast, listed[0].Id);
+    }
+
+    [Fact]
+    public async Task A_patient_who_booked_again_after_the_visit_is_not_due_back()
+    {
+        Enable(FeatureKeys.FollowUpVisits);
+        var patient = await World.NewPatientAsync();
+        var visit = await BookAsync(TimeSpan.FromDays(-2), patient);
+        await SetFollowUpAsync(visit, -1);
+        Assert.Single(await ListedAsync());
+
+        // Any later visit answers the follow-up, whatever date the doctor suggested.
+        await BookAsync(TimeSpan.FromDays(3), patient);
+
+        Assert.Empty(await ListedAsync());
+    }
+
+    [Fact]
+    public async Task A_booking_before_the_closing_visit_does_not_take_the_row_away()
+    {
+        Enable(FeatureKeys.FollowUpVisits);
+        var patient = await World.NewPatientAsync();
+        await BookAsync(TimeSpan.FromDays(-6), patient);
+        var visit = await BookAsync(TimeSpan.FromDays(-2), patient);
+        await SetFollowUpAsync(visit, -1);
+
+        var row = Assert.Single(await ListedAsync());
+        Assert.Equal(visit, row.Id);
+    }
+
+    [Fact]
+    public async Task A_booking_at_another_clinic_does_not_take_the_row_away()
+    {
+        Enable(FeatureKeys.FollowUpVisits);
+        var patient = await World.NewPatientAsync();
+        var visit = await BookAsync(TimeSpan.FromDays(-2), patient);
+        await SetFollowUpAsync(visit, -1);
+
+        // The patient booked elsewhere; this clinic still owes him a call.
+        var otherClinic = await World.NewClinicAsync("Other clinic");
+        var otherDoctor = await World.NewDoctorAsync(otherClinic);
+        var otherSlot = await World.NewSlotAsync(otherDoctor, TimeSpan.FromDays(3));
+        Assert.Equal(201, (await patient.PostAsync("/api/v1/appointments", new { slotId = otherSlot.Id })).StatusCode);
+
+        Assert.Single(await ListedAsync());
+    }
+
+    [Fact]
+    public async Task A_booking_for_the_account_holder_does_not_hide_the_childs_follow_up()
+    {
+        Enable(FeatureKeys.FollowUpVisits, FeatureKeys.FamilyAccounts);
+        var patient = await World.NewPatientAsync();
+        var child = await NewMemberAsync(patient, "Omar");
+        var childVisit = await BookAsync(TimeSpan.FromDays(-2), patient, child.Id);
+        await SetFollowUpAsync(childVisit, -1);
+
+        // The account holder books for himself: the child is still due back.
+        await BookAsync(TimeSpan.FromDays(3), patient);
+        Assert.Single(await ListedAsync());
+
+        // The child's own later visit is the one that answers it.
+        await BookAsync(TimeSpan.FromDays(5), patient, child.Id);
+        Assert.Empty(await ListedAsync());
     }
 
     [Fact]
@@ -127,34 +190,6 @@ public class DueBackTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
-    public async Task A_patient_who_has_already_booked_for_the_due_date_is_not_due_back()
-    {
-        Enable(FeatureKeys.FollowUpVisits);
-        var patient = await World.NewPatientAsync();
-        var visit = await BookAsync(TimeSpan.FromDays(-2), patient);
-        await SetFollowUpAsync(visit, -7);
-        Assert.Single(await ListedAsync());
-
-        // A booking on or after the due date is the booking the desk would have made.
-        await BookAsync(TimeSpan.FromDays(3), patient);
-
-        Assert.Empty(await ListedAsync());
-    }
-
-    [Fact]
-    public async Task A_booking_before_the_due_date_does_not_take_the_row_away()
-    {
-        Enable(FeatureKeys.FollowUpVisits);
-        var patient = await World.NewPatientAsync();
-        var visit = await BookAsync(TimeSpan.FromDays(-2), patient);
-        await SetFollowUpAsync(visit, -1);
-        // The patient was in yesterday, before the due date: that does not answer today's follow-up.
-        await BookAsync(TimeSpan.FromDays(-1), patient);
-
-        Assert.Single(await ListedAsync());
-    }
-
-    [Fact]
     public async Task Another_clinics_visit_is_not_listed()
     {
         Enable(FeatureKeys.FollowUpVisits);
@@ -172,6 +207,7 @@ public class DueBackTests(PostgresFixture db) : Phase2TestBase(db)
     public async Task A_plain_doctor_may_not_ask()
     {
         Enable(FeatureKeys.FollowUpVisits);
+
         Assert.Equal(403, (await DoctorSession.GetAsync("/api/v1/dashboard/visits/due-back")).StatusCode);
     }
 }
