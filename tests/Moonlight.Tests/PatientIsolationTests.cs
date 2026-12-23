@@ -110,6 +110,10 @@ public class PatientIsolationTests(PostgresFixture db) : IClassFixture<PostgresF
             ["DELETE /api/v1/me/family/{id}"] = () => _patientA.DeleteAsync($"/api/v1/me/family/{_memberB}"),
             ["POST /api/v1/appointments (family member of B)"] = () => _patientA.PostAsync("/api/v1/appointments", new { slotId = _spareSlot.Id, familyMemberId = _memberB }),
             ["POST /api/v1/waiting-list (family member of B)"] = () => _patientA.PostAsync("/api/v1/waiting-list", new { doctorId = _doctor.Id, date = DateOnly.FromDateTime(_factory.Clock.UtcNow).AddDays(4).ToString("yyyy-MM-dd"), familyMemberId = _memberB }),
+            // A favourite names a doctor, not a patient's row, so there is nothing of B's to reach: an id nobody has
+            // is 404, and the snapshot below proves no row of B's changed either way.
+            ["POST /api/v1/me/favorites/{doctorId}"] = () => _patientA.PostAsync($"/api/v1/me/favorites/{Guid.NewGuid()}"),
+            ["DELETE /api/v1/me/favorites/{doctorId}"] = () => _patientA.DeleteAsync($"/api/v1/me/favorites/{Guid.NewGuid()}"),
             ["DELETE /api/v1/me/device-tokens/{id}"] = () => _patientA.DeleteAsync($"/api/v1/me/device-tokens/{_deviceTokenB}"),
             ["DELETE /api/v1/waiting-list/{id}"] = () => _patientA.DeleteAsync($"/api/v1/waiting-list/{_waitingB}"),
             // A report names a clinic, never a patient: the id in the address is the clinic's, and one that is not on the

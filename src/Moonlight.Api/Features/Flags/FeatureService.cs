@@ -23,6 +23,10 @@ public static class FeatureKeys
     public const string WorkingHoursTemplates = "workingHoursTemplates";
     public const string PatientRecords = "patientRecords";
     public const string Reviews = "reviews";
+
+    // A patient's own list of doctors to come back to (F9). Off unless the clinic asks for it: while it is off the
+    // favourites endpoints answer FEATURE_DISABLED and no client shows a heart.
+    public const string FavoriteDoctors = "favoriteDoctors";
     public const string Promotions = "promotions";
     public const string RecallCampaigns = "recallCampaigns";
     public const string Reports = "reports";
@@ -142,6 +146,7 @@ public static class FeatureKeys
         WorkingHoursTemplates,
         PatientRecords,
         Reviews,
+        FavoriteDoctors,
         Promotions,
         RecallCampaigns,
         Reports,
