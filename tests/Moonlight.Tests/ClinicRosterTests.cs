@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 
 namespace Moonlight.Tests;
 
@@ -183,5 +184,42 @@ public class ClinicRosterTests(PostgresFixture db) : Phase2TestBase(db)
         await AddRosterAsync("أول", "+201012345607");
 
         await Assert.ThrowsAnyAsync<DbUpdateException>(() => AddRosterAsync("ثاني", "+201012345607"));
+    }
+
+    private Task<Resp> TakeTheNumberAwayAsync() =>
+        ClinicAdmin.PutAsync(
+            "/api/v1/dashboard/permissions/roles/ClinicStaff",
+            new { permissions = new Dictionary<string, bool> { [PermissionKeys.PatientsPhone] = false } });
+
+    // F1.1 (patients.phone) reaches the roster: a caller without the key is given the name and no number.
+    [Fact]
+    public async Task Without_the_phone_key_a_roster_row_carries_no_number()
+    {
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.PatientImport, FeatureKeys.CustomPermissions);
+        await AddRosterAsync("منى من الملف", "+201012345609");
+        Assert.Equal(200, (await TakeTheNumberAwayAsync()).StatusCode);
+
+        var staff = Assert.Single(Rows(await Staff.GetAsync(List)));
+        var admin = Assert.Single(Rows(await ClinicAdmin.GetAsync(List)));
+
+        Assert.Equal("منى من الملف", staff.GetProperty("fullName").GetString());
+        Assert.Equal("", staff.GetProperty("phone").GetString());
+        Assert.Equal("+201012345609", admin.GetProperty("phone").GetString());
+    }
+
+    [Fact]
+    public async Task Without_the_phone_key_only_a_whole_number_finds_a_roster_row_by_phone()
+    {
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.PatientImport, FeatureKeys.CustomPermissions);
+        await AddRosterAsync("نورا حسن", "+201012345610");
+        Assert.Equal(200, (await TakeTheNumberAwayAsync()).StatusCode);
+
+        // A fragment of the number matches names only, so it cannot be used to spell the number out.
+        Assert.Empty(Rows(await Staff.GetAsync($"{List}?search=345610")));
+        // A complete number finds the person, as it does for a visiting patient; so does the name.
+        Assert.Single(Rows(await Staff.GetAsync($"{List}?search=01012345610")));
+        Assert.Single(Rows(await Staff.GetAsync($"{List}?search=نورا")));
+        // With the key (the admin), the fragment works as it always did.
+        Assert.Single(Rows(await ClinicAdmin.GetAsync($"{List}?search=345610")));
     }
 }
