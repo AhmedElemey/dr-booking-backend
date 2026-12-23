@@ -107,6 +107,9 @@ public sealed record PlaceCityDto(Guid Id, string Name, string NameAr, string Na
 /// <summary>One governorate with its cities: what a patient picks from in their profile.</summary>
 public sealed record PlaceGovernorateDto(
     Guid Id,
+    // The governorate's stable key ("cairo", "dakahlia"): what a public page can address it by, and it does not move when
+    // the name is translated or corrected.
+    string Code,
     string Name,
     string NameAr,
     string NameEn,
