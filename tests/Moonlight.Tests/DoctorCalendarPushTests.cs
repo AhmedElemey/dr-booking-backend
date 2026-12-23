@@ -49,25 +49,23 @@ public class DoctorCalendarPushTests(PostgresFixture db) : Phase2TestBase(db, Ca
         });
     }
 
-    // One push, in one scope: the row has to belong to the context that saves it.
-    private async Task PushAsync()
+    // One push, in one scope: the row has to belong to the context that saves it. The row is picked by appointment,
+    // because the database is shared by every test in this class and another test's rows are still there.
+    private async Task PushAsync(Guid appointmentId)
     {
         using var scope = Factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
         var queue = scope.ServiceProvider.GetRequiredService<DoctorCalendarQueue>();
-        var row = await context.DoctorCalendarOutbox.FirstAsync(r => r.SentAt == null);
+        var row = await context.DoctorCalendarOutbox
+            .FirstAsync(r => r.ClinicId == Clinic.Id && r.AppointmentId == appointmentId && r.SentAt == null);
         await queue.PushAsync(row, default);
     }
 
-    private Task<List<DoctorCalendarOutbox>> OutboxAsync() =>
-        World.WithDbAsync(d => d.DoctorCalendarOutbox.AsNoTracking().OrderBy(r => r.CreatedAt).ToListAsync());
-
-    private async Task<Guid> BookAsync()
-    {
-        var patient = await World.NewPatientAsync();
-        var slot = await SlotAsync(TimeSpan.FromHours(3));
-        return await World.BookAsync(patient, slot);
-    }
+    private Task<List<DoctorCalendarOutbox>> OutboxAsync(Guid appointmentId) =>
+        World.WithDbAsync(d => d.DoctorCalendarOutbox.AsNoTracking()
+            .Where(r => r.ClinicId == Clinic.Id && r.AppointmentId == appointmentId)
+            .OrderBy(r => r.CreatedAt)
+            .ToListAsync());
 
     [Fact]
     public async Task A_booking_queues_one_write_and_the_event_carries_nothing_the_patient_wrote()
@@ -80,12 +78,12 @@ public class DoctorCalendarPushTests(PostgresFixture db) : Phase2TestBase(db, Ca
         var booked = await World.BookAsync(patient, slot);
 
         // The booking itself never calls Google: one row waits, and the fake has seen nothing.
-        var row = Assert.Single(await OutboxAsync());
+        var row = Assert.Single(await OutboxAsync(booked));
         Assert.Equal(DoctorCalendarEventKind.Upsert, row.Kind);
         Assert.Equal(booked, row.AppointmentId);
         Assert.Empty(_google.Created);
 
-        await PushAsync();
+        await PushAsync(booked);
 
         var draft = Assert.Single(_google.Created);
         Assert.Equal($"موعد كشف - {Clinic.NameAr}", draft.Summary);
@@ -100,7 +98,7 @@ public class DoctorCalendarPushTests(PostgresFixture db) : Phase2TestBase(db, Ca
         Assert.DoesNotContain(Service.NameAr, body);
         Assert.DoesNotContain(Service.NameEn, body);
 
-        var sent = Assert.Single(await OutboxAsync());
+        var sent = Assert.Single(await OutboxAsync(booked));
         Assert.NotNull(sent.SentAt);
         Assert.Equal("event-1", sent.EventId);
         Assert.Equal(new[] { "Dr-booking - " + Clinic.NameAr }, _google.Calendars);
@@ -115,12 +113,12 @@ public class DoctorCalendarPushTests(PostgresFixture db) : Phase2TestBase(db, Ca
         var patient = await World.NewPatientAsync();
         var slot = await SlotAsync(TimeSpan.FromHours(3));
         var id = await World.BookAsync(patient, slot);
-        await PushAsync();
+        await PushAsync(id);
 
         var later = await SlotAsync(TimeSpan.FromHours(6));
         var moved = await Staff.PostAsync($"/api/v1/dashboard/appointments/{id}/reschedule", new { slotId = later.Id });
         Assert.Equal(200, moved.StatusCode);
-        await PushAsync();
+        await PushAsync(id);
 
         Assert.Single(_google.Created);
         var updated = Assert.Single(_google.Updated);
@@ -136,11 +134,11 @@ public class DoctorCalendarPushTests(PostgresFixture db) : Phase2TestBase(db, Ca
         var patient = await World.NewPatientAsync();
         var slot = await SlotAsync(TimeSpan.FromHours(3));
         var id = await World.BookAsync(patient, slot);
-        await PushAsync();
+        await PushAsync(id);
 
         var cancelled = await Staff.PostAsync($"/api/v1/dashboard/appointments/{id}/cancel");
         Assert.Equal(200, cancelled.StatusCode);
-        await PushAsync();
+        await PushAsync(id);
 
         Assert.Equal(["event-1"], _google.Deleted);
     }
@@ -157,9 +155,9 @@ public class DoctorCalendarPushTests(PostgresFixture db) : Phase2TestBase(db, Ca
         var booked = await World.BookAsync(patient, slot);
         Assert.NotEqual(Guid.Empty, booked);
 
-        await PushAsync();
+        await PushAsync(booked);
 
-        var row = Assert.Single(await OutboxAsync());
+        var row = Assert.Single(await OutboxAsync(booked));
         Assert.Null(row.SentAt);
         Assert.Equal(1, row.Attempts);
         Assert.True(row.NextAttemptAt > Now);
@@ -175,12 +173,13 @@ public class DoctorCalendarPushTests(PostgresFixture db) : Phase2TestBase(db, Ca
 
         var patient = await World.NewPatientAsync();
         var slot = await SlotAsync(TimeSpan.FromHours(3));
-        await World.BookAsync(patient, slot);
-        await PushAsync();
+        var id = await World.BookAsync(patient, slot);
+        await PushAsync(id);
 
-        var connection = await World.WithDbAsync(d => d.DoctorCalendarConnections.AsNoTracking().FirstAsync());
+        var connection = await World.WithDbAsync(d => d.DoctorCalendarConnections.AsNoTracking()
+            .FirstAsync(c => c.ClinicId == Clinic.Id && c.DoctorId == Doctor.Id));
         Assert.False(connection.SyncEnabled);
         Assert.False(string.IsNullOrWhiteSpace(connection.LastError));
-        Assert.Empty(await OutboxAsync());
+        Assert.Empty(await OutboxAsync(id));
     }
 }

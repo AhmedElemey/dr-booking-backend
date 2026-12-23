@@ -155,11 +155,20 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
                 .FirstOrDefaultAsync(r => r.AppointmentId == write.AppointmentId && r.SentAt == null, ct);
             if (row is null)
             {
+                // A move or a cancellation follows an earlier write that already made the event: the new row carries
+                // that event's id, so a move patches the event that is there and a cancellation deletes it, instead of
+                // the visit becoming a second event that nobody removes.
+                var eventId = await DoctorCalendarOutbox
+                    .Where(r => r.AppointmentId == write.AppointmentId && r.EventId != null)
+                    .OrderByDescending(r => r.CreatedAt)
+                    .Select(r => r.EventId)
+                    .FirstOrDefaultAsync(ct);
                 row = new DoctorCalendarOutbox
                 {
                     ClinicId = visit.ClinicId,
                     DoctorId = visit.DoctorId,
                     AppointmentId = write.AppointmentId,
+                    EventId = eventId,
                     CreatedAt = now,
                 };
                 DoctorCalendarOutbox.Add(row);
