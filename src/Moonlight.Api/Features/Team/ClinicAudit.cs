@@ -65,6 +65,9 @@ public static class ClinicAudit
     /// <summary>The admin took a person off the clinic's own patient list.</summary>
     public const string ClinicPatientRemovedAction = "clinicPatient.removed";
 
+    /// <summary>The admin imported a patient list: one row for the whole file, with the counts and no names or numbers.</summary>
+    public const string ClinicPatientImportedAction = "clinicPatient.imported";
+
     /// <summary>The clinic itself: its own settings, changed from the dashboard.</summary>
     public const string ClinicEntity = "clinic";
 

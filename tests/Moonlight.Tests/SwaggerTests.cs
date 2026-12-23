@@ -101,6 +101,8 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "DELETE /api/v1/dashboard/treatment-plans/{id}/discount",
         // The clinic's own patient list (F6.1, issue #290): the admin takes a person off it.
         "DELETE /api/v1/dashboard/patients/roster/{rosterId}",
+        "POST /api/v1/dashboard/patients/import/preview",
+        "POST /api/v1/dashboard/patients/import",
         // Partial refund (Ahmed, Dec 21, 2026): part of a desk payment given back, the payment itself left in place.
         "POST /api/v1/dashboard/payments/{id}/partial-refund",
         // Patient blocking (Ahmed, Dec 21, 2026): the clinic's own list, one patient's state, and the three writes.
