@@ -1,0 +1,160 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Calendar;
+using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Infrastructure;
+
+namespace Moonlight.Tests;
+
+// The pusher that sends the queued calendar writes (F14.3). It claims with FOR UPDATE SKIP LOCKED, so two instances of
+// the API can run at once; a row that fails never stops the batch; and nothing runs when the switch is off.
+public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, CalendarSettings)
+{
+    private static readonly Dictionary<string, string?> CalendarSettings = new()
+    {
+        ["Calendar:ClientId"] = "test-client",
+        ["Calendar:ClientSecret"] = "test-secret",
+        ["Calendar:RedirectUri"] = "https://api.test/api/v1/dashboard/calendar/callback",
+    };
+
+    private readonly FakeGoogleCalendarClient _google = new();
+
+    protected override Action<IServiceCollection>? ConfigureServices => services =>
+    {
+        services.RemoveAll<IGoogleCalendarClient>();
+        services.AddSingleton<IGoogleCalendarClient>(_google);
+    };
+
+    private DoctorCalendarPusher Pusher => Factory.Services.GetRequiredService<DoctorCalendarPusher>();
+
+    // A connection the doctor already made: the pusher's own tests are about sending, not about connecting.
+    private async Task ConnectAsync()
+    {
+        var protector = Factory.Services.GetRequiredService<CalendarSecretProtector>();
+        await World.WithDbAsync(async d =>
+        {
+            d.DoctorCalendarConnections.Add(new DoctorCalendarConnection
+            {
+                ClinicId = Clinic.Id,
+                DoctorId = Doctor.Id,
+                GoogleSubject = "google-subject-1",
+                EncryptedRefreshToken = protector.Protect("refresh-token-1"),
+                CreatedAt = Now,
+                UpdatedAt = Now,
+            });
+            await d.SaveChangesAsync();
+            return 0;
+        });
+    }
+
+    private async Task<Guid> BookAsync()
+    {
+        var patient = await World.NewPatientAsync();
+        var slot = await SlotAsync(TimeSpan.FromHours(3));
+        return await World.BookAsync(patient, slot);
+    }
+
+    private Task<List<DoctorCalendarOutbox>> OutboxAsync(Guid appointmentId) =>
+        World.WithDbAsync(d => d.DoctorCalendarOutbox.AsNoTracking()
+            .Where(r => r.ClinicId == Clinic.Id && r.AppointmentId == appointmentId)
+            .OrderBy(r => r.CreatedAt)
+            .ToListAsync());
+
+    [Fact]
+    public async Task Two_pushers_claiming_at_the_same_moment_do_not_take_the_same_row()
+    {
+        Enable(FeatureKeys.DoctorCalendarSync);
+        await ConnectAsync();
+        var first = await BookAsync();
+        var second = await BookAsync();
+
+        using var one = Factory.Services.CreateScope();
+        using var two = Factory.Services.CreateScope();
+        var dbOne = ContextOf(one);
+        var dbTwo = ContextOf(two);
+
+        // The first claim holds its row locks until its transaction ends, which is exactly what a slow Google call does.
+        await using var txOne = await dbOne.Database.BeginTransactionAsync();
+        var claimedByOne = await Pusher.ClaimAsync(dbOne, 1, default);
+        var claimedByTwo = await Pusher.ClaimAsync(dbTwo, 2, default);
+
+        var held = Assert.Single(claimedByOne);
+        Assert.Contains(held.AppointmentId, new[] { first, second });
+
+        // The second pusher stepped over the locked row instead of waiting for it or taking it as well.
+        var takenByTwo = Assert.Single(claimedByTwo);
+        Assert.NotEqual(held.Id, takenByTwo.Id);
+        Assert.Equal(held.AppointmentId == first ? second : first, takenByTwo.AppointmentId);
+
+        await txOne.RollbackAsync();
+    }
+
+    [Fact]
+    public async Task A_due_row_is_sent_and_marked()
+    {
+        Enable(FeatureKeys.DoctorCalendarSync);
+        await ConnectAsync();
+        var booked = await BookAsync();
+
+        Assert.Equal(1, await Pusher.RunOnceAsync(default));
+
+        Assert.Single(_google.Created);
+        var row = Assert.Single(await OutboxAsync(booked));
+        Assert.NotNull(row.SentAt);
+        Assert.Equal("event-1", row.EventId);
+    }
+
+    [Fact]
+    public async Task Nothing_is_sent_when_the_switch_is_off()
+    {
+        // The switch is off, so the doctor connected but nothing is queued for sending by the pusher.
+        await ConnectAsync();
+        var booked = await BookAsync();
+
+        Assert.Equal(0, await Pusher.RunOnceAsync(default));
+
+        Assert.Empty(_google.Created);
+        var row = Assert.Single(await OutboxAsync(booked));
+        Assert.Null(row.SentAt);
+        Assert.Equal(0, row.Attempts);
+    }
+
+    [Fact]
+    public async Task A_failed_row_does_not_stop_the_others_and_the_batch_is_retried()
+    {
+        Enable(FeatureKeys.DoctorCalendarSync);
+        await ConnectAsync();
+        var first = await BookAsync();
+        var second = await BookAsync();
+
+        // Google is down: both rows fail, each keeps its attempt and its reason, and the run answers none done.
+        _google.FailWrites = true;
+        Assert.Equal(0, await Pusher.RunOnceAsync(default));
+        Assert.Equal(1, Assert.Single(await OutboxAsync(first)).Attempts);
+        Assert.Equal(1, Assert.Single(await OutboxAsync(second)).Attempts);
+
+        // Google is back and the backoff has passed: the same two rows go out on the next run.
+        _google.FailWrites = false;
+        await World.WithDbAsync(async d =>
+        {
+            await d.DoctorCalendarOutbox
+                .Where(r => r.ClinicId == Clinic.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.NextAttemptAt, Now));
+            return 0;
+        });
+
+        Assert.Equal(2, await Pusher.RunOnceAsync(default));
+        Assert.Equal(2, _google.Created.Count);
+        Assert.NotNull(Assert.Single(await OutboxAsync(first)).SentAt);
+        Assert.NotNull(Assert.Single(await OutboxAsync(second)).SentAt);
+    }
+
+    private static MoonlightDbContext ContextOf(IServiceScope scope)
+    {
+        scope.ServiceProvider.GetRequiredService<ClinicScope>().CrossClinic();
+        return scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
+    }
+}

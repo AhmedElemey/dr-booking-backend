@@ -194,6 +194,7 @@ public static class ServiceRegistration
         services.AddScoped<DoctorCalendarService>();
         services.AddScoped<DoctorCalendarQueue>();
         services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(20));
+        services.AddHostedService<DoctorCalendarPusher>();
 
         AddPhase2Providers(services, configuration, environment);
 

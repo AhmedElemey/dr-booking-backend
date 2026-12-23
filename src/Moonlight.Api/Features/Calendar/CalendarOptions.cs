@@ -54,6 +54,16 @@ public sealed class CalendarOptions
     /// <summary>How long a started connection may take between the authorization request and the callback.</summary>
     public int StateMinutes { get; set; } = 15;
 
+    /// <summary>
+    /// How often the pusher looks for queued calendar writes. A booking's event lands within this interval plus the push
+    /// itself, which is why a minute is the default: sooner costs Google calls for nothing, later is a visit that is not
+    /// in the doctor's diary yet.
+    /// </summary>
+    public int PushIntervalSeconds { get; set; } = 60;
+
+    /// <summary>How many rows one run sends before it goes back to waiting. Every row is one Google call.</summary>
+    public int PushBatchSize { get; set; } = 20;
+
     /// <summary>The whole feature is configured: without all three the doctor is told the server is not set up yet.</summary>
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(ClientId) &&
