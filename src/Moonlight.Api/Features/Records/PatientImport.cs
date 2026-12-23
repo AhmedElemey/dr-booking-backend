@@ -13,7 +13,11 @@ namespace Moonlight.Api.Features.Records;
 /// One row of an import, as the admin sees it. Exactly four states, and nothing about whether a phone has an account on
 /// the platform: <c>willBeAdded</c>, <c>duplicateInFile</c>, <c>alreadyInYourList</c>, <c>invalid</c>.
 /// </summary>
-public sealed record PatientImportRowDto(int Row, string Name, string Phone, string State);
+/// <summary>
+/// <c>Reason</c> is set only on an <c>invalid</c> row and says which of its two cells failed - <c>invalidName</c> or
+/// <c>invalidPhone</c> - so the desk fixes that cell instead of reading the line again (B9, Dec 23, 2026).
+/// </summary>
+public sealed record PatientImportRowDto(int Row, string Name, string Phone, string State, string? Reason = null);
 
 public sealed record PatientImportCountsDto(int WillBeAdded, int DuplicateInFile, int AlreadyInYourList, int Invalid);
 
@@ -90,8 +94,8 @@ public sealed class PatientImportService(MoonlightDbContext db, CurrentUser curr
     private async Task<(PatientImportResultDto Result, List<ImportRow> ToAdd)> ClassifyAsync(List<ImportRow> rows, bool saved, CancellationToken ct)
     {
         var clinicId = scope.ClinicId;
-        var parsed = rows.Select(r => (Row: r, Valid: IsValid(r, out var phone), Phone: phone)).ToList();
-        var phones = parsed.Where(p => p.Valid).Select(p => p.Phone).Distinct().ToList();
+        var parsed = rows.Select(r => (Row: r, Reason: InvalidReason(r, out var phone), Phone: phone)).ToList();
+        var phones = parsed.Where(p => p.Reason is null).Select(p => p.Phone).Distinct().ToList();
 
         // The clinic's own list: its roster, and the phones of patients it has already seen. The same two reads run for
         // every file, whoever the phones belong to.
@@ -108,10 +112,10 @@ public sealed class PatientImportService(MoonlightDbContext db, CurrentUser curr
         var toAdd = new List<ImportRow>();
         var dtos = new List<PatientImportRowDto>(parsed.Count);
         int added = 0, duplicate = 0, listed = 0, invalid = 0;
-        foreach (var (row, valid, phone) in parsed)
+        foreach (var (row, reason, phone) in parsed)
         {
             string state;
-            if (!valid)
+            if (reason is not null)
             {
                 state = "invalid";
                 invalid++;
@@ -133,17 +137,23 @@ public sealed class PatientImportService(MoonlightDbContext db, CurrentUser curr
                 toAdd.Add(row with { Phone = phone });
             }
 
-            dtos.Add(new PatientImportRowDto(row.Row, row.Name, valid ? phone : row.Phone, state));
+            dtos.Add(new PatientImportRowDto(row.Row, row.Name, reason is null ? phone : row.Phone, state, reason));
         }
 
         return (new PatientImportResultDto(saved, new PatientImportCountsDto(added, duplicate, listed, invalid), dtos), toAdd);
     }
 
-    private static bool IsValid(ImportRow row, out string phone)
+    // Which half of the row failed, if either: the name first, because it is the cell the desk reads first.
+    private static string? InvalidReason(ImportRow row, out string phone)
     {
         phone = "";
-        return row.Name.Length is > 0 and <= MaxNameLength
-            && !row.Name.Any(char.IsControl)
-            && PhoneNumber.TryNormalize(row.Phone, out phone);
+        var nameOk = row.Name.Length is > 0 and <= MaxNameLength && !row.Name.Any(char.IsControl);
+        var phoneOk = PhoneNumber.TryNormalize(row.Phone, out phone);
+        if (!nameOk)
+        {
+            return "invalidName";
+        }
+
+        return phoneOk ? null : "invalidPhone";
     }
 }

@@ -64,6 +64,11 @@ public class AdminClinicAdminTests(PostgresFixture db) : Phase2TestBase(db)
         var toggle = await admin.PatchAsync($"/api/v1/admin/users/{Doctor.UserId}/admin", new { isAdmin = true });
         Assert.Equal(200, toggle.StatusCode);
         Assert.True(toggle["isAdmin"].GetBoolean());
+
+        // The console reads the row it just changed from this answer, so it carries the doctor and his specialty the way
+        // a create and a deactivate do; an empty pair made a doctor's row look like a plain member (B20, Dec 23, 2026).
+        Assert.Equal(Doctor.Id, toggle["doctorId"].GetGuid());
+        Assert.Equal(Doctor.SpecialtyId, toggle["specialtyId"].GetGuid());
         Assert.True(await World.WithDbAsync(d => d.Memberships.Where(m => m.UserId == Doctor.UserId && m.ClinicId == Clinic.Id).Select(m => m.IsClinicAdmin).FirstAsync()));
     }
 

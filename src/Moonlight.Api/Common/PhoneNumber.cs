@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Moonlight.Api.Common;
@@ -61,9 +62,24 @@ public static partial class PhoneNumber
             ? e164
             : throw ApiException.Validation(field, "Enter a valid Egyptian mobile number, for example 01012345678.");
 
+    // Arabic-Indic (٠١٢٣٤٥٦٧٨٩) and Persian (۰۱۲۳۴۵۶۷۸۹) digits are the same number as 0123456789, and they arrive from an
+    // Egyptian keyboard and from a spreadsheet alike, so they are folded to Latin digits before anything reads the shape
+    // (B9, Dec 23, 2026). Every endpoint that takes a phone goes through here, so the import, the booking and the staff
+    // form all accept them.
     private static string Clean(string input)
     {
-        var cleaned = input.Trim().Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", "");
+        var digits = new StringBuilder(input.Length);
+        foreach (var c in input.Trim())
+        {
+            digits.Append(c switch
+            {
+                >= '\u0660' and <= '\u0669' => (char)('0' + (c - '\u0660')),
+                >= '\u06F0' and <= '\u06F9' => (char)('0' + (c - '\u06F0')),
+                _ => c,
+            });
+        }
+
+        var cleaned = digits.ToString().Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", "");
         return cleaned.StartsWith("00", StringComparison.Ordinal) ? "+" + cleaned[2..] : cleaned;
     }
 

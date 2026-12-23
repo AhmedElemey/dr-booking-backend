@@ -47,6 +47,18 @@ public static class ErrorCodes
     public const string AccountDeleteRequiresSupport = "ACCOUNT_DELETE_REQUIRES_SUPPORT";
     public const string AccountDeleteRetry = "ACCOUNT_DELETE_RETRY";
     public const string PatientImportRetry = "PATIENT_IMPORT_RETRY";
+
+    /// <summary>
+    /// The uploaded list could not be read at all: not UTF-8 text, or not a workbook a reader can open. Its own code,
+    /// because the desk can only act on "save it again and upload it", not on a field being wrong (B11, Dec 23, 2026).
+    /// </summary>
+    public const string PatientImportFileUnreadable = "PATIENT_IMPORT_FILE_UNREADABLE";
+
+    /// <summary>
+    /// The doctor already has a template with this name. Its own code, so the dashboard answers in the doctor's language
+    /// instead of passing on an English field message (B16, Dec 23, 2026).
+    /// </summary>
+    public const string PrescriptionTemplateNameTaken = "PRESCRIPTION_TEMPLATE_NAME_TAKEN";
     public const string Forbidden = "FORBIDDEN";
     public const string NotFound = "NOT_FOUND";
     public const string SlotTaken = "SLOT_TAKEN";
@@ -246,6 +258,8 @@ public static class ErrorCodes
         [Unauthorized] = new(401, "Unauthorized", "غير مصرح", "Authentication is required or the token has expired.", "المصادقة مطلوبة أو انتهت صلاحية الجلسة."),
         [SessionExpired] = new(401, "Sign-in step expired", "انتهت خطوة تسجيل الدخول", "This sign-in step expired. Enter your email and password again.", "انتهت صلاحية خطوة تسجيل الدخول. أدخل بريدك وكلمة المرور مرة أخرى."),
         [AccountDeleteRequiresSupport] = new(409, "Account needs review", "الحساب يحتاج إلى مراجعة", "This account has clinic history. Contact support for help deleting it.", "لهذا الحساب سجل لدى العيادة. تواصل مع الدعم للمساعدة في حذفه."),
+        [PatientImportFileUnreadable] = new(400, "The file could not be read", "تعذّرت قراءة الملف", "The file could not be read as text or as a workbook. Save it again as a CSV or an .xlsx file and upload it.", "تعذّرت قراءة الملف كنص أو كملف Excel. احفظه مرة أخرى بصيغة CSV أو xlsx ثم ارفعه."),
+        [PrescriptionTemplateNameTaken] = new(409, "This name is already used", "الاسم مستخدم بالفعل", "A template with this name already exists. Choose another name.", "يوجد قالب بهذا الاسم بالفعل. اختر اسمًا آخر."),
         [PatientImportRetry] = new(409, "Import conflicted", "تعارض الاستيراد", "Another import changed the list while this one was being saved. Please try again.", "غيّر استيراد آخر القائمة أثناء الحفظ. حاول مرة أخرى."),
         [AccountDeleteRetry] = new(409, "Account changed", "تغير الحساب", "Your account changed while it was being deleted. Please try again.", "تغير حسابك أثناء الحذف. حاول مرة أخرى."),
         [Forbidden] = new(403, "Forbidden", "ممنوع", "Your account is not allowed to perform this action.", "حسابك غير مسموح له بتنفيذ هذا الإجراء."),

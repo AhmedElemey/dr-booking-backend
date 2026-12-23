@@ -678,7 +678,16 @@ public sealed class AdminService(
         }
 
         await db.SaveChangesAsync(ct);
-        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, membership.ClinicId, null, membership.IsClinicAdmin);
+
+        // The console reads the doctor back from this answer, the way it does after a create and a deactivate: a null
+        // doctorId and specialtyId here made the row it shows look like a member who is not a doctor (B20, Dec 23, 2026).
+        var doctor = await db.Doctors.IgnoreQueryFilters().AsNoTracking()
+            .Where(d => d.UserId == user.Id && d.ClinicId == membership.ClinicId)
+            .Select(d => new { d.Id, d.SpecialtyId })
+            .FirstOrDefaultAsync(ct);
+        return new AdminUserDto(
+            user.Id, user.Phone, user.FullName, user.Role, user.IsActive, membership.ClinicId,
+            doctor?.Id, membership.IsClinicAdmin, doctor?.SpecialtyId);
     }
 
     /// <summary>
