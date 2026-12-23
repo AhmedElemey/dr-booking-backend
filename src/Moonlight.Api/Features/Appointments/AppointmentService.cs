@@ -1224,16 +1224,20 @@ public sealed class AppointmentService(
     {
         var doctor = await db.Doctors.AsNoTracking().Include(d => d.Clinic).FirstAsync(d => d.Id == slot.DoctorId, ct);
 
-        // «عرفتنا منين» (F10). Optional: a client that sends nothing books exactly as before. An answer that is not one of
+        // «كيف عرفت بنا» (F10). Optional: a client that sends nothing books exactly as before. An answer that is not one of
         // the fixed codes is a 400 rather than a silent null, because a typo in a client would otherwise show up as
-        // "not answered" in the report forever. An answer sent while the switch is off is refused like video, so no
-        // clinic collects answers it cannot read.
+        // "not answered" in the report forever.
+        //
+        // An answer that arrives while the switch is off is dropped (stored as null), never refused. The question is
+        // optional, and clients refresh the flags about once a minute: if an admin turns the switch off while a patient
+        // has the picker open, refusing would cost the patient the booking over a question they did not have to answer.
+        // The code is validated first, so a client bug stays visible whichever way the switch is set.
         string? referralSource = null;
         if (request.ReferralSource is { } answer)
         {
-            features.Require(FeatureKeys.ReferralSource, doctor.ClinicId);
-            referralSource = ReferralSources.TryNormalize(answer)
+            var code = ReferralSources.TryNormalize(answer)
                 ?? throw ApiException.Validation("referralSource", "referralSource must be one of: google, facebook, instagram, tiktok, friend, doctor, walk_in, other.");
+            referralSource = features.IsEnabled(FeatureKeys.ReferralSource, doctor.ClinicId) ? code : null;
         }
 
         Guid? familyMemberId = null;

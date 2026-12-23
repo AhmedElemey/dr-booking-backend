@@ -4,7 +4,7 @@ using Moonlight.Api.Features.Flags;
 
 namespace Moonlight.Tests;
 
-// F10: «عرفتنا منين» at booking. The answer is optional, it is stored as one of a fixed set of codes, and it exists for
+// F10: «كيف عرفت بنا» at booking. The answer is optional, it is stored as one of a fixed set of codes, and it exists for
 // the report only - no patient payload and no clinic payload carries it back.
 public class ReferralSourceTests(PostgresFixture db) : Phase2TestBase(db)
 {
@@ -74,8 +74,10 @@ public class ReferralSourceTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.False(clinicView.Body.TryGetProperty("referralSource", out _));
     }
 
+    // The question is optional and must never block a booking: while the switch is off the answer is dropped, not
+    // refused, so a patient whose picker was open when an admin turned the switch off still gets the appointment.
     [Fact]
-    public async Task An_answer_while_the_switch_is_off_is_refused()
+    public async Task An_answer_while_the_switch_is_off_is_dropped_and_the_booking_stands()
     {
         Disable(FeatureKeys.ReferralSource);
         var patient = await PatientAsync();
@@ -83,7 +85,21 @@ public class ReferralSourceTests(PostgresFixture db) : Phase2TestBase(db)
 
         var response = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, referralSource = "google" });
 
-        Assert.Equal(403, response.StatusCode);
-        Assert.Equal("FEATURE_DISABLED", response.Code);
+        Assert.Equal(201, response.StatusCode);
+        Assert.Null(await World.WithDbAsync(db => db.Appointments.Where(a => a.Id == response.Id).Select(a => a.ReferralSource).FirstAsync()));
+    }
+
+    // A code that is not one of the eight is a client bug, so it stays a 400 whichever way the switch is set.
+    [Fact]
+    public async Task An_unknown_code_is_refused_while_the_switch_is_off_too()
+    {
+        Disable(FeatureKeys.ReferralSource);
+        var patient = await PatientAsync();
+        var slot = await SlotAsync(TimeSpan.FromDays(2));
+
+        var response = await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, referralSource = "a billboard" });
+
+        Assert.Equal(400, response.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", response.Code);
     }
 }

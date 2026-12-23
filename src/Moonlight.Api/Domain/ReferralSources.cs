@@ -1,7 +1,7 @@
 namespace Moonlight.Api.Domain;
 
 /// <summary>
-/// The fixed answers to «عرفتنا منين» at booking (F10). The client shows its own labels and sends the code; the server
+/// The fixed answers to «كيف عرفت بنا» at booking (F10). The client shows its own labels and sends the code; the server
 /// keeps one spelling of each, so a report can count them without normalising free text.
 /// </summary>
 public static class ReferralSources

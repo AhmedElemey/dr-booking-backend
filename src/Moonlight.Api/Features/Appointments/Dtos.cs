@@ -17,7 +17,8 @@ public sealed record BookAppointmentDto(
     InsuranceBookingDto? Insurance = null,
     string? CouponCode = null,
     AppointmentMode? Mode = null,
-    // «عرفتنا منين»: optional, one of ReferralSources.All, and refused while the clinic's referralSource switch is off.
+    // «كيف عرفت بنا»: optional, one of ReferralSources.All, and dropped (stored null) while the clinic's referralSource
+    // switch is off. An unknown code is still a 400, because that is a client bug and not a switch timing race.
     string? ReferralSource = null);
 
 public sealed record CancelAppointmentDto(string? Reason);
