@@ -194,7 +194,10 @@ public static class ServiceRegistration
         services.AddScoped<DoctorCalendarService>();
         services.AddScoped<DoctorCalendarQueue>();
         services.AddHttpClient<IGoogleCalendarClient, GoogleCalendarClient>(client => client.Timeout = TimeSpan.FromSeconds(20));
-        services.AddHostedService<DoctorCalendarPusher>();
+        // Registered twice on purpose: the hosted service starts the timer, and the concrete type is what a test (or a
+        // manual run) resolves to call RunOnceAsync directly.
+        services.AddSingleton<DoctorCalendarPusher>();
+        services.AddHostedService(sp => sp.GetRequiredService<DoctorCalendarPusher>());
 
         AddPhase2Providers(services, configuration, environment);
 

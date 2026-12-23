@@ -50,10 +50,11 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
         });
     }
 
-    private async Task<Guid> BookAsync()
+    // Each visit needs its own time: one doctor cannot hold two overlapping slots.
+    private async Task<Guid> BookAsync(TimeSpan fromNow)
     {
         var patient = await World.NewPatientAsync();
-        var slot = await SlotAsync(TimeSpan.FromHours(3));
+        var slot = await SlotAsync(fromNow);
         return await World.BookAsync(patient, slot);
     }
 
@@ -68,8 +69,8 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
     {
         Enable(FeatureKeys.DoctorCalendarSync);
         await ConnectAsync();
-        var first = await BookAsync();
-        var second = await BookAsync();
+        var first = await BookAsync(TimeSpan.FromHours(3));
+        var second = await BookAsync(TimeSpan.FromHours(5));
 
         using var one = Factory.Services.CreateScope();
         using var two = Factory.Services.CreateScope();
@@ -97,7 +98,7 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
     {
         Enable(FeatureKeys.DoctorCalendarSync);
         await ConnectAsync();
-        var booked = await BookAsync();
+        var booked = await BookAsync(TimeSpan.FromHours(3));
 
         Assert.Equal(1, await Pusher.RunOnceAsync(default));
 
@@ -112,7 +113,7 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
     {
         // The switch is off, so the doctor connected but nothing is queued for sending by the pusher.
         await ConnectAsync();
-        var booked = await BookAsync();
+        var booked = await BookAsync(TimeSpan.FromHours(3));
 
         Assert.Equal(0, await Pusher.RunOnceAsync(default));
 
@@ -127,8 +128,8 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
     {
         Enable(FeatureKeys.DoctorCalendarSync);
         await ConnectAsync();
-        var first = await BookAsync();
-        var second = await BookAsync();
+        var first = await BookAsync(TimeSpan.FromHours(3));
+        var second = await BookAsync(TimeSpan.FromHours(5));
 
         // Google is down: both rows fail, each keeps its attempt and its reason, and the run answers none done.
         _google.FailWrites = true;
