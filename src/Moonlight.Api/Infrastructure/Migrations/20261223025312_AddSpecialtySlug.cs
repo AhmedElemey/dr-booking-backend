@@ -20,25 +20,6 @@ namespace Moonlight.Api.Infrastructure.Migrations
                 nullable: false,
                 defaultValue: "");
 
-            // A specialty that is not one of the seeded rows still gets a slug: its English name, lowercased with
-            // hyphens, and a numeric suffix where two names collapse to the same slug. The seeded rows are updated
-            // below with the slug they are known by, so their addresses stay what they are.
-            migrationBuilder.Sql("""
-                WITH named AS (
-                    SELECT id, lower(regexp_replace(trim(name_en), '[^a-zA-Z0-9]+', '-', 'g')) AS base
-                    FROM specialties
-                    WHERE slug = '' OR slug IS NULL
-                ), trimmed AS (
-                    SELECT id, trim(both '-' from base) AS base FROM named
-                ), numbered AS (
-                    SELECT id, base, row_number() OVER (PARTITION BY base ORDER BY id) AS n FROM trimmed
-                )
-                UPDATE specialties s
-                SET slug = CASE WHEN numbered.n = 1 THEN numbered.base ELSE numbered.base || '-' || numbered.n END
-                FROM numbered
-                WHERE s.id = numbered.id;
-                """);
-
             migrationBuilder.UpdateData(
                 table: "specialties",
                 keyColumn: "id",

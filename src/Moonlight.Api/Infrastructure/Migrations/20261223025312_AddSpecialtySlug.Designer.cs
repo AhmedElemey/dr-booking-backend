@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Moonlight.Api.Infrastructure.Migrations
 {
     [DbContext(typeof(MoonlightDbContext))]
-    [Migration("20261222234017_AddSpecialtySlug")]
+    [Migration("20261223025312_AddSpecialtySlug")]
     partial class AddSpecialtySlug
     {
         /// <inheritdoc />
@@ -485,6 +485,13 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("double precision")
                         .HasColumnName("longitude");
 
+                    b.Property<decimal>("MaxPlanDiscountPercent")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(20m)
+                        .HasColumnName("max_plan_discount_percent");
+
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -557,7 +564,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_clinics_slug");
 
-                    b.ToTable("clinics", (string)null);
+                    b.ToTable("clinics", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_clinics_max_plan_discount_percent", "max_plan_discount_percent BETWEEN 0 AND 50");
+                        });
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicAuditEntry", b =>
@@ -3987,6 +3997,31 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by_user_id");
 
+                    b.Property<DateTime?>("DiscountAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("discount_at");
+
+                    b.Property<Guid?>("DiscountByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("discount_by_user_id");
+
+                    b.Property<decimal>("DiscountEgp")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("discount_amount_egp");
+
+                    b.Property<decimal?>("DiscountPercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("discount_percent");
+
+                    b.Property<string>("DiscountReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("discount_reason");
+
                     b.Property<Guid?>("DoctorId")
                         .HasColumnType("uuid")
                         .HasColumnName("doctor_id");
@@ -4026,6 +4061,9 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasIndex("CreatedByUserId")
                         .HasDatabaseName("ix_treatment_plans_created_by_user_id");
 
+                    b.HasIndex("DiscountByUserId")
+                        .HasDatabaseName("ix_treatment_plans_discount_by_user_id");
+
                     b.HasIndex("DoctorId")
                         .HasDatabaseName("ix_treatment_plans_doctor_id");
 
@@ -4038,7 +4076,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.HasIndex("PatientUserId", "ClinicId", "CreatedAt")
                         .HasDatabaseName("ix_treatment_plans_patient_user_id_clinic_id_created_at");
 
-                    b.ToTable("treatment_plans", (string)null);
+                    b.ToTable("treatment_plans", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_treatment_plans_discount", "discount_amount_egp >= 0 AND (discount_percent IS NULL OR discount_percent BETWEEN 0 AND 50)");
+                        });
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.TreatmentPlanInstallment", b =>
@@ -4060,6 +4101,13 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<decimal>("DiscountEgp")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("discount_egp");
 
                     b.Property<DateOnly>("DueOn")
                         .HasColumnType("date")
@@ -5520,6 +5568,12 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_treatment_plans_users_created_by_user_id");
+
+                    b.HasOne("Moonlight.Api.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("DiscountByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_treatment_plans_users_discount_by_user_id");
 
                     b.HasOne("Moonlight.Api.Domain.Doctor", null)
                         .WithMany()
