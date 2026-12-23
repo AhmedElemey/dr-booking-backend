@@ -36,8 +36,12 @@ public class RevenueUnattributedTests(PostgresFixture db) : Phase2TestBase(db)
             await d.SaveChangesAsync();
         });
 
-        var today = Today(Now).ToString("yyyy-MM-dd");
-        var revenue = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}");
+        var today = Today(Now);
+        // The visit is two hours out, so late at night it lands on the next clinic-local day. The report has to cover the
+        // day the visit is on, or its by-doctor table holds no visit at all and the doctor's row is missing from it.
+        var visitDay = await LocalDateOfAsync(slot);
+        var to = visitDay > today ? visitDay : today;
+        var revenue = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today.ToString("yyyy-MM-dd")}&to={to.ToString("yyyy-MM-dd")}");
         Assert.Equal(200, revenue.StatusCode);
         var totals = revenue["totals"];
         Assert.Equal(700m, totals.GetProperty("collectedEgp").GetDecimal());
