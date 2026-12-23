@@ -131,6 +131,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "DELETE /api/v1/dashboard/chart/{id}",
         "PUT /api/v1/dashboard/prescription-templates/{id}",
         "DELETE /api/v1/dashboard/prescription-templates/{id}",
+        "POST /api/v1/dashboard/patients/{userId}/prescription-templates/{templateId}",
     ];
 
     // A doctor's prescription templates take no other clinic's id: only a doctor holds records.write, so reception and
@@ -817,6 +818,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["POST /api/v1/dashboard/prescription-templates"] = s => s.PostAsync("/api/v1/dashboard/prescription-templates", new { name = $"قالب {run}", items = new[] { new { drug = "Paracetamol" } } }),
             ["PUT /api/v1/dashboard/prescription-templates/{id}"] = s => s.PutAsync($"/api/v1/dashboard/prescription-templates/{_prescriptionTemplateB}", new { name = $"قالب {run}", items = new[] { new { drug = "Paracetamol" } } }),
             ["DELETE /api/v1/dashboard/prescription-templates/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/prescription-templates/{_prescriptionTemplateB}"),
+            ["POST /api/v1/dashboard/patients/{userId}/prescription-templates/{templateId}"] = s => s.PostAsync($"{PatientB}/prescription-templates/{_prescriptionTemplateB}", new { visibleToPatient = true }),
 
             // the patient's treatment plans
             ["GET /api/v1/dashboard/patients/{userId}/treatment-plans"] = s => s.GetAsync($"{PatientB}/treatment-plans"),

@@ -46,6 +46,19 @@ public sealed record PrescriptionTemplateInputDto(
     Guid? AppointmentId = null);
 
 /// <summary>
+/// What one tap writes: the patient the prescription is for, the visit it belongs to when the doctor is closing one,
+/// and whether the patient may see it. The template's id is in the path; nothing else about the template comes from
+/// the caller.
+/// </summary>
+public sealed record ApplyPrescriptionTemplateInputDto(
+    Guid? FamilyMemberId = null,
+    Guid? AppointmentId = null,
+    bool? VisibleToPatient = null);
+
+/// <summary>A template resolved into the text of a prescription: the name it is filed under and the body.</summary>
+public sealed record PrescriptionTemplateTextDto(string Name, string Body);
+
+/// <summary>
 /// A doctor's own prescription templates: named lists of drug lines he adds to a prescription in one tap. Every row is
 /// (clinic, doctor), so a doctor working in two clinics keeps a list in each and no one else in the clinic can read or
 /// change his. Nothing here touches a patient: the template is text, and the prescription itself is written through the
@@ -130,6 +143,20 @@ public sealed class PrescriptionTemplateService(MoonlightDbContext db, CurrentUs
             ?? throw ApiException.NotFound();
         db.PrescriptionTemplates.Remove(template);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// One of his own templates as the text of a prescription. A template of another doctor, or of the same person in
+    /// another clinic, is not found rather than refused: it does not exist for this caller.
+    /// </summary>
+    public async Task<PrescriptionTemplateTextDto> RenderAsync(Guid templateId, CancellationToken ct)
+    {
+        var (clinicId, doctorId) = await OwnAsync(ct);
+        var template = await db.PrescriptionTemplates.AsNoTracking()
+            .Include(t => t.Items)
+            .FirstOrDefaultAsync(t => t.Id == templateId && t.ClinicId == clinicId && t.DoctorId == doctorId, ct)
+            ?? throw ApiException.NotFound();
+        return new PrescriptionTemplateTextDto(template.Name, PrescriptionTemplateRenderer.Render(template.Items));
     }
 
     // The clinic of the session and the doctor's own row in it. Only a doctor holds records.write, and the row has to
@@ -241,7 +268,7 @@ public sealed class PrescriptionTemplateService(MoonlightDbContext db, CurrentUs
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
-public class DashboardPrescriptionTemplatesController(PrescriptionTemplateService templates) : ControllerBase
+public class DashboardPrescriptionTemplatesController(PrescriptionTemplateService templates, RecordsService records) : ControllerBase
 {
     /// <summary>The doctor's own templates in this clinic, by name.</summary>
     [HttpGet("api/v1/dashboard/prescription-templates")]
@@ -268,6 +295,26 @@ public class DashboardPrescriptionTemplatesController(PrescriptionTemplateServic
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public Task<PrescriptionTemplateDto> Update(Guid id, PrescriptionTemplateInputDto request, CancellationToken ct) =>
         templates.UpdateAsync(id, request, ct);
+
+    /// <summary>
+    /// Write one prescription from one of his own templates: the template's lines become the body of a single
+    /// <c>Prescription</c> entry, filed through the same record path as a hand-written one, with its access log and
+    /// audit. The template itself never touches the patient.
+    /// </summary>
+    [HttpPost("api/v1/dashboard/patients/{userId:guid}/prescription-templates/{templateId:guid}")]
+    [RequirePermission(PermissionKeys.RecordsWrite)]
+    [ProducesResponseType(typeof(RecordDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> Apply(Guid userId, Guid templateId, ApplyPrescriptionTemplateInputDto request, CancellationToken ct)
+    {
+        var text = await templates.RenderAsync(templateId, ct);
+        var entry = await records.CreateRecordAsync(
+            userId,
+            new RecordInputDto(request.FamilyMemberId, request.AppointmentId, RecordKind.Prescription, text.Name, text.Body, request.VisibleToPatient ?? true),
+            ct);
+        return Created($"/api/v1/dashboard/patients/{userId}/records/{entry.Id}", entry);
+    }
 
     /// <summary>Delete one of his own templates.</summary>
     [HttpDelete("api/v1/dashboard/prescription-templates/{id:guid}")]

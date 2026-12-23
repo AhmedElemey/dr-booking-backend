@@ -160,6 +160,7 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/dashboard/prescription-templates",
         "PUT /api/v1/dashboard/prescription-templates/{id}",
         "DELETE /api/v1/dashboard/prescription-templates/{id}",
+        "POST /api/v1/dashboard/patients/{userId}/prescription-templates/{templateId}",
         "POST /api/v1/dashboard/doctors/{id}/slots/apply-template",
         "POST /api/v1/dashboard/doctors",
         "POST /api/v1/waiting-list",
