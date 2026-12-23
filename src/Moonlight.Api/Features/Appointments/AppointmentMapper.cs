@@ -7,6 +7,7 @@ using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Insurance;
 using Moonlight.Api.Features.Me;
 using Moonlight.Api.Features.Payments;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Promotions;
 using Moonlight.Api.Features.Reviews;
 
@@ -73,7 +74,7 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             a.NoShowNote));
 
     /// <summary>The agenda's row of an appointment, mapped to the same shape the detail and the other lists return.</summary>
-    public DashboardAppointmentDto ToDashboardDto(DashboardListRow a, AppointmentPayments payments, bool blocked = false)
+    public DashboardAppointmentDto ToDashboardDto(DashboardListRow a, AppointmentPayments payments, bool patientPhoneVisible, bool blocked = false)
     {
         var (local, zone) = Local(a.StartsAt, a.Timezone);
         var price = PriceOf(a);
@@ -89,7 +90,7 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             new DashboardDoctorRefDto(a.DoctorId, a.DoctorName),
             anonymous
                 ? new PatientRefDto(a.PatientId, lang.Pick("مريض مجهول", "Anonymous patient"), "")
-                : new PatientRefDto(a.PatientId, a.PatientName, a.PatientPhone),
+                : new PatientRefDto(a.PatientId, a.PatientName, PatientPhoneField.For(a.PatientPhone, a.PatientActive, patientPhoneVisible)),
             a.ServiceId is { } serviceId && a.ServiceName is { } serviceName
                 ? new ServiceRefDto(serviceId, serviceName, a.ServiceMinutes ?? 0, a.ServicePrice)
                 : null,
@@ -183,7 +184,7 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             queuePosition);
     }
 
-    public DashboardAppointmentDto ToDashboardDto(Appointment a)
+    public DashboardAppointmentDto ToDashboardDto(Appointment a, bool patientPhoneVisible)
     {
         var slot = a.Slot!;
         var doctor = slot.Doctor!;
@@ -198,7 +199,7 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             local,
             zone,
             new DashboardDoctorRefDto(doctor.Id, lang.Pick(doctor.NameAr, doctor.NameEn)),
-            ToPatientRef(a.Patient!),
+            ToPatientRef(a.Patient!, patientPhoneVisible),
             ToService(a.Service),
             a.PatientNote,
             a.CancelledBy,
@@ -219,9 +220,10 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             a.NoShowNote);
     }
 
-    public PatientRefDto ToPatientRef(User user) => DeletedPatientHistory.IsAnonymous(user)
+    // The number only for a caller who holds patients.phone: the reminder button reads it, and no other screen needs it.
+    public PatientRefDto ToPatientRef(User user, bool patientPhoneVisible) => DeletedPatientHistory.IsAnonymous(user)
         ? new(user.Id, lang.Pick("مريض مجهول", "Anonymous patient"), "")
-        : new(user.Id, user.FullName, user.Phone);
+        : new(user.Id, user.FullName, PatientPhoneField.For(user.Phone, user.IsActive, patientPhoneVisible));
 
     // The fixed deposit the clinic asks for at booking (0 when deposits are off), capped at the appointment total.
     private decimal DepositRequiredOf(Appointment a, decimal price) =>

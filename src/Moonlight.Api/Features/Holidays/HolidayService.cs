@@ -5,6 +5,7 @@ using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Holidays;
@@ -29,6 +30,7 @@ public sealed class HolidayService(
     AppointmentMapper mapper,
     Language lang,
     FeatureService features,
+    PermissionService permissions,
     TimeProvider clock)
 {
     public const int MaxRangeDays = 366;
@@ -156,7 +158,8 @@ public sealed class HolidayService(
             .Where(a => (a.Status == AppointmentStatus.Confirmed || a.Status == AppointmentStatus.Pending) && a.Slot!.StartsAt >= start && a.Slot.StartsAt < end)
             .OrderBy(a => a.Slot!.StartsAt).ThenBy(a => a.Id)
             .ToListAsync(ct);
-        return rows.Select(mapper.ToDashboardDto).ToList();
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
+        return rows.Select(a => mapper.ToDashboardDto(a, phoneVisible)).ToList();
     }
 
     private Guid ResolveClinic(Guid? requested)

@@ -139,12 +139,30 @@ public sealed partial class RecordsService(
             appointments = appointments.Where(a => a.Slot!.DoctorId == filterDoctor && a.Status != AppointmentStatus.Cancelled);
         }
 
+        // F1: a caller who may not read a patient's number may not spell it out through the search either. With the key
+        // the search works as it always did; without it a complete normalised number still finds the patient, and a
+        // fragment matches names only (Claude's review, Dec 23, 2026).
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         var users = db.Users.AsNoTracking().Where(u => appointments.Any(a => a.PatientUserId == u.Id));
         string? pattern = null;
+        string? wholePhone = null;
         if (!string.IsNullOrWhiteSpace(search))
         {
-            pattern = "%" + search.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-            users = users.Where(u => EF.Functions.ILike(u.Phone, pattern) || (u.FullName != null && EF.Functions.ILike(u.FullName, pattern)));
+            var term = search.Trim();
+            pattern = "%" + term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            if (phoneVisible)
+            {
+                users = users.Where(u => EF.Functions.ILike(u.Phone, pattern) || (u.FullName != null && EF.Functions.ILike(u.FullName, pattern)));
+            }
+            else if (PhoneNumber.TryNormalize(term, out var whole))
+            {
+                wholePhone = whole;
+                users = users.Where(u => u.Phone == whole || (u.FullName != null && EF.Functions.ILike(u.FullName, pattern)));
+            }
+            else
+            {
+                users = users.Where(u => u.FullName != null && EF.Functions.ILike(u.FullName, pattern));
+            }
         }
 
         var visitRows = users.Select(u => new
@@ -174,7 +192,13 @@ public sealed partial class RecordsService(
                 .Where(r => !db.Users.Any(u => u.Phone == r.Phone && seen.Any(a => a.PatientUserId == u.Id)));
             if (pattern is not null)
             {
-                roster = roster.Where(r => EF.Functions.ILike(r.Phone, pattern) || EF.Functions.ILike(r.DisplayName, pattern));
+                // The same rule as the visits above: without the phone key a fragment of a number matches names only,
+                // and only a complete normalised number finds a person by phone.
+                var like = pattern;
+                var whole = wholePhone;
+                roster = phoneVisible
+                    ? roster.Where(r => EF.Functions.ILike(r.Phone, like) || EF.Functions.ILike(r.DisplayName, like))
+                    : roster.Where(r => (whole != null && r.Phone == whole) || EF.Functions.ILike(r.DisplayName, like));
             }
 
             combined = visitRows.Concat(roster.Select(r => new
@@ -202,7 +226,7 @@ public sealed partial class RecordsService(
         return (rows.Select(x => new PatientListItemDto(
             x.Id,
             x.FullName,
-            !x.IsActive && x.Phone.StartsWith('~') ? "" : x.Phone,
+            PatientPhoneField.For(x.Phone, x.IsActive, phoneVisible),
             x.LastVisitAt,
             x.Count,
             x.NoShows,
@@ -260,12 +284,13 @@ public sealed partial class RecordsService(
                 .ToList();
         }
 
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
         return new PatientDetailDto(
-            mapper.ToPatientRef(patient),
+            mapper.ToPatientRef(patient, phoneVisible),
             noShows,
             members.Select(m => new FamilyMemberDto(m.Id, m.FullName, m.Relation, m.DateOfBirth, m.Gender, m.CreatedAt)).ToList(),
             info is null ? null : ToDto(info),
-            appointments.Select(mapper.ToDashboardDto).ToList(),
+            appointments.Select(a => mapper.ToDashboardDto(a, phoneVisible)).ToList(),
             await ToRecordDtosAsync(records, ct),
             badges is null ? null : badges.Counts.GetValueOrDefault(userId),
             badges is null ? null : badges.Counts.GetValueOrDefault(userId) >= badges.Clinic.NoShowLimit,

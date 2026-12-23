@@ -11,6 +11,7 @@ using Moonlight.Api.Features.Appointments;
 using Moonlight.Api.Features.Auth;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Features.Team;
 using Moonlight.Api.Infrastructure;
 
@@ -76,6 +77,7 @@ public sealed class DoctorLeaveService(
     DashboardScope scope,
     AppointmentMapper mapper,
     FeatureService features,
+    PermissionService permissions,
     TimeProvider clock)
 {
     public const int MaxDays = 180;
@@ -301,7 +303,8 @@ public sealed class DoctorLeaveService(
                 && a.Slot.StartsAt >= start && a.Slot.StartsAt < end)
             .OrderBy(a => a.Slot!.StartsAt).ThenBy(a => a.Id)
             .ToListAsync(ct);
-        return rows.Select(mapper.ToDashboardDto).ToList();
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
+        return rows.Select(a => mapper.ToDashboardDto(a, phoneVisible)).ToList();
     }
 
     // The clinic admin works every doctor's leaves; a doctor works his own. Reception reads the calendar but not this,

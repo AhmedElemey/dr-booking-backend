@@ -341,14 +341,19 @@ public sealed class PaymentService(
             .ToListAsync(ct);
         // A payment taken against the patient has no visit to name them, so their name is read once for the whole page.
         var patientIds = rows.Where(p => p.AppointmentId == null && p.PatientUserId != null).Select(p => p.PatientUserId!.Value).Distinct().ToList();
-        var patients = patientIds.Count == 0
+        // F1: a payment taken against the patient names them, and carries the number only for a caller who may read it.
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
+        List<PatientRefDto> patients = patientIds.Count == 0
             ? []
-            : await db.Users.AsNoTracking()
+            : (await db.Users.AsNoTracking()
                 .Where(u => patientIds.Contains(u.Id))
-                .Select(u => new PatientRefDto(u.Id, u.FullName ?? "", u.Phone))
-                .ToListAsync(ct);
+                .Select(u => new { u.Id, u.FullName, u.Phone, u.IsActive })
+                .ToListAsync(ct))
+              .Select(u => new PatientRefDto(u.Id, u.FullName ?? "", PatientPhoneField.For(u.Phone, u.IsActive, phoneVisible)))
+              .ToList();
         return rows.Select(p => ToDashboard(
             p,
+            phoneVisible,
             p.AppointmentId == null ? patients.FirstOrDefault(x => x.Id == p.PatientUserId) : null,
             split.Where(x => x.PaymentId == p.Id)
                 .Select(x => new PaymentAllocationDto(x.AppointmentId, x.InstallmentId, x.AmountEgp))
@@ -424,7 +429,7 @@ public sealed class PaymentService(
         }
 
         var reloaded = await AppointmentMapper.WithDetails(db.Appointments.AsNoTracking()).FirstAsync(a => a.Id == appointmentId, ct);
-        return mapper.ToDashboardDto(reloaded);
+        return mapper.ToDashboardDto(reloaded, await permissions.HasAsync(PermissionKeys.PatientsPhone, ct));
     }
 
     /// <summary>
@@ -490,7 +495,7 @@ public sealed class PaymentService(
         });
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return ToDashboard(payment, await PatientRefAsync(payment, ct));
+        return ToDashboard(payment, await permissions.HasAsync(PermissionKeys.PatientsPhone, ct), await PatientRefAsync(payment, ct));
     }
 
     /// <summary>
@@ -615,7 +620,7 @@ public sealed class PaymentService(
         // the refund.
         await notifications.RefundIssuedAsync(payment.Id, amount, ct);
 
-        return ToDashboard(payment, await PatientRefAsync(payment, ct));
+        return ToDashboard(payment, await permissions.HasAsync(PermissionKeys.PatientsPhone, ct), await PatientRefAsync(payment, ct));
     }
 
     // Everything the clinic took for one visit: the payments recorded against it and the allocations of other payments
@@ -846,7 +851,7 @@ public sealed class PaymentService(
             new { method = payment.Method.ToString(), transactionRef = payment.TransactionRef },
             string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim()));
         await db.SaveChangesAsync(ct);
-        return ToDashboard(payment, await PatientRefAsync(payment, ct));
+        return ToDashboard(payment, await permissions.HasAsync(PermissionKeys.PatientsPhone, ct), await PatientRefAsync(payment, ct));
     }
 
     // What the desk may write down: cash, InstaPay or a wallet. Online money is the provider's to record, never the desk's,
@@ -871,13 +876,20 @@ public sealed class PaymentService(
             return null;
         }
 
-        return await db.Users.AsNoTracking()
+        var patient = await db.Users.AsNoTracking()
             .Where(u => u.Id == patientId)
-            .Select(u => new PatientRefDto(u.Id, u.FullName ?? "", u.Phone))
+            .Select(u => new { u.Id, u.FullName, u.Phone, u.IsActive })
             .FirstOrDefaultAsync(ct);
+        if (patient is null)
+        {
+            return null;
+        }
+
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
+        return new PatientRefDto(patient.Id, patient.FullName ?? "", PatientPhoneField.For(patient.Phone, patient.IsActive, phoneVisible));
     }
 
-    private DashboardPaymentDto ToDashboard(Payment p, PatientRefDto? patient = null, IReadOnlyList<PaymentAllocationDto>? allocations = null)
+    private DashboardPaymentDto ToDashboard(Payment p, bool patientPhoneVisible, PatientRefDto? patient = null, IReadOnlyList<PaymentAllocationDto>? allocations = null)
     {
         var appointment = p.Appointment;
         var doctor = appointment?.Slot?.Doctor;
@@ -892,7 +904,7 @@ public sealed class PaymentService(
             p.PaidAt,
             p.RefundedAt,
             appointment?.Slot?.StartsAt,
-            patient ?? new PatientRefDto(appointment!.Patient!.Id, appointment.Patient.FullName, appointment.Patient.Phone),
+            patient ?? new PatientRefDto(appointment!.Patient!.Id, appointment.Patient.FullName, PatientPhoneField.For(appointment.Patient.Phone, appointment.Patient.IsActive, patientPhoneVisible)),
             doctor is null ? null : new DashboardDoctorRefDto(doctor.Id, lang.Pick(doctor.NameAr, doctor.NameEn)),
             p.TransactionRef,
             p.RecordedByUserId,
