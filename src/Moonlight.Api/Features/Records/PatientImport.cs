@@ -74,10 +74,15 @@ public sealed class PatientImportService(MoonlightDbContext db, CurrentUser curr
                 await db.SaveChangesAsync(ct);
                 return result;
             }
-            catch (DbUpdateException ex) when (attempt == 0 && ex.IsUniqueViolation(RosterIndex))
+            catch (DbUpdateException ex) when (ex.IsUniqueViolation(RosterIndex))
             {
                 // Another import landed the same phone a moment ago: work the rows out again against the new list.
                 db.ChangeTracker.Clear();
+                if (attempt >= 1)
+                {
+                    // Still conflicting after a second look: say so, so the desk tries again, instead of a 500.
+                    throw new ApiException(ErrorCodes.PatientImportRetry);
+                }
             }
         }
     }
