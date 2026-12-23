@@ -50,6 +50,20 @@ public sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
     /// <summary>Every event deleted, by id.</summary>
     public List<string> Deleted { get; } = [];
 
+    /// <summary>Runs once, while the next create or move is on the wire: after Google took it and before it answers.</summary>
+    public Func<Task>? DuringWrite { get; set; }
+
+    private async Task<string> AnswerAsync(string eventId)
+    {
+        if (DuringWrite is { } during)
+        {
+            DuringWrite = null;
+            await during();
+        }
+
+        return eventId;
+    }
+
     /// <summary>When set, every calendar write fails the way a Google outage would.</summary>
     public bool FailWrites { get; set; }
 
@@ -67,14 +81,14 @@ public sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
     {
         Guard();
         Created.Add(draft);
-        return Task.FromResult($"event-{Created.Count}");
+        return AnswerAsync($"event-{Created.Count}");
     }
 
     public Task<string> UpdateEventAsync(string refreshToken, string calendarId, string eventId, CalendarEventDraft draft, CancellationToken ct = default)
     {
         Guard();
         Updated.Add((eventId, draft));
-        return Task.FromResult(eventId);
+        return AnswerAsync(eventId);
     }
 
     public Task DeleteEventAsync(string refreshToken, string calendarId, string eventId, CancellationToken ct = default)
