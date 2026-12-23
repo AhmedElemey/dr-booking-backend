@@ -72,6 +72,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         // doctorLeave: every doctor's leaves are the clinic admin's own screen.
         "GET /api/v1/dashboard/doctor-leaves",
         "POST /api/v1/dashboard/expenses/categories",
+        // F6.2: importing a patient list is the clinic admin's call, and a file only ever touches the caller's own clinic.
+        "POST /api/v1/dashboard/patients/import/preview",
+        "POST /api/v1/dashboard/patients/import",
         "PUT /api/v1/dashboard/clinic/logo",
         "DELETE /api/v1/dashboard/clinic/logo",
         "PUT /api/v1/dashboard/clinic/cover",
@@ -830,6 +833,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
                 s.PostAsync($"/api/v1/dashboard/offers/{_couponB}/request-home", new { }),
             // A distinct code: the coupon of this run is already in clinic A, and a code is unique per clinic.
             ["PUT /api/v1/dashboard/coupons/{id}"] = s => s.PutAsync($"/api/v1/dashboard/coupons/{_couponB}", new Dictionary<string, object?>(couponBody) { ["code"] = $"ISOU{run}X20" }),
+            ["POST /api/v1/dashboard/patients/import/preview"] = s => MultipartAsync(s, HttpMethod.Post, "/api/v1/dashboard/patients/import/preview", "name,phone\nعميل,01099990077\n"u8.ToArray(), "p.csv", "text/csv"),
+            ["POST /api/v1/dashboard/patients/import"] = s => MultipartAsync(s, HttpMethod.Post, "/api/v1/dashboard/patients/import", "name,phone\nعميل,01099990077\n"u8.ToArray(), "p.csv", "text/csv"),
             ["DELETE /api/v1/dashboard/patients/roster/{rosterId}"] = s => s.DeleteAsync($"/api/v1/dashboard/patients/roster/{_rosterB}"),
             ["DELETE /api/v1/dashboard/coupons/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/coupons/{_couponB}"),
             ["GET /api/v1/dashboard/coupons/{id}/redemptions"] = s => s.GetAsync($"/api/v1/dashboard/coupons/{_couponB}/redemptions"),
@@ -1210,6 +1215,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/expenses/{id}/void",
         "DELETE /api/v1/dashboard/coupons/{id}",
         "DELETE /api/v1/dashboard/patients/roster/{rosterId}",
+        "POST /api/v1/dashboard/patients/import/preview",
+        "POST /api/v1/dashboard/patients/import",
         "GET /api/v1/dashboard/offers",
         "POST /api/v1/dashboard/offers/{couponId}/request-home",
         "DELETE /api/v1/dashboard/holidays/{id}",
