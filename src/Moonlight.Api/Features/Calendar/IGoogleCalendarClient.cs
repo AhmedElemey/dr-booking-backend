@@ -11,8 +11,23 @@ public sealed record GoogleTokenResult(string? RefreshToken, string? AccessToken
 /// a fake: the owner's Google Cloud project and OAuth client do not exist yet, and nothing here may depend on them.
 /// The real implementation is the only one a deployment gets; tests register their own.
 /// </summary>
+/// <summary>Google refused the grant itself (invalid_grant): the connection is broken and the doctor connects again.</summary>
+public sealed class GoogleRevokedException(string message) : Exception(message);
+
 public interface IGoogleCalendarClient
 {
+    /// <summary>
+    /// Creates the doctor's own calendar and answers its id, or answers the id of the one already there. The name is
+    /// «Dr-booking - the clinic's name», so a doctor in two clinics can tell the two calendars apart in his own account.
+    /// </summary>
+    Task<string> EnsureCalendarAsync(string refreshToken, string calendarName, CancellationToken ct = default);
+
+    Task<string> CreateEventAsync(string refreshToken, string calendarId, CalendarEventDraft draft, CancellationToken ct = default);
+
+    Task<string> UpdateEventAsync(string refreshToken, string calendarId, string eventId, CalendarEventDraft draft, CancellationToken ct = default);
+
+    Task DeleteEventAsync(string refreshToken, string calendarId, string eventId, CancellationToken ct = default);
+
     /// <summary>
     /// Exchanges an authorization code for tokens. Throws <c>CALENDAR_EXCHANGE_FAILED</c> (502) when Google refuses the
     /// code, so the caller can say so in the doctor's own words and store nothing.

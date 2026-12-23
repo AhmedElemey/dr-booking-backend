@@ -1803,6 +1803,75 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("doctor_calendar_connections", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.DoctorCalendarOutbox", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AppointmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appointment_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("DoctorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("doctor_id");
+
+                    b.Property<string>("EventId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("event_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTime>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<DateTime?>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_doctor_calendar_outbox");
+
+                    b.HasIndex("AppointmentId")
+                        .HasDatabaseName("ix_doctor_calendar_outbox_appointment_id");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_doctor_calendar_outbox_clinic_id");
+
+                    b.HasIndex("DoctorId")
+                        .HasDatabaseName("ix_doctor_calendar_outbox_doctor_id");
+
+                    b.HasIndex("SentAt", "NextAttemptAt")
+                        .HasDatabaseName("ix_doctor_calendar_outbox_sent_at_next_attempt_at");
+
+                    b.ToTable("doctor_calendar_outbox", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.DoctorInsuranceProvider", b =>
                 {
                     b.Property<Guid>("DoctorId")
@@ -5551,6 +5620,23 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_doctor_calendar_connections_doctors_doctor_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Domain.DoctorCalendarOutbox", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_doctor_calendar_outbox_clinics_clinic_id");
+
+                    b.HasOne("Moonlight.Api.Domain.Doctor", null)
+                        .WithMany()
+                        .HasForeignKey("DoctorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_doctor_calendar_outbox_doctors_doctor_id");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.DoctorInsuranceProvider", b =>
