@@ -64,6 +64,19 @@ public sealed class DoctorCalendarQueue(
             return true;
         }
 
+        if (row.Kind == DoctorCalendarEventKind.Upsert && appointment.Status == AppointmentStatus.Cancelled)
+        {
+            // Nothing is written for a cancelled visit: its event is a Delete's business. The cancellation may have turned
+            // this very row into that Delete since it was claimed, so it is only dropped while it still is the write that
+            // was claimed; otherwise it stays, and the next run sends the Delete.
+            var claimed = row.NextAttemptAt;
+            var dropped = await db.DoctorCalendarOutbox
+                .Where(r => r.Id == row.Id && r.Kind == DoctorCalendarEventKind.Upsert && r.NextAttemptAt == claimed && r.SentAt == null)
+                .ExecuteDeleteAsync(ct);
+            db.Entry(row).State = EntityState.Detached;
+            return dropped > 0;
+        }
+
         try
         {
             if (connection.CalendarId.Length == 0)

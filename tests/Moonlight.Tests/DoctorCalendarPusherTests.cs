@@ -128,7 +128,7 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
     }
 
     [Fact]
-    public async Task A_cancel_while_the_row_is_claimed_still_goes_out()
+    public async Task A_cancel_while_the_row_is_claimed_writes_nothing()
     {
         Enable(FeatureKeys.DoctorCalendarSync);
         await ConnectAsync();
@@ -144,14 +144,32 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
         Assert.Equal(200, (await Staff.PostAsync($"/api/v1/dashboard/appointments/{booked}/cancel")).StatusCode);
 
         var queue = scope.ServiceProvider.GetRequiredService<DoctorCalendarQueue>();
-        await queue.PushAsync(claimed, default);
+        Assert.False(await queue.PushAsync(claimed, default));
 
-        // It sent the older state, so it does not mark the row sent: the delete is what still has to go out.
-        Assert.Null(Assert.Single(await OutboxAsync(booked)).SentAt);
+        // Nothing is written for a cancelled visit, and the row that became a Delete is still there to be finished.
+        Assert.Empty(_google.Created);
+        var row = Assert.Single(await OutboxAsync(booked));
+        Assert.Equal((DoctorCalendarEventKind.Delete, null), (row.Kind, row.SentAt));
 
         Assert.Equal(1, await Pusher.RunOnceAsync(default));
-        Assert.Contains("event-1", _google.Deleted);
+        Assert.Empty(_google.Deleted);
         Assert.NotNull(Assert.Single(await OutboxAsync(booked)).SentAt);
+    }
+
+    [Fact]
+    public async Task An_upsert_left_behind_for_a_cancelled_visit_writes_nothing_and_goes()
+    {
+        Enable(FeatureKeys.DoctorCalendarSync);
+        await ConnectAsync();
+        var booked = await BookAsync(TimeSpan.FromHours(3));
+
+        // The visit is cancelled without its row changing, the way a check that raced the cancellation leaves it.
+        await World.WithDbAsync(d => d.Appointments.Where(a => a.Id == booked)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, AppointmentStatus.Cancelled)));
+
+        Assert.Equal(1, await Pusher.RunOnceAsync(default));
+        Assert.Empty(_google.Created);
+        Assert.Empty(await OutboxAsync(booked));
     }
 
     [Fact]
