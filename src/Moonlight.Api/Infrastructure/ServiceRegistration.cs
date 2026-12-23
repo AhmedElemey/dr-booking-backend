@@ -259,6 +259,7 @@ public static class ServiceRegistration
         services.AddScoped<InsuranceService>();
         services.AddScoped<RecordsService>();
         services.AddScoped<ChartService>();
+        services.AddScoped<PrescriptionTemplateService>();
         services.AddScoped<Moonlight.Api.Features.TreatmentPlans.TreatmentPlanService>();
         services.AddScoped<Moonlight.Api.Features.TreatmentPlans.PlanInstallmentService>();
         services.AddScoped<Moonlight.Api.Features.TreatmentPlans.PlanDiscountService>();

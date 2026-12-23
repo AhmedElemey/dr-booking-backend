@@ -128,6 +128,16 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/patients/{userId}/chart",
         "PUT /api/v1/dashboard/chart/{id}",
         "DELETE /api/v1/dashboard/chart/{id}",
+        "PUT /api/v1/dashboard/prescription-templates/{id}",
+        "DELETE /api/v1/dashboard/prescription-templates/{id}",
+    ];
+
+    // A doctor's prescription templates take no other clinic's id: only a doctor holds records.write, so reception and
+    // the clinic admin are refused, and the doctor's own list and his new template never carry clinic B's rows.
+    private static readonly HashSet<string> DoctorOnlyOwnRoutes =
+    [
+        "GET /api/v1/dashboard/prescription-templates",
+        "POST /api/v1/dashboard/prescription-templates",
     ];
 
     // Routes a doctor may call on his own row: the clinic admin reaches them too, everyone else is refused by role, and
@@ -266,6 +276,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     private Guid _toothB;
 
     private Guid _cashCloseB;
+    private Guid _prescriptionTemplateB;
 
     private Guid _planB;
 
@@ -604,6 +615,17 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
                 ClosedAt = now,
             };
             d.CashCloses.Add(cashClose);
+            var prescriptionTemplate = new PrescriptionTemplate
+            {
+                ClinicId = _clinicB.Id,
+                DoctorId = _doctorB.Id,
+                Name = "قالب B",
+                CreatedBy = _doctorB.UserId,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            prescriptionTemplate.Items.Add(new PrescriptionTemplateItem { TemplateId = prescriptionTemplate.Id, SortOrder = 0, Drug = "Paracetamol" });
+            d.PrescriptionTemplates.Add(prescriptionTemplate);
             d.InsuranceProviders.Add(provider);
             await d.SaveChangesAsync();
 
@@ -624,6 +646,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             _waitingB = waiting.Id;
             _providerId = provider.Id;
             _procedureB = procedure.Id;
+            _prescriptionTemplateB = prescriptionTemplate.Id;
             return 0;
         });
     }
@@ -786,6 +809,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["POST /api/v1/dashboard/patients/{userId}/chart"] = s => s.PostAsync($"{PatientB}/chart", new { tooth = 11, condition = "Caries" }),
             ["PUT /api/v1/dashboard/chart/{id}"] = s => s.PutAsync($"/api/v1/dashboard/chart/{_toothB}", new { tooth = 11, condition = "Caries" }),
             ["DELETE /api/v1/dashboard/chart/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/chart/{_toothB}"),
+            // prescription templates: the doctor's own list, his new template, and clinic B's id for the edit and delete.
+            ["GET /api/v1/dashboard/prescription-templates"] = s => s.GetAsync("/api/v1/dashboard/prescription-templates"),
+            ["POST /api/v1/dashboard/prescription-templates"] = s => s.PostAsync("/api/v1/dashboard/prescription-templates", new { name = $"قالب {run}", items = new[] { new { drug = "Paracetamol" } } }),
+            ["PUT /api/v1/dashboard/prescription-templates/{id}"] = s => s.PutAsync($"/api/v1/dashboard/prescription-templates/{_prescriptionTemplateB}", new { name = $"قالب {run}", items = new[] { new { drug = "Paracetamol" } } }),
+            ["DELETE /api/v1/dashboard/prescription-templates/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/prescription-templates/{_prescriptionTemplateB}"),
 
             // the patient's treatment plans
             ["GET /api/v1/dashboard/patients/{userId}/treatment-plans"] = s => s.GetAsync($"{PatientB}/treatment-plans"),
@@ -945,6 +973,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         yield return ("record", _recordB);
         yield return ("tooth", _toothB);
         yield return ("cashClose", _cashCloseB);
+        yield return ("prescriptionTemplate", _prescriptionTemplateB);
         yield return ("plan", _planB);
         yield return ("planStage", _planStageB);
         yield return ("planItem", _planItemB);
@@ -1045,6 +1074,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             (await d.ClinicHolidays.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.WorkingHoursTemplates.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.CashCloses.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
+            (await d.PrescriptionTemplates.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.ClinicExpenses.CountAsync(x => x.ClinicId == _clinicB.Id)).ToString(),
             (await d.ClinicExpenses.AsNoTracking().FirstAsync(x => x.Id == _expenseB)).Status.ToString(),
             (await d.ClinicExpenses.AsNoTracking().FirstAsync(x => x.Id == _expenseB)).AmountEgp.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -1102,6 +1132,13 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         if (DoctorOnlyRecordRoutes.Contains(key))
         {
             return actor == Actor.Doctor ? response.StatusCode == 404 : response.StatusCode == 403;
+        }
+
+        if (DoctorOnlyOwnRoutes.Contains(key))
+        {
+            return actor == Actor.Doctor
+                ? (response.StatusCode is 200 or 201) && !LeaksB(response)
+                : response.StatusCode == 403;
         }
 
         if (key == AccessLogRoute)

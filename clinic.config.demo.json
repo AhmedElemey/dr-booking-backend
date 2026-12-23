@@ -66,6 +66,7 @@
     "dentalInstallments": false,
     "treatmentPlanDiscount": false,
     "dentalChart": true,
-    "cashClose": false
+    "cashClose": false,
+    "prescriptionTemplates": false
   }
 }
