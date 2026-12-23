@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 
 using Microsoft.EntityFrameworkCore.Migrations;
 
@@ -6,11 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Moonlight.Api.Infrastructure.Migrations
 {
-    /// <summary>
-    /// A doctor's own prescription templates (Ahmed, Dec 22, 2026): a named list of drug lines per (clinic, doctor),
-    /// so the doctor saves the drugs and doses he repeats and adds them to a prescription in one tap. Nothing here
-    /// holds a patient or a visit: a template is a wording, never a record of care.
-    /// </summary>
+    /// <inheritdoc />
     public partial class AddPrescriptionTemplates : Migration
     {
         /// <inheritdoc />

@@ -948,6 +948,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasOne<Clinic>().WithMany().HasForeignKey(c => c.ClinicId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(c => c.ClosedByUserId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(c => c.SupersededByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<PrescriptionTemplate>(e =>
         {
             e.Property(t => t.Name).HasMaxLength(200);
