@@ -51,6 +51,11 @@ public static class FeatureKeys
     // asks for it: while it is off the refund endpoint answers FEATURE_DISABLED and the whole refund works as it did.
     public const string PartialRefund = "partialRefund";
 
+    // A visit can say when the patient comes back: the doctor's follow-up, a clinic-local due date the desk and the
+    // patient both read (F4, Ahmed, Dec 23, 2026). Off unless the clinic asks for it: while it is off a complete call
+    // that carries a follow-up answers FEATURE_DISABLED and a complete call without one works exactly as it did.
+    public const string FollowUpVisits = "followUpVisits";
+
     // Patient reports about a clinic. Off unless the clinic asks for it: while it is off the site and the app show no
     // report link and the POST answers FEATURE_DISABLED, and the reports already sent stay readable in the console. The
     // console opens it, and only the console: a report is read by the platform, never by the clinic it is about
@@ -158,6 +163,7 @@ public static class FeatureKeys
         ClinicReports,
         DoctorLeave,
         NoShowRule,
+        FollowUpVisits,
         PartialRefund,
         DoctorVerification,
         ClinicFinance,

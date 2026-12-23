@@ -77,6 +77,11 @@ public class Appointment
     /// <summary>When the visit was first closed as Completed or No-show; the 24-hour correction window runs from here and a correction does not move it.</summary>
     public DateTime? ClosedAt { get; set; }
 
+    /// <summary>The doctor's follow-up: how many days he asked for, and the clinic-local date the patient comes back on. Both null unless the visit was completed with one (F4).</summary>
+    public int? FollowUpDays { get; set; }
+
+    public DateOnly? FollowUpOn { get; set; }
+
     public DateTime? ReviewPromptSentAt { get; set; }
 
     public List<Payment> Payments { get; set; } = [];

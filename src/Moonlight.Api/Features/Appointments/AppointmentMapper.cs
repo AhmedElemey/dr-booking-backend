@@ -72,7 +72,9 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             a.StartedAt,
             a.NoShowReason,
             a.NoShowNote,
-            a.Patient!.PreferredLanguage));
+            a.Patient!.PreferredLanguage,
+            a.FollowUpDays,
+            a.FollowUpOn));
 
     /// <summary>The agenda's row of an appointment, mapped to the same shape the detail and the other lists return.</summary>
     public DashboardAppointmentDto ToDashboardDto(DashboardListRow a, AppointmentPayments payments, bool patientPhoneVisible, bool blocked = false)
@@ -120,7 +122,9 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             a.NoShowNote,
             // The badge only while the clinic's block switch is on: with it off nothing is blocked and no row is marked.
             blocked && features.IsEnabled(FeatureKeys.PatientBlock),
-            a.PatientLanguage);
+            a.PatientLanguage,
+            a.FollowUpDays,
+            a.FollowUpOn);
     }
 
     // The price the visit carries: the snapshot taken at booking, else today's service price, else the doctor's fee.
@@ -183,7 +187,9 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             ToInsurance(a),
             features.IsEnabled(FeatureKeys.Reviews, slot.ClinicId) && a.Status == AppointmentStatus.Completed && a.Review is null,
             ToReview(a.Review),
-            queuePosition);
+            queuePosition,
+            a.FollowUpDays,
+            a.FollowUpOn);
     }
 
     public DashboardAppointmentDto ToDashboardDto(Appointment a, bool patientPhoneVisible)
@@ -220,7 +226,9 @@ public sealed class AppointmentMapper(Language lang, FeatureService features, Cl
             a.StartedAt,
             a.NoShowReason,
             a.NoShowNote,
-            PatientLanguage: a.Patient!.PreferredLanguage);
+            PatientLanguage: a.Patient!.PreferredLanguage,
+            FollowUpDays: a.FollowUpDays,
+            FollowUpOn: a.FollowUpOn);
     }
 
     // The number only for a caller who holds patients.phone: the reminder button reads it, and no other screen needs it.
@@ -330,7 +338,9 @@ public sealed record DashboardListRow(
     DateTime? StartedAt,
     NoShowReason? NoShowReason,
     string? NoShowNote,
-    string PatientLanguage);
+    string PatientLanguage,
+    int? FollowUpDays,
+    DateOnly? FollowUpOn);
 
 /// <summary>What the payments of one visit come to, read in one pass for a page of the agenda instead of per row.</summary>
 public sealed record AppointmentPayments(
