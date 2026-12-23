@@ -249,4 +249,28 @@ public class PatientImportTests(PostgresFixture db) : Phase2TestBase(db)
         var phones = await World.WithDbAsync(d => d.ClinicPatients.AsNoTracking().Where(r => r.ClinicId == Clinic.Id).OrderBy(r => r.Phone).Select(r => r.Phone).ToListAsync());
         Assert.Equal(["+201012345651", "+201012345652"], phones);
     }
+
+    // A second clash on the same phone (here forced with a trigger) must answer a clear, retryable 409, never a 500.
+    [Fact]
+    public async Task A_conflict_that_repeats_answers_409_retry_not_500()
+    {
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.PatientImport);
+        await World.WithDbAsync(d => d.Database.ExecuteSqlRawAsync(
+            "CREATE OR REPLACE FUNCTION f6_force_clash() RETURNS trigger AS $$ BEGIN "
+            + "IF NEW.phone = '+201012345677' THEN RAISE EXCEPTION 'clash' USING ERRCODE = '23505', CONSTRAINT = 'ux_clinic_patients_clinic_phone'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql; "
+            + "DROP TRIGGER IF EXISTS f6_force_clash ON clinic_patients; "
+            + "CREATE TRIGGER f6_force_clash BEFORE INSERT ON clinic_patients FOR EACH ROW EXECUTE FUNCTION f6_force_clash();"));
+        try
+        {
+            var (status, text) = await PostCsvAsync(ClinicAdmin, Commit, "name,phone\nمنى,01012345677\n");
+
+            Assert.Equal(409, status);
+            Assert.Contains("PATIENT_IMPORT_RETRY", text);
+            Assert.Equal(0, await RosterCountAsync());
+        }
+        finally
+        {
+            await World.WithDbAsync(d => d.Database.ExecuteSqlRawAsync("DROP TRIGGER IF EXISTS f6_force_clash ON clinic_patients; DROP FUNCTION IF EXISTS f6_force_clash();"));
+        }
+    }
 }
