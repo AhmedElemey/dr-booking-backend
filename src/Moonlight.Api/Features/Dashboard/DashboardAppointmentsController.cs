@@ -158,11 +158,15 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
     /// first, so the desk works the overdue ones before the ones still to come.
     /// </summary>
     /// <remarks>
+    /// Only dates that have arrived: a visit due back next week is not the desk's work today. A cancelled visit never
+    /// appears, whatever follow-up it carried before it was cancelled.
+    ///
     /// The "already booked" test is a clinic-local date comparison, and a local date cannot be compared to a UTC
     /// instant in SQL without the clinic's offset at that date (Cairo observes daylight saving), so the candidate rows
     /// and the patients' later bookings are read in two bounded queries and the rule is applied here.
     /// </remarks>
     [HttpGet("~/api/v1/dashboard/visits/due-back")]
+    [RequireFeature(FeatureKeys.FollowUpVisits)]
     // The same gate as the open-visits card: reception and the clinic admin, not a plain doctor, whose own day is the agenda.
     [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
     [ProducesResponseType(typeof(List<DueBackVisitDto>), StatusCodes.Status200OK)]
@@ -172,9 +176,11 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
         var zone = ClinicTime.FindZone(Clinic.DefaultTimezone);
         var today = ClinicTime.LocalDate(clock.GetUtcNow().UtcDateTime, zone);
         var windowStart = today.AddDays(-30);
-        var windowEnd = today.AddDays(30);
         var rows = await scope.Appointments().AsNoTracking()
-            .Where(a => a.FollowUpOn != null && a.FollowUpOn >= windowStart && a.FollowUpOn <= windowEnd)
+            // The date has to have arrived: today counts, tomorrow does not.
+            .Where(a => a.FollowUpOn != null && a.FollowUpOn >= windowStart && a.FollowUpOn <= today)
+            // A cancelled visit is not a patient to ring back, whatever follow-up it carried.
+            .Where(a => a.Status != AppointmentStatus.Cancelled)
             .OrderBy(a => a.FollowUpOn).ThenBy(a => a.Id)
             .Take(500)
             .Select(a => new
