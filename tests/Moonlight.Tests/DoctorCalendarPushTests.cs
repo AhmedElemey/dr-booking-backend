@@ -171,7 +171,7 @@ public class DoctorCalendarPushTests(PostgresFixture db) : Phase2TestBase(db, Ca
     {
         Enable(FeatureKeys.DoctorCalendarSync);
         await ConnectAsync();
-        _google.Revoked = true;
+        _google.GrantGone = true;
 
         var patient = await World.NewPatientAsync();
         var slot = await SlotAsync(TimeSpan.FromHours(3));

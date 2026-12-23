@@ -54,7 +54,7 @@ public sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
     public bool FailWrites { get; set; }
 
     /// <summary>When set, Google says the grant is gone (invalid_grant).</summary>
-    public bool Revoked { get; set; }
+    public bool GrantGone { get; set; }
 
     public Task<string> EnsureCalendarAsync(string refreshToken, string calendarName, CancellationToken ct = default)
     {
@@ -86,7 +86,7 @@ public sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
 
     private void Guard()
     {
-        if (Revoked)
+        if (GrantGone)
         {
             throw new GoogleRevokedException("Google revoked the calendar grant.");
         }
