@@ -1,28 +1,14 @@
 {
   "$schema": "./clinic.config.schema.json",
   "slug": "drbooking",
-  "name": {
-    "ar": "دكتور بوكينج",
-    "en": "Dr-booking"
-  },
-  "tagline": {
-    "ar": "احجز طبيب أسنانك في دقيقة",
-    "en": "Book your dentist in a minute"
-  },
-  "colors": {
-    "primary": "#3F3CCF",
-    "accent": "#0E9F9A"
-  },
+  "name": { "ar": "دكتور بوكينج", "en": "Dr-booking" },
+  "tagline": { "ar": "احجز طبيب أسنانك في دقيقة", "en": "Book your dentist in a minute" },
+  "colors": { "primary": "#3F3CCF", "accent": "#0E9F9A" },
   "logo": "branding/logo.svg",
   "depositAmountEgp": 0,
   "supportPhone": "+201000000000",
-  "website": {
-    "domain": "drbooking.example"
-  },
-  "mobile": {
-    "androidApplicationId": "com.drbooking.app",
-    "iosBundleId": "com.drbooking.app"
-  },
+  "website": { "domain": "drbooking.example" },
+  "mobile": { "androidApplicationId": "com.drbooking.app", "iosBundleId": "com.drbooking.app" },
   "features": {
     "clinicReports": false,
     "mobileApp": true,
@@ -57,6 +43,7 @@
     "partialRefund": false,
     "doctorVerification": false,
     "clinicFinance": false,
+    "clinicQrCode": false,
     "customPermissions": false,
     "labOrders": false,
     "inventory": false,
@@ -64,7 +51,6 @@
     "dentalInstallments": false,
     "treatmentPlanDiscount": false,
     "dentalChart": true,
-    "cashClose": false,
-    "clinicQrCode": false
+    "cashClose": false
   }
 }

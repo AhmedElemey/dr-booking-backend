@@ -57,6 +57,7 @@
     "partialRefund": false,
     "doctorVerification": false,
     "clinicFinance": false,
+    "clinicQrCode": false,
     "customPermissions": false,
     "labOrders": false,
     "inventory": false,
@@ -64,7 +65,6 @@
     "dentalInstallments": false,
     "treatmentPlanDiscount": false,
     "dentalChart": true,
-    "cashClose": false,
-    "clinicQrCode": false
+    "cashClose": false
   }
 }
