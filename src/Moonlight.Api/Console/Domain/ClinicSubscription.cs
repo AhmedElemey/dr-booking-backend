@@ -58,6 +58,16 @@ public class ClinicSubscription
 
     public string? Note { get; set; }
 
+    /// <summary>
+    /// The renewal day this subscription was last flagged due for, written by the daily check and cleared when a payment
+    /// moves the renewal. It is a mark and nothing more: nothing suspends a clinic, messages one, or switches anything
+    /// off because of it (F12.2, Dec 22, 2026).
+    /// </summary>
+    public DateOnly? DueFlaggedOn { get; set; }
+
+    /// <summary>When the check wrote that mark.</summary>
+    public DateTime? DueFlaggedAt { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime UpdatedAt { get; set; }

@@ -219,6 +219,7 @@ public static class ServiceRegistration
         if (configuration.GetValue("Jobs:Enabled", true))
         {
             services.AddHostedService<MaintenanceBackgroundService>();
+            services.AddHostedService<Moonlight.Api.Console.Features.Subscriptions.SubscriptionDueBackgroundService>();
         }
 
         // Features
@@ -346,6 +347,7 @@ public static class ServiceRegistration
         services.AddScoped<Moonlight.Api.Console.Features.Reports.ClinicReportAdminService>();
         services.AddScoped<HomeOfferBannerService>();
         services.AddScoped<PlatformCouponAdminService>();
+        services.AddScoped<Moonlight.Api.Console.Features.Subscriptions.SubscriptionDueProcessor>();
         services.AddAuthentication().AddJwtBearer(ConsoleOptions.Scheme);
         services.AddOptions<JwtBearerOptions>(ConsoleOptions.Scheme).Configure<IOptions<ConsoleOptions>, TimeProvider>((options, consoleOptions, clock) =>
         {
