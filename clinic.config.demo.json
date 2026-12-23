@@ -57,6 +57,7 @@
     "partialRefund": false,
     "doctorVerification": false,
     "clinicFinance": false,
+    "clinicQrCode": false,
     "customPermissions": false,
     "labOrders": false,
     "inventory": false,

@@ -53,7 +53,7 @@
     "features": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "patientBlock", "clinicReports", "doctorLeave", "noShowRule", "partialRefund", "doctorVerification", "clinicFinance", "customPermissions", "labOrders", "inventory", "dentalPlans", "dentalInstallments", "treatmentPlanDiscount", "dentalChart", "cashClose"],
+      "required": ["mobileApp", "website", "guestBrowsing", "patientSelfService", "pushReminders", "smsNotifications", "englishLanguage", "multiBranch", "videoConsultation", "waitingList", "familyAccounts", "whatsappReminders", "whatsappOtp", "onlinePayments", "insurance", "holidayCalendar", "workingHoursTemplates", "patientRecords", "reviews", "promotions", "recallCampaigns", "reports", "liveQueue", "manualReview", "publicPrices", "teamManagement", "patientBlock", "clinicReports", "doctorLeave", "noShowRule", "partialRefund", "doctorVerification", "clinicFinance", "customPermissions", "labOrders", "inventory", "dentalPlans", "dentalInstallments", "treatmentPlanDiscount", "dentalChart", "cashClose", "clinicQrCode"],
       "properties": {
         "mobileApp": { "type": "boolean" },
         "website": { "type": "boolean" },
@@ -88,6 +88,7 @@
         "partialRefund": { "type": "boolean" },
         "doctorVerification": { "type": "boolean" },
         "clinicFinance": { "type": "boolean" },
+        "clinicQrCode": { "type": "boolean" },
         "customPermissions": { "type": "boolean" },
         "labOrders": { "type": "boolean" },
         "inventory": { "type": "boolean" },

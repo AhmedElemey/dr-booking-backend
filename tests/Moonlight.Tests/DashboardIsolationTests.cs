@@ -51,6 +51,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/inventory/items",
         "GET /api/v1/dashboard/patients",
         "GET /api/v1/dashboard/patients/balances",
+        "GET /api/v1/dashboard/clinic/link",
+        "GET /api/v1/dashboard/clinic/link/qr.png",
+        "GET /api/v1/dashboard/clinic/link/qr.svg",
         "GET /api/v1/dashboard/messages",
         "GET /api/v1/dashboard/reviews",
         "GET /api/v1/dashboard/coupons",
@@ -280,7 +283,11 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
 
     public async Task InitializeAsync()
     {
-        _factory = new MoonlightApiFactory(db.ConnectionString);
+        // The clinic's link route answers 409 until the deployment has a website domain, and this test wants the route
+        // to reach its clinic check, so the host gets a real domain the way ClinicLinkTests gives it one.
+        _factory = new MoonlightApiFactory(
+            db.ConnectionString,
+            configureServices: services => services.AddSingleton(TestClinicConfig.WithDomain("drbooking.test")));
         _world = new TestWorld(_factory);
         // Every route must reach its scope guard, not stop at a feature switch.
         var features = _factory.Services.GetRequiredService<FeatureService>();
@@ -719,6 +726,9 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["DELETE /api/v1/dashboard/insurance-providers/{id}"] = s => s.DeleteAsync($"/api/v1/dashboard/insurance-providers/{_providerId}"),
 
             // patients, records, chart
+            ["GET /api/v1/dashboard/clinic/link"] = s => s.GetAsync("/api/v1/dashboard/clinic/link"),
+            ["GET /api/v1/dashboard/clinic/link/qr.png"] = s => s.GetAsync("/api/v1/dashboard/clinic/link/qr.png"),
+            ["GET /api/v1/dashboard/clinic/link/qr.svg"] = s => s.GetAsync("/api/v1/dashboard/clinic/link/qr.svg"),
             ["GET /api/v1/dashboard/clinic/features"] = s => s.GetAsync("/api/v1/dashboard/clinic/features"),
             ["PUT /api/v1/dashboard/clinic/features"] = s => s.PutAsync("/api/v1/dashboard/clinic/features", new { features = new Dictionary<string, bool?> { ["dentalChart"] = true } }),
             ["GET /api/v1/dashboard/lab-orders"] = s => s.GetAsync("/api/v1/dashboard/lab-orders"),

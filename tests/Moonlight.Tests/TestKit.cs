@@ -65,7 +65,13 @@ public sealed class Session(HttpClient client, User? user = null, string? access
 
         using var response = await Client.SendAsync(request);
         var text = await response.Content.ReadAsStringAsync();
-        var json = string.IsNullOrWhiteSpace(text) ? default : JsonDocument.Parse(text).RootElement.Clone();
+        // An image or a file has no JSON body: the call still has a status and a content type, which is what those
+        // routes are tested for (the QR endpoints answer image/png and image/svg+xml).
+        var mediaType = response.Content.Headers.ContentType?.MediaType;
+        var isJson = mediaType is null or "application/json" or "application/problem+json" or "text/json";
+        var json = isJson && !string.IsNullOrWhiteSpace(text)
+            ? JsonDocument.Parse(text).RootElement.Clone()
+            : default;
         return new Resp(response.StatusCode, json);
     }
 }
