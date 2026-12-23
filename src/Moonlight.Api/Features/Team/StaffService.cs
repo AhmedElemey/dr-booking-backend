@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
+using Moonlight.Api.Features.Calendar;
 using Moonlight.Api.Features.Dashboard;
 using Moonlight.Api.Features.Permissions;
 using Moonlight.Api.Infrastructure;
@@ -12,7 +13,8 @@ namespace Moonlight.Api.Features.Team;
 /// The clinic's staff records. Every route here is clinic-admin only, so salary and phone never reach a reception user, a
 /// doctor or the person themselves. The salary is stored, never computed: no advances, no deductions, no payslips.
 /// </summary>
-public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, PermissionService permissions, TimeProvider clock)
+public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, PermissionService permissions, TimeProvider clock,
+    CalendarSecretProtector calendarProtector, IGoogleCalendarClient google, ILogger<StaffService> logger)
 {
     public async Task<PagedResult<StaffDto>> ListAsync(string? status, string? q, PageRequest page, CancellationToken ct)
     {
@@ -415,6 +417,13 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
         db.ClinicAuditLog.Add(ClinicAudit.Record(clinicId, current.Id, ClinicAudit.MembershipEntity, userId, "removed", now,
             new { userId, role = membership.Role.ToString(), isClinicAdmin = membership.IsClinicAdmin },
             new { removed = true }));
+
+        // A doctor who leaves the team keeps his doctor row, so nothing cascades to his Google Calendar connection: it
+        // goes here, and the grant is revoked at Google, in the same save as the membership.
+        if (doctorId is { } leaving)
+        {
+            await DoctorCalendarCleanup.RemoveAsync(db, calendarProtector, google, logger, leaving, clinicId, ct);
+        }
 
         db.Memberships.Remove(membership);
         await db.RefreshTokens.Where(t => t.UserId == userId && t.ClinicId == clinicId && t.RevokedAt == null)

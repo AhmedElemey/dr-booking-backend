@@ -79,6 +79,15 @@ public static class ClinicAudit
 
     /// <summary>The no-show rule blocked the account on its own: there is no person behind it, only the count.</summary>
     public const string PatientBlockAutoAction = "autoCreated";
+    /// <summary>A doctor's own Google Calendar connection: granted, and given up.</summary>
+    public const string DoctorCalendarEntity = "doctorCalendar";
+
+    /// <summary>The doctor granted the calendar connection. The row keeps the doctor, never the token.</summary>
+    public const string DoctorCalendarConnectedAction = "doctorCalendar.connected";
+
+    /// <summary>The doctor gave the connection up; the events already written stay in his calendar.</summary>
+    public const string DoctorCalendarDisconnectedAction = "doctorCalendar.disconnected";
+
     /// <summary>A doctor's papers, sent from the clinic: the clinic's side of his verification.</summary>
     public const string DoctorVerificationEntity = "doctorVerification";
 

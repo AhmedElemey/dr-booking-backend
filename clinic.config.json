@@ -53,6 +53,7 @@
     "treatmentPlanDiscount": false,
     "dentalChart": true,
     "cashClose": false,
-    "prescriptionTemplates": false
+    "prescriptionTemplates": false,
+    "doctorCalendarSync": false
   }
 }

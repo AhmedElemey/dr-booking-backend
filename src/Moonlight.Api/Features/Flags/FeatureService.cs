@@ -63,6 +63,10 @@ public static class FeatureKeys
     // Dental labs: the work a clinic sends out. Off unless the clinic asks for it.
     public const string LabOrders = "labOrders";
 
+    // A doctor's own Google Calendar (Ahmed, Dec 22, 2026): one direction, us to his calendar, and the event never names
+    // the patient or the reason. Off unless the clinic asks for it, and it needs the deployment's Google OAuth client.
+    public const string DoctorCalendarSync = "doctorCalendarSync";
+
     // What the clinic keeps on the shelf. Off unless the clinic asks for it.
     public const string Inventory = "inventory";
 
@@ -163,6 +167,7 @@ public static class FeatureKeys
         CashClose,
         ClinicQrCode,
         PrescriptionTemplates,
+        DoctorCalendarSync,
     ];
 }
 

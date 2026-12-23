@@ -77,6 +77,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<DoctorLeave> DoctorLeaves => Set<DoctorLeave>();
 
+    public DbSet<DoctorCalendarConnection> DoctorCalendarConnections => Set<DoctorCalendarConnection>();
+
     public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
 
     public DbSet<WorkSchedule> WorkSchedules => Set<WorkSchedule>();
@@ -767,6 +769,19 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.ToTable(t => t.HasCheckConstraint("ck_doctor_leaves_range", "to_date >= from_date"));
         });
 
+        modelBuilder.Entity<DoctorCalendarConnection>(e =>
+        {
+            e.Property(c => c.GoogleSubject).HasMaxLength(100);
+            e.Property(c => c.EncryptedRefreshToken).HasMaxLength(1000);
+            e.Property(c => c.CalendarId).HasMaxLength(300);
+            e.Property(c => c.LastError).HasMaxLength(300);
+            // One connection per doctor per clinic: a second connect replaces the token on the same row.
+            e.HasIndex(c => new { c.ClinicId, c.DoctorId }).IsUnique();
+            e.HasIndex(c => c.DoctorId);
+            e.HasOne<Clinic>().WithMany().HasForeignKey(c => c.ClinicId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Doctor>().WithMany().HasForeignKey(c => c.DoctorId).OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<WorkingHoursTemplate>(e =>
         {
             e.Property(t => t.Name).HasMaxLength(200);
@@ -1102,6 +1117,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         modelBuilder.Entity<AttendanceEntry>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<ClinicHoliday>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<DoctorLeave>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
+        modelBuilder.Entity<DoctorCalendarConnection>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<WorkingHoursTemplate>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Doctor>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
         modelBuilder.Entity<Service>().HasQueryFilter(x => ScopeClinicId == null || x.ClinicId == ScopeClinicId);
