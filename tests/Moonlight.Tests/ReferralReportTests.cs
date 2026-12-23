@@ -2,6 +2,7 @@ using System.Text.Json;
 
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
+using Moonlight.Api.Features.Reports;
 
 namespace Moonlight.Tests;
 
