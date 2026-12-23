@@ -64,7 +64,7 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
 
     private Task<List<DoctorCalendarOutbox>> OutboxAsync(Guid appointmentId) =>
         World.WithDbAsync(d => d.DoctorCalendarOutbox.AsNoTracking()
-            .Where(r => r.ClinicId == Clinic.Id && r.AppointmentId == appointmentId)
+            .Where(r => r.AppointmentId == appointmentId)
             .OrderBy(r => r.CreatedAt)
             .ToListAsync());
 
@@ -155,6 +155,48 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
     }
 
     [Fact]
+    public async Task A_cancel_while_google_answers_still_goes_out()
+    {
+        Enable(FeatureKeys.DoctorCalendarSync);
+        await ConnectAsync();
+        var booked = await BookAsync(TimeSpan.FromHours(3));
+        _google.DuringWrite = async () =>
+            Assert.Equal(200, (await Staff.PostAsync($"/api/v1/dashboard/appointments/{booked}/cancel")).StatusCode);
+
+        Assert.Equal(0, await Pusher.RunOnceAsync(default));
+        var row = Assert.Single(await OutboxAsync(booked));
+        Assert.Equal((DoctorCalendarEventKind.Delete, "event-1", null), (row.Kind, row.EventId, row.SentAt));
+
+        Assert.Equal(1, await Pusher.RunOnceAsync(default));
+        Assert.Equal("event-1", Assert.Single(_google.Deleted));
+    }
+
+    [Fact]
+    public async Task A_move_while_google_answers_still_goes_out()
+    {
+        Enable(FeatureKeys.DoctorCalendarSync);
+        await ConnectAsync();
+        var booked = await BookAsync(TimeSpan.FromHours(3));
+        var later = await SlotAsync(TimeSpan.FromHours(6));
+
+        // A move keeps the kind (Upsert), so the kind alone would not notice it.
+        _google.DuringWrite = () => World.WithDbAsync(async d =>
+        {
+            (await d.Appointments.FirstAsync(a => a.Id == booked)).SlotId = later.Id;
+            return await d.SaveChangesAsync();
+        });
+
+        Assert.Equal(0, await Pusher.RunOnceAsync(default));
+        Assert.Null(Assert.Single(await OutboxAsync(booked)).SentAt);
+
+        Assert.Equal(1, await Pusher.RunOnceAsync(default));
+        Assert.Single(_google.Created);
+        var (eventId, draft) = Assert.Single(_google.Updated);
+        Assert.Equal("event-1", eventId);
+        Assert.Equal(later.StartsAt, draft.StartsAt.UtcDateTime);
+    }
+
+    [Fact]
     public async Task A_failed_row_does_not_stop_the_others_and_the_batch_is_retried()
     {
         Enable(FeatureKeys.DoctorCalendarSync);
@@ -208,10 +250,6 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
     [Fact]
     public async Task A_clinic_switched_on_from_the_console_is_sent_while_the_platform_default_stays_off()
     {
-        // The platform default is off; one clinic is switched on through the console's own override.
-        var overrides = Factory.Services.GetRequiredService<ClinicFeatureOverrides>();
-        overrides.SetLocal(Clinic.Id, new Dictionary<string, bool> { [FeatureKeys.DoctorCalendarSync] = true });
-
         await ConnectAsync();
         var ours = await BookAsync(TimeSpan.FromHours(3));
 
@@ -236,6 +274,11 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
         var otherSlot = await World.NewSlotAsync(otherDoctor, TimeSpan.FromHours(4));
         var otherPatient = await World.NewPatientAsync();
         var theirs = await World.BookAsync(otherPatient, otherSlot);
+
+        // The platform default is off; one clinic is switched on through the console's own override. It is set last,
+        // because the cache reloads from the database when the host starts and would drop it.
+        Factory.Services.GetRequiredService<ClinicFeatureOverrides>()
+            .SetLocal(Clinic.Id, new Dictionary<string, bool> { [FeatureKeys.DoctorCalendarSync] = true });
 
         Assert.Equal(1, await Pusher.RunOnceAsync(default));
 

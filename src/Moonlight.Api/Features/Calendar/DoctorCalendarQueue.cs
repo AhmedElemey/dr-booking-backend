@@ -92,9 +92,18 @@ public sealed class DoctorCalendarQueue(
             // (a visit in this batch can be cancelled while its write is on the wire, and the queue reuses the unsent row
             // for that). Only a row that still says what was sent is marked, and a row that changed stays due so the next
             // run sends the state that is actually there.
+            // The lease is part of the test because a move keeps the kind: the queue makes a changed row due again, so a
+            // row that no longer holds this run's lease was changed. The event id goes in the same statement, or the next
+            // move or cancel would not know which event to touch.
+            var lease = row.NextAttemptAt;
+            var eventId = row.EventId;
             var marked = await db.DoctorCalendarOutbox
-                .Where(r => r.Id == row.Id && r.Kind == pushed && r.SentAt == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(r => r.SentAt, (DateTime?)Now).SetProperty(r => r.LastError, (string?)null), ct);
+                .Where(r => r.Id == row.Id && r.Kind == pushed && r.NextAttemptAt == lease && r.SentAt == null)
+                .ExecuteUpdateAsync(
+                    s => s.SetProperty(r => r.SentAt, (DateTime?)Now)
+                        .SetProperty(r => r.EventId, eventId)
+                        .SetProperty(r => r.LastError, (string?)null),
+                    ct);
             if (marked == 0)
             {
                 row.NextAttemptAt = Now;
