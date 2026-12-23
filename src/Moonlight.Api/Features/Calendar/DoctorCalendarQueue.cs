@@ -28,42 +28,6 @@ public sealed class DoctorCalendarQueue(
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
     /// <summary>
-    /// Queues the write for one appointment. Nothing is queued when the doctor has no live connection: there is no
-    /// calendar to write to, and the doctor's page is where he learns that.
-    /// </summary>
-    public async Task EnqueueAsync(Guid clinicId, Guid doctorId, Guid appointmentId, DoctorCalendarEventKind kind, CancellationToken ct)
-    {
-        var connection = await db.DoctorCalendarConnections
-            .FirstOrDefaultAsync(c => c.ClinicId == clinicId && c.DoctorId == doctorId, ct);
-        if (connection is null || !connection.SyncEnabled)
-        {
-            return;
-        }
-
-        // A row that has not gone out yet is reused, so a booking moved twice in a minute is one write, not three.
-        var row = await db.DoctorCalendarOutbox
-            .FirstOrDefaultAsync(r => r.AppointmentId == appointmentId && r.SentAt == null, ct);
-        var now = Now;
-        if (row is null)
-        {
-            row = new DoctorCalendarOutbox
-            {
-                ClinicId = clinicId,
-                DoctorId = doctorId,
-                AppointmentId = appointmentId,
-                CreatedAt = now,
-                NextAttemptAt = now,
-            };
-            db.DoctorCalendarOutbox.Add(row);
-        }
-
-        row.Kind = kind;
-        row.Attempts = 0;
-        row.NextAttemptAt = now;
-        row.LastError = null;
-    }
-
-    /// <summary>
     /// Sends one queued row to Google. Answers true when there is nothing left to do with it: it was written, or there
     /// is no connection to write to any more. A failure is recorded on the row and never thrown at the booking.
     /// </summary>

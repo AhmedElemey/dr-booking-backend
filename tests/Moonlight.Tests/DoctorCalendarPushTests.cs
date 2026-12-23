@@ -165,6 +165,37 @@ public class DoctorCalendarPushTests(PostgresFixture db) : Phase2TestBase(db, Ca
     }
 
     [Fact]
+    public async Task Editing_a_cancelled_visit_queues_no_second_delete()
+    {
+        Enable(FeatureKeys.DoctorCalendarSync);
+        await ConnectAsync();
+
+        var patient = await World.NewPatientAsync();
+        var slot = await SlotAsync(TimeSpan.FromHours(3));
+        var id = await World.BookAsync(patient, slot);
+        await PushAsync(id);
+
+        Assert.Equal(200, (await Staff.PostAsync($"/api/v1/dashboard/appointments/{id}/cancel")).StatusCode);
+        await PushAsync(id);
+        Assert.Equal(["event-1"], _google.Deleted);
+
+        // A later edit of the cancelled visit - here a note, which is what a refund flag or a comment looks like to
+        // the save hook - must not queue a second Delete.
+        await World.WithDbAsync(async d =>
+        {
+            var visit = await d.Appointments.FirstAsync(a => a.Id == id);
+            visit.PatientNote = "ملاحظة بعد الإلغاء";
+            await d.SaveChangesAsync();
+            return 0;
+        });
+
+        var rows = await OutboxAsync(id);
+        Assert.Equal(2, rows.Count);
+        Assert.All(rows, row => Assert.NotNull(row.SentAt));
+        Assert.Single(_google.Deleted);
+    }
+
+    [Fact]
     public async Task A_google_outage_never_fails_the_booking_and_the_row_waits_for_its_next_try()
     {
         Enable(FeatureKeys.DoctorCalendarSync);

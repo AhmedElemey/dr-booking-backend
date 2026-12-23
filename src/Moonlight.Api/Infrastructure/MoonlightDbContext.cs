@@ -5,7 +5,7 @@ using Moonlight.Api.Domain;
 
 namespace Moonlight.Api.Infrastructure;
 
-public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, ClinicScope? clinicScope = null) : DbContext(options)
+public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, ClinicScope? clinicScope = null, TimeProvider? clock = null) : DbContext(options)
 {
     // The clinic every query filter reads (see ClinicScope). A context built without a scope filters nothing.
     private Guid? ScopeClinicId => clinicScope?.ClinicId;
@@ -89,17 +89,18 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
     /// </summary>
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        // The rows are built before the save below, not after it: one save means the booking and its calendar write
+        // commit together, so a failure here can never leave a committed booking behind a 500 answer.
         var pending = CollectCalendarWrites();
-        var written = await base.SaveChangesAsync(cancellationToken);
-        if (pending.Count > 0 && await QueueCalendarWritesAsync(pending, cancellationToken) > 0)
+        if (pending.Count > 0)
         {
-            await base.SaveChangesAsync(cancellationToken);
+            await QueueCalendarWritesAsync(pending, cancellationToken);
         }
 
-        return written;
+        return await base.SaveChangesAsync(cancellationToken);
     }
 
-    private sealed record PendingCalendarWrite(Guid AppointmentId, DoctorCalendarEventKind Kind);
+    private sealed record PendingCalendarWrite(Guid AppointmentId, Guid SlotId, DoctorCalendarEventKind Kind);
 
     // Read before the save, because afterwards every entry is Unchanged and the move or the cancellation is invisible.
     private List<PendingCalendarWrite> CollectCalendarWrites()
@@ -109,16 +110,19 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         {
             if (entry.State == EntityState.Added)
             {
-                writes.Add(new PendingCalendarWrite(entry.Entity.Id, DoctorCalendarEventKind.Upsert));
+                writes.Add(new PendingCalendarWrite(entry.Entity.Id, entry.Entity.SlotId, DoctorCalendarEventKind.Upsert));
             }
             else if (entry.State == EntityState.Modified)
             {
-                var cancelled = entry.Entity.Status == AppointmentStatus.Cancelled;
+                // The status has to have changed in this save, not merely be Cancelled: a later edit of a cancelled
+                // visit (a note, a refund flag) must not queue a second Delete.
+                var cancelled = entry.Property(a => a.Status).IsModified && entry.Entity.Status == AppointmentStatus.Cancelled;
                 var moved = entry.Property(a => a.SlotId).IsModified;
                 if (cancelled || moved)
                 {
                     writes.Add(new PendingCalendarWrite(
                         entry.Entity.Id,
+                        entry.Entity.SlotId,
                         cancelled ? DoctorCalendarEventKind.Delete : DoctorCalendarEventKind.Upsert));
                 }
             }
@@ -127,25 +131,26 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         return writes;
     }
 
-    private async Task<int> QueueCalendarWritesAsync(List<PendingCalendarWrite> pending, CancellationToken ct)
+    // Adds the rows to this context; the caller's single save writes them with the appointment. The doctor comes from the
+    // slot, which is where an appointment keeps it, and an appointment added in this same save has no row to read yet.
+    private async Task QueueCalendarWritesAsync(List<PendingCalendarWrite> pending, CancellationToken ct)
     {
-        var ids = pending.Select(p => p.AppointmentId).Distinct().ToList();
-        var visits = await Appointments.AsNoTracking()
-            .Where(a => ids.Contains(a.Id))
-            .Select(a => new { a.Id, a.ClinicId, DoctorId = a.Slot!.DoctorId })
+        var slotIds = pending.Select(p => p.SlotId).Distinct().ToList();
+        var slots = await Slots.AsNoTracking()
+            .Where(s => slotIds.Contains(s.Id))
+            .Select(s => new { s.Id, s.ClinicId, s.DoctorId })
             .ToListAsync(ct);
-        var now = DateTime.UtcNow;
-        var queued = 0;
+        var now = clock?.GetUtcNow().UtcDateTime ?? DateTime.UtcNow;
         foreach (var write in pending)
         {
-            var visit = visits.FirstOrDefault(v => v.Id == write.AppointmentId);
-            if (visit is null)
+            var slot = slots.FirstOrDefault(s => s.Id == write.SlotId);
+            if (slot is null)
             {
                 continue;
             }
 
             var connected = await DoctorCalendarConnections
-                .AnyAsync(c => c.ClinicId == visit.ClinicId && c.DoctorId == visit.DoctorId && c.SyncEnabled, ct);
+                .AnyAsync(c => c.ClinicId == slot.ClinicId && c.DoctorId == slot.DoctorId && c.SyncEnabled, ct);
             if (!connected)
             {
                 continue;
@@ -165,8 +170,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
                     .FirstOrDefaultAsync(ct);
                 row = new DoctorCalendarOutbox
                 {
-                    ClinicId = visit.ClinicId,
-                    DoctorId = visit.DoctorId,
+                    ClinicId = slot.ClinicId,
+                    DoctorId = slot.DoctorId,
                     AppointmentId = write.AppointmentId,
                     EventId = eventId,
                     CreatedAt = now,
@@ -178,10 +183,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             row.Attempts = 0;
             row.NextAttemptAt = now;
             row.LastError = null;
-            queued++;
         }
-
-        return queued;
     }
 
     public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
