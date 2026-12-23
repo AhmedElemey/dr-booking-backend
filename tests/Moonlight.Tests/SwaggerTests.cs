@@ -33,6 +33,7 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "GET /api/v1/dashboard/appointments",
         "GET /api/v1/dashboard/appointments/deletion-notices",
         "GET /api/v1/dashboard/visits/open",
+        "GET /api/v1/dashboard/visits/due-back",
         "GET /api/v1/dashboard/appointments/{id}",
         "POST /api/v1/dashboard/appointments",
         "POST /api/v1/dashboard/appointments/{id}/reschedule",

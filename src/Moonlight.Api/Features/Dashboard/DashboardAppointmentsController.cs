@@ -33,6 +33,23 @@ public sealed record OpenVisitDto(
     // account holder's (Ahmed, Dec 22, 2026).
     FamilyMemberRefDto? FamilyMember = null);
 
+/// <summary>A visit whose doctor asked for the patient to come back, and who has no booking for it yet (F4).</summary>
+public sealed record DueBackVisitDto(
+    Guid Id,
+    Guid DoctorId,
+    string DoctorName,
+    Guid PatientUserId,
+    string PatientName,
+    string PatientPhone,
+    // The clinic-local date the doctor set on the visit that closed.
+    DateOnly DueBackOn,
+    int? FollowUpDays,
+    // Negative once the date has passed: the desk reads "3 days late" without doing arithmetic.
+    int DaysFromToday,
+    Guid? ServiceId,
+    string? ServiceName,
+    FamilyMemberRefDto? FamilyMember = null);
+
 [ApiController]
 [Route("api/v1/dashboard/appointments")]
 [Authorize(Roles = Roles.Dashboard)]
@@ -133,6 +150,101 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
             r.FamilyMemberId is { } memberId && r.FamilyName is { } memberName && r.FamilyRelation is { } relation
                 ? new FamilyMemberRefDto(memberId, memberName, relation)
                 : null)).ToList();
+    }
+
+    /// <summary>
+    /// The patients due back: visits whose doctor set a follow-up that falls in the next 30 days or was missed in the
+    /// last 30, and whose patient has not booked again since that visit (F4). Ordered oldest first, so the desk works
+    /// the missed ones before the ones still to come.
+    /// </summary>
+    /// <remarks>
+    /// A cancelled visit never appears, whatever follow-up it carried before it was cancelled.
+    ///
+    /// "Already booked" means a later visit at <b>this clinic</b> for the same patient — and the same family member, so a
+    /// booking the account holder made for himself does not hide his child's follow-up. It is compared to the closing
+    /// visit's own start, not to the suggested date: a patient who booked a few days earlier than the doctor suggested
+    /// has still answered the follow-up. Both sides are UTC instants, so no timezone arithmetic is involved.
+    ///
+    /// Two bounded queries, because the rule relates each visit to the patient's later ones and that is not a predicate
+    /// on a single row.
+    /// </remarks>
+    [HttpGet("~/api/v1/dashboard/visits/due-back")]
+    [RequireFeature(FeatureKeys.FollowUpVisits)]
+    // The same gate as the open-visits card: reception and the clinic admin, not a plain doctor, whose own day is the agenda.
+    [Authorize(Policy = ClinicAdminOrStaffPolicy.Name)]
+    [ProducesResponseType(typeof(List<DueBackVisitDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
+    public async Task<List<DueBackVisitDto>> DueBack(CancellationToken ct)
+    {
+        // The clinic's own timezone, not the deployment default: a clinic that is not on the default would otherwise
+        // get its window and its "days from today" from another country's calendar.
+        var clinic = await scope.RequireClinicAsync(ct);
+        var zone = ClinicTime.FindZone(clinic.Timezone);
+        var today = ClinicTime.LocalDate(clock.GetUtcNow().UtcDateTime, zone);
+        var windowStart = today.AddDays(-30);
+        var windowEnd = today.AddDays(30);
+        var rows = await scope.Appointments().AsNoTracking()
+            .Where(a => a.FollowUpOn != null && a.FollowUpOn >= windowStart && a.FollowUpOn <= windowEnd)
+            .Where(a => a.Status != AppointmentStatus.Cancelled)
+            .OrderBy(a => a.FollowUpOn).ThenBy(a => a.Id)
+            .Take(500)
+            .Select(a => new
+            {
+                a.Id,
+                a.Slot!.DoctorId,
+                DoctorNameAr = a.Slot!.Doctor!.NameAr,
+                DoctorNameEn = a.Slot!.Doctor!.NameEn,
+                a.PatientUserId,
+                PatientName = a.Patient!.FullName,
+                a.Patient!.Phone,
+                a.Patient!.IsActive,
+                DueBackOn = a.FollowUpOn!.Value,
+                a.FollowUpDays,
+                ClosingVisitStart = a.Slot!.StartsAt,
+                a.ServiceId,
+                ServiceNameAr = a.Service == null ? null : a.Service.NameAr,
+                ServiceNameEn = a.Service == null ? null : a.Service.NameEn,
+                a.FamilyMemberId,
+                FamilyName = a.FamilyMember == null ? null : a.FamilyMember.FullName,
+                FamilyRelation = a.FamilyMember == null ? (FamilyRelation?)null : a.FamilyMember.Relation,
+            })
+            .ToListAsync(ct);
+        if (rows.Count == 0) return [];
+
+        // Every later visit of these patients at this clinic, so "booked again" is one comparison per row and never a
+        // second request per patient.
+        var patientIds = rows.Select(r => r.PatientUserId).Distinct().ToList();
+        var earliestClosing = rows.Min(r => r.ClosingVisitStart);
+        var later = await scope.Appointments().AsNoTracking()
+            .Where(b => patientIds.Contains(b.PatientUserId))
+            .Where(b => b.Status != AppointmentStatus.Cancelled && b.Slot!.StartsAt > earliestClosing)
+            .Select(b => new { b.Id, b.PatientUserId, b.FamilyMemberId, b.Slot!.StartsAt })
+            .ToListAsync(ct);
+
+        // F1: the desk sees the number only if the clinic gave it patients.phone.
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
+        return rows
+            .Where(r => !later.Any(b => b.Id != r.Id
+                && b.PatientUserId == r.PatientUserId
+                && b.FamilyMemberId == r.FamilyMemberId
+                && b.StartsAt > r.ClosingVisitStart))
+            .Select(r => new DueBackVisitDto(
+                r.Id,
+                r.DoctorId,
+                lang.Pick(r.DoctorNameAr, r.DoctorNameEn),
+                r.PatientUserId,
+                r.PatientName ?? "",
+                PatientPhoneField.For(r.Phone, r.IsActive, phoneVisible),
+                r.DueBackOn,
+                r.FollowUpDays,
+                r.DueBackOn.DayNumber - today.DayNumber,
+                r.ServiceId,
+                lang.PickOptional(r.ServiceNameAr, r.ServiceNameEn),
+                r.FamilyMemberId is { } memberId && r.FamilyName is { } memberName && r.FamilyRelation is { } relation
+                    ? new FamilyMemberRefDto(memberId, memberName, relation)
+                    : null))
+            .OrderBy(r => r.DueBackOn).ThenBy(r => r.Id)
+            .ToList();
     }
 
     /// <summary>Appointment detail including the patient's name and phone.</summary>

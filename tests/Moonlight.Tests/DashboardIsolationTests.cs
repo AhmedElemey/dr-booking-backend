@@ -44,6 +44,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "GET /api/v1/dashboard/appointments/deletion-notices",
         "GET /api/v1/dashboard/appointments/queue",
         "GET /api/v1/dashboard/visits/open",
+        "GET /api/v1/dashboard/visits/due-back",
         "GET /api/v1/dashboard/payments",
         "GET /api/v1/dashboard/procedures",
         "GET /api/v1/dashboard/permissions/me",
@@ -684,6 +685,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
             ["GET /api/v1/dashboard/appointments"] = s => s.GetAsync("/api/v1/dashboard/appointments"),
             ["GET /api/v1/dashboard/appointments/deletion-notices"] = s => s.GetAsync("/api/v1/dashboard/appointments/deletion-notices"),
             ["GET /api/v1/dashboard/visits/open"] = s => s.GetAsync("/api/v1/dashboard/visits/open"),
+            ["GET /api/v1/dashboard/visits/due-back"] = s => s.GetAsync("/api/v1/dashboard/visits/due-back"),
             ["GET /api/v1/dashboard/appointments/queue"] = s => s.GetAsync("/api/v1/dashboard/appointments/queue"),
             ["GET /api/v1/dashboard/appointments/{id}"] = s => s.GetAsync(ApptB),
             ["POST /api/v1/dashboard/appointments"] = s => s.PostAsync("/api/v1/dashboard/appointments", new { slotId = _slotB.Id, patientPhone = TestWorld.NewPhone(), patientName = "P" }),
@@ -1253,6 +1255,8 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
     [
         // The desk's list of visits it never closed, not a doctor's own day.
         "GET /api/v1/dashboard/visits/open",
+        // The patients due back are the desk's to book, behind the same admin-or-staff gate.
+        "GET /api/v1/dashboard/visits/due-back",
         // The no-show rule is the clinic admin's setting, closed to a doctor by the admin policy.
         "GET /api/v1/dashboard/settings/no-show",
         "PUT /api/v1/dashboard/settings/no-show",
