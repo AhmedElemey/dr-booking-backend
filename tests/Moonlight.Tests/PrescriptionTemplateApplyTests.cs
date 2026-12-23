@@ -67,8 +67,9 @@ public class PrescriptionTemplateApplyTests(PostgresFixture db) : Phase2TestBase
         // The template is untouched: it is a wording, so applying it twice writes two prescriptions and changes nothing.
         Assert.Equal(201, (await DoctorSession.PostAsync(ApplyUrl(userId, template.Id), new { visibleToPatient = true })).StatusCode);
         Assert.Equal(2, await PrescriptionsAsync(userId));
-        Assert.Equal(2, (await DoctorSession.GetAsync(Templates)).Body.GetArrayLength());
-        Assert.Equal(2, (await DoctorSession.GetAsync(Templates)).Body[0].GetProperty("items").GetArrayLength());
+        var templates = await DoctorSession.GetAsync(Templates);
+        Assert.Equal(1, templates.Body.GetArrayLength());
+        Assert.Equal(2, templates.Body[0].GetProperty("items").GetArrayLength());
     }
 
     [Fact]
@@ -119,8 +120,10 @@ public class PrescriptionTemplateApplyTests(PostgresFixture db) : Phase2TestBase
     [Fact]
     public async Task The_switch_off_and_a_caller_without_records_write_are_refused()
     {
+        Enable(FeatureKeys.PrescriptionTemplates);
         var (_, userId) = await PatientInClinicAsync();
         var template = await DoctorSession.PostAsync(Templates, Template("روشتة برد", "Paracetamol"));
+        Assert.Equal(201, template.StatusCode);
 
         Disable(FeatureKeys.PrescriptionTemplates);
         var off = await DoctorSession.PostAsync(ApplyUrl(userId, template.Id), new { visibleToPatient = true });
