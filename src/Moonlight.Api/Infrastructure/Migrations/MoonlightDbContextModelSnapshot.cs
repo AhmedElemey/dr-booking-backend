@@ -22,6 +22,128 @@ namespace Moonlight.Api.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Moonlight.Api.Console.Domain.ClinicSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("amount_egp");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<int>("Period")
+                        .HasColumnType("integer")
+                        .HasColumnName("period");
+
+                    b.Property<string>("PlanName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("plan_name");
+
+                    b.Property<DateOnly>("RenewsOn")
+                        .HasColumnType("date")
+                        .HasColumnName("renews_on");
+
+                    b.Property<DateOnly>("StartsOn")
+                        .HasColumnType("date")
+                        .HasColumnName("starts_on");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_subscriptions");
+
+                    b.HasIndex("ClinicId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_clinic_subscriptions_clinic_id");
+
+                    b.HasIndex("RenewsOn")
+                        .HasDatabaseName("ix_clinic_subscriptions_renews_on");
+
+                    b.ToTable("clinic_subscriptions", (string)null);
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Console.Domain.ClinicSubscriptionPayment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("AmountEgp")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("amount_egp");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("clinic_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("Method")
+                        .HasColumnType("integer")
+                        .HasColumnName("method");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<DateOnly>("PaidOn")
+                        .HasColumnType("date")
+                        .HasColumnName("paid_on");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recorded_by_user_id");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("reference");
+
+                    b.Property<Guid>("SubscriptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subscription_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_subscription_payments");
+
+                    b.HasIndex("ClinicId")
+                        .HasDatabaseName("ix_clinic_subscription_payments_clinic_id");
+
+                    b.HasIndex("SubscriptionId")
+                        .HasDatabaseName("ix_clinic_subscription_payments_subscription_id");
+
+                    b.ToTable("clinic_subscription_payments", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Console.Domain.ConsoleAuditEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4729,6 +4851,30 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("working_hours_templates", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Console.Domain.ClinicSubscription", b =>
+                {
+                    b.HasOne("Moonlight.Api.Domain.Clinic", "Clinic")
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_subscriptions_clinics_clinic_id");
+
+                    b.Navigation("Clinic");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Console.Domain.ClinicSubscriptionPayment", b =>
+                {
+                    b.HasOne("Moonlight.Api.Console.Domain.ClinicSubscription", "Subscription")
+                        .WithMany("Payments")
+                        .HasForeignKey("SubscriptionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_clinic_subscription_payments_clinic_subscriptions_subscript");
+
+                    b.Navigation("Subscription");
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.Appointment", b =>
                 {
                     b.HasOne("Moonlight.Api.Domain.Clinic", null)
@@ -5847,6 +5993,11 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_working_hours_templates_clinics_clinic_id");
+                });
+
+            modelBuilder.Entity("Moonlight.Api.Console.Domain.ClinicSubscription", b =>
+                {
+                    b.Navigation("Payments");
                 });
 
             modelBuilder.Entity("Moonlight.Api.Domain.Appointment", b =>
