@@ -119,7 +119,7 @@ public class FavoriteDoctorTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
-    public async Task The_switch_off_refuses_the_list_and_the_save()
+    public async Task The_switch_off_refuses_the_save_and_answers_the_list_empty()
     {
         Disable(FeatureKeys.FavoriteDoctors);
         var patient = await World.NewPatientAsync();
@@ -127,9 +127,13 @@ public class FavoriteDoctorTests(PostgresFixture db) : Phase2TestBase(db)
         var list = await patient.GetAsync(Url);
         var save = await patient.PostAsync($"{Url}/{Doctor.Id}");
 
-        Assert.Equal(403, list.StatusCode);
-        Assert.Equal("FEATURE_DISABLED", list.Code);
+        // The list answers rather than refusing (B17): it is the patient's own record, it filters per doctor by his
+        // clinic, and a patient has to be able to see and clear what he saved whatever a clinic does later.
+        Assert.Equal(200, list.StatusCode);
+        Assert.Equal(0, list.Body.GetArrayLength());
+        // The save is refused: no clinic on this deployment has the switch on, so no doctor may be saved.
         Assert.Equal(403, save.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", save.Code);
     }
 
     [Fact]
