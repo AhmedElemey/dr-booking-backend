@@ -14,6 +14,9 @@ public sealed record GoogleTokenResult(string? RefreshToken, string? AccessToken
 /// <summary>Google refused the grant itself (invalid_grant): the connection is broken and the doctor connects again.</summary>
 public sealed class GoogleRevokedException(string message) : Exception(message);
 
+/// <summary>One event as Google has it now. An all-day event the doctor wrote himself has no times.</summary>
+public sealed record GoogleCalendarEvent(string Id, string? Summary, string? Location, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt);
+
 public interface IGoogleCalendarClient
 {
     /// <summary>
@@ -24,8 +27,18 @@ public interface IGoogleCalendarClient
 
     Task<string> CreateEventAsync(string refreshToken, string calendarId, CalendarEventDraft draft, CancellationToken ct = default);
 
+    /// <summary>
+    /// Moves the event and answers its id. An event the doctor removed by hand is written again, so the id can be a new one.
+    /// </summary>
     Task<string> UpdateEventAsync(string refreshToken, string calendarId, string eventId, CalendarEventDraft draft, CancellationToken ct = default);
 
+    /// <summary>
+    /// Every event in the doctor's own calendar that ends after <paramref name="from"/>, all pages of it. Answers null
+    /// when the calendar itself is gone. It only reads: whose event it is, is the caller's question to answer.
+    /// </summary>
+    Task<IReadOnlyList<GoogleCalendarEvent>?> ListEventsAsync(string refreshToken, string calendarId, DateTimeOffset from, CancellationToken ct = default);
+
+    /// <summary>Removes the event. An event that is already gone is a success: there is nothing left to remove.</summary>
     Task DeleteEventAsync(string refreshToken, string calendarId, string eventId, CancellationToken ct = default);
 
     /// <summary>

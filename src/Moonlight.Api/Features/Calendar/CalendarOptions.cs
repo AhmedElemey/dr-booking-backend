@@ -70,6 +70,21 @@ public sealed class CalendarOptions
     /// </summary>
     public int PushLeaseSeconds { get; set; } = 300;
 
+    /// <summary>How often the check that repairs what the sync missed runs: once a day.</summary>
+    public int ReconcileIntervalHours { get; set; } = 24;
+
+    /// <summary>
+    /// How long after a start the first check runs. When it last ran is not stored, so a server that restarts every day
+    /// still gets its check; running it twice costs one read per doctor and queues nothing the first run already did.
+    /// </summary>
+    public int ReconcileFirstDelayMinutes { get; set; } = 10;
+
+    /// <summary>How many days back the daily check looks at a doctor's visits.</summary>
+    public int ReconcilePastDays { get; set; } = 7;
+
+    /// <summary>How many days ahead the daily check looks at a doctor's visits.</summary>
+    public int ReconcileFutureDays { get; set; } = 30;
+
     /// <summary>The whole feature is configured: without all three the doctor is told the server is not set up yet.</summary>
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(ClientId) &&

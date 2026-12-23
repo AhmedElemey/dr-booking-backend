@@ -198,6 +198,8 @@ public static class ServiceRegistration
         // manual run) resolves to call RunOnceAsync directly.
         services.AddSingleton<DoctorCalendarPusher>();
         services.AddHostedService(sp => sp.GetRequiredService<DoctorCalendarPusher>());
+        services.AddSingleton<DoctorCalendarReconciler>();
+        services.AddHostedService(sp => sp.GetRequiredService<DoctorCalendarReconciler>());
 
         AddPhase2Providers(services, configuration, environment);
 

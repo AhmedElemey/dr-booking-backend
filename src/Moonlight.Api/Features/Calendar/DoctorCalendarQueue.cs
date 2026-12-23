@@ -151,9 +151,15 @@ public sealed class DoctorCalendarQueue(
     private async Task<CalendarEventDraft> DraftAsync(Appointment appointment, CancellationToken ct)
     {
         var clinic = await db.Clinics.AsNoTracking().FirstAsync(c => c.Id == appointment.ClinicId, ct);
+        return DraftOf(clinic, appointment.Slot!);
+    }
+
+    /// <summary>The event one visit should be right now. The daily check compares Google's copy against this same draft.</summary>
+    public static CalendarEventDraft DraftOf(Clinic clinic, Slot slot)
+    {
         var zone = ClinicTime.FindZone(clinic.Timezone);
-        var startLocal = ClinicTime.ToLocal(appointment.Slot!.StartsAt, zone);
-        var endLocal = ClinicTime.ToLocal(appointment.Slot.EndsAt, zone);
+        var startLocal = ClinicTime.ToLocal(slot.StartsAt, zone);
+        var endLocal = ClinicTime.ToLocal(slot.EndsAt, zone);
         var start = new DateTimeOffset(startLocal, zone.GetUtcOffset(startLocal));
         var end = new DateTimeOffset(endLocal, zone.GetUtcOffset(endLocal));
         return new CalendarEventDraft(
