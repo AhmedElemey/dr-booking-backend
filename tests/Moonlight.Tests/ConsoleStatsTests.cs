@@ -15,7 +15,7 @@ public class ConsoleStatsTests(PostgresFixture db) : Phase2TestBase(db)
 
     private const string Stats = "/api/v1/console/stats";
 
-    private DateOnly Today => ClinicTime.LocalDate(Now, Cairo);
+    private DateOnly CairoToday => ClinicTime.LocalDate(Now, Cairo);
 
     private async Task<Session> ConsoleAdminAsync()
     {
@@ -54,7 +54,7 @@ public class ConsoleStatsTests(PostgresFixture db) : Phase2TestBase(db)
         await SeedAsync(patient.User!.Id, AppointmentStatus.Cancelled, CancelledBy.Clinic, Now, 4);
         await SeedAsync(patient.User!.Id, AppointmentStatus.NoShow, null, Now, 5);
 
-        var day = Today.ToString("yyyy-MM-dd");
+        var day = CairoToday.ToString("yyyy-MM-dd");
         var response = await admin.GetAsync($"{Stats}?from={day}&to={day}");
         Assert.Equal(200, response.StatusCode);
 
@@ -99,12 +99,12 @@ public class ConsoleStatsTests(PostgresFixture db) : Phase2TestBase(db)
 
         // 23:30 on the day before today, Cairo time: the same instant is already the day before in UTC+2, and a UTC day
         // boundary would put it in the wrong day.
-        var yesterday = Today.AddDays(-1);
+        var yesterday = CairoToday.AddDays(-1);
         Assert.True(ClinicTime.TryLocalToUtc(yesterday.ToDateTime(new TimeOnly(23, 30)), Cairo, out var createdAt));
         await SeedAsync(patient.User!.Id, AppointmentStatus.Completed, null, createdAt, 6);
 
         var yesterdayText = yesterday.ToString("yyyy-MM-dd");
-        var todayText = Today.ToString("yyyy-MM-dd");
+        var todayText = CairoToday.ToString("yyyy-MM-dd");
 
         var inYesterday = await admin.GetAsync($"{Stats}?from={yesterdayText}&to={yesterdayText}");
         Assert.Equal(1, inYesterday["totals"].GetProperty("completed").GetInt32());
@@ -140,8 +140,8 @@ public class ConsoleStatsTests(PostgresFixture db) : Phase2TestBase(db)
 
         var response = await admin.GetAsync(Stats);
         Assert.Equal(200, response.StatusCode);
-        Assert.Equal(Today.AddDays(-29).ToString("yyyy-MM-dd"), response["from"].GetString());
-        Assert.Equal(Today.ToString("yyyy-MM-dd"), response["to"].GetString());
+        Assert.Equal(CairoToday.AddDays(-29).ToString("yyyy-MM-dd"), response["from"].GetString());
+        Assert.Equal(CairoToday.ToString("yyyy-MM-dd"), response["to"].GetString());
     }
 
     [Fact]
