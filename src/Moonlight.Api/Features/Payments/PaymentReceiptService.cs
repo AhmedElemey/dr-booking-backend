@@ -52,7 +52,7 @@ public sealed class PaymentReceiptService(
     DashboardScope scope,
     PatientBalanceService balances)
 {
-    public const string DisclaimerAr = "هذا إيصال استلام نقدية وليس فاتورة ضريبية.";
+    public const string DisclaimerAr = "هذا إيصال دفع وليس فاتورة ضريبية.";
     public const string DisclaimerEn = "This is a payment receipt, not a tax invoice.";
 
     private const string CreditLineAr = "رصيد على حساب المريض";

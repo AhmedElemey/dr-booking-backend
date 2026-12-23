@@ -6,6 +6,7 @@ using DocumentFormat.OpenXml.Spreadsheet;
 
 using Microsoft.EntityFrameworkCore;
 
+using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Features.Permissions;
@@ -272,5 +273,55 @@ public class PatientImportTests(PostgresFixture db) : Phase2TestBase(db)
         {
             await World.WithDbAsync(d => d.Database.ExecuteSqlRawAsync("DROP TRIGGER IF EXISTS f6_force_clash ON clinic_patients; DROP FUNCTION IF EXISTS f6_force_clash();"));
         }
+    }
+
+    // B9 (Dec 23, 2026): a phone written with Arabic-Indic or Persian digits is the same number, in the import and in
+    // every other endpoint that takes a phone, because the fold happens in PhoneNumber.Clean.
+    [Fact]
+    public async Task Arabic_and_Persian_digits_are_read_as_the_same_phone()
+    {
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.PatientImport);
+
+        Assert.True(PhoneNumber.TryNormalize("٠١٠١٢٣٤٥٦٧٨", out var arabic));
+        Assert.Equal("+201012345678", arabic);
+        Assert.True(PhoneNumber.TryNormalize("۰۱۰۱۲۳۴۵۶۷۸", out var persian));
+        Assert.Equal("+201012345678", persian);
+        Assert.True(PhoneNumber.TryNormalize("+٢٠١٠١٢٣٤٥٦٧٨", out var withPrefix));
+        Assert.Equal("+201012345678", withPrefix);
+
+        var (status, text) = await PostCsvAsync(ClinicAdmin, Preview, "name,phone\nمنى,٠١٠١٢٣٤٥٦٧٨\nسارة,۰۱۰۱۲۳۴۵۶۷۹\n");
+
+        Assert.Equal(200, status);
+        Assert.Equal(["willBeAdded", "willBeAdded"], States(text));
+        var phones = Parse(text).GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("phone").GetString()).ToArray();
+        Assert.Equal(["+201012345678", "+201012345679"], phones);
+    }
+
+    // An invalid row now says which cell failed, so the desk fixes that one instead of reading the line again (B9).
+    [Fact]
+    public async Task An_invalid_row_says_which_cell_is_wrong()
+    {
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.PatientImport);
+
+        var (status, text) = await PostCsvAsync(ClinicAdmin, Preview, "name,phone\n,01012345688\nمنى,12345\n,12345\nمنى,01012345689\n");
+
+        Assert.Equal(200, status);
+        Assert.Equal(["invalid", "invalid", "invalid", "willBeAdded"], States(text));
+        var reasons = Parse(text).GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("reason").GetString()).ToArray();
+        Assert.Equal(["invalidName", "invalidPhone", "invalidName", null], reasons);
+    }
+
+    // B11: a file that cannot be read at all answers its own code, so the dashboard shows an MSA message instead of the
+    // API's English one. The invalid bytes below are not UTF-8 and are not a workbook either.
+    [Fact]
+    public async Task A_file_that_cannot_be_read_answers_its_own_code()
+    {
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.PatientImport);
+
+        var (status, text) = await PostFileAsync(ClinicAdmin, Preview, [0xC3, 0x28, 0xA0, 0xA1, 0xFF, 0xFE], "patients.csv");
+
+        Assert.Equal(400, status);
+        Assert.Equal("PATIENT_IMPORT_FILE_UNREADABLE", Parse(text).GetProperty("code").GetString());
+        Assert.Equal(0, await RosterCountAsync());
     }
 }
