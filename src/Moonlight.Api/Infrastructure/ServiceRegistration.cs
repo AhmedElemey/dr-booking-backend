@@ -221,6 +221,8 @@ public static class ServiceRegistration
         if (configuration.GetValue("Jobs:Enabled", true))
         {
             services.AddHostedService<MaintenanceBackgroundService>();
+            // The daily subscription check (F12.2): it marks the renewals that have come due, and writes nothing else.
+            services.AddHostedService<Moonlight.Api.Console.Features.Subscriptions.SubscriptionDueBackgroundService>();
         }
 
         // Features

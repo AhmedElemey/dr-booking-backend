@@ -2,6 +2,7 @@ using System.Text.Json;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 using Moonlight.Api.Console.Domain;
 using Moonlight.Api.Console.Features.Subscriptions;
@@ -134,5 +135,16 @@ public class SubscriptionDueTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.True(clinic.IsActive);
         var subscription = await StoredAsync();
         Assert.Equal(SubscriptionStatus.Active, subscription.Status);
+    }
+
+    // The job only exists if the host starts it: the class being in the assembly and registered as a scoped service is
+    // not the same thing, and the first version of this feature shipped with exactly that gap (Claude's review, Dec 23, 2026).
+    [Fact]
+    public async Task The_host_starts_the_daily_check()
+    {
+        // The test host runs with jobs off, so this asks a host of its own that has them on: the question is whether the
+        // application registers the check at all, which is exactly what #312 shipped without.
+        await using var factory = new MoonlightApiFactory(ConnectionString, settings: new Dictionary<string, string?> { ["Jobs:Enabled"] = "true" });
+        Assert.Contains(factory.Services.GetServices<IHostedService>(), s => s is SubscriptionDueBackgroundService);
     }
 }
