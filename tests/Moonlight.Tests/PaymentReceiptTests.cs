@@ -146,6 +146,136 @@ public class PaymentReceiptTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(JsonValueKind.Null, receipt.Body.GetProperty("remainingEgp").ValueKind);
     }
 
+    // A receipt says money was taken. A payment that is still pending has taken nothing, so it has no receipt: the desk
+    // is told which condition it is, not that the address was wrong (Claude's review, Dec 23, 2026).
+    [Fact]
+    public async Task A_pending_payment_has_no_receipt()
+    {
+        Enable(FeatureKeys.PaymentReceipts);
+        var (appointmentId, _, patientUserId) = await PaidVisitAsync();
+        var pendingId = await World.WithDbAsync(async d =>
+        {
+            var payment = new Payment
+            {
+                ClinicId = Clinic.Id,
+                AppointmentId = appointmentId,
+                PatientUserId = patientUserId,
+                AmountEgp = 300m,
+                Method = PaymentMethod.Cash,
+                Kind = PaymentKind.Full,
+                Provider = "cash",
+                Status = PaymentStatus.Pending,
+                CreatedAt = Factory.Clock.UtcNow,
+            };
+            d.Payments.Add(payment);
+            await d.SaveChangesAsync();
+            return payment.Id;
+        });
+
+        var receipt = await Staff.GetAsync(Receipt(pendingId));
+        Assert.Equal(409, receipt.StatusCode);
+        Assert.Equal("RECEIPT_NOT_AVAILABLE", receipt.Code);
+    }
+
+    // A cancelled plan payment keeps its row for the history, but it took nothing, so it prints no receipt either.
+    [Fact]
+    public async Task A_cancelled_plan_payment_has_no_receipt()
+    {
+        Enable(FeatureKeys.PaymentReceipts, FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
+        var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "حشو", nameEn = "Filling", priceEgp = 1200m });
+        Assert.Equal(201, procedure.StatusCode);
+        var patient = await World.NewPatientAsync();
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
+        var userId = patient.User!.Id;
+        var plan = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/treatment-plans", new
+        {
+            title = "خطة ملغاة",
+            stages = new object[]
+            {
+                new { title = "المرحلة الأولى", items = new object[] { new { procedureId = procedure.Id, tooth = 26, quantity = 1 } } },
+            },
+        });
+        Assert.Equal(201, plan.StatusCode);
+        var split = await DoctorSession.PostAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}/installments/split", new { count = 2, everyDays = 30, firstDueOn = "2027-01-10" });
+        Assert.Equal(200, split.StatusCode);
+        var installmentId = split["installments"][0].GetProperty("id").GetGuid();
+        var paid = await Staff.PostAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}/installments/{installmentId}/payments", new { amountEgp = 200m, method = "Cash" });
+        Assert.Equal(200, paid.StatusCode);
+        var paymentId = await World.WithDbAsync(d => d.TreatmentPlanPayments.AsNoTracking()
+            .Where(p => p.PlanId == plan.Id)
+            .Select(p => p.Id)
+            .FirstAsync());
+
+        // While it is recorded, the receipt answers.
+        Assert.Equal(200, (await Staff.GetAsync(Receipt(paymentId))).StatusCode);
+
+        var cancelled = await ClinicAdmin.PostAsync(
+            $"/api/v1/dashboard/treatment-plans/{plan.Id}/installments/{installmentId}/payments/{paymentId}/cancel",
+            new { reason = "الدفعة اتسجلت مرتين" });
+        Assert.Equal(200, cancelled.StatusCode);
+
+        var receipt = await Staff.GetAsync(Receipt(paymentId));
+        Assert.Equal(409, receipt.StatusCode);
+        Assert.Equal("RECEIPT_NOT_AVAILABLE", receipt.Code);
+    }
+
+    // The plan asked for this one by name: a receptionist with payments.view reads the receipt, and its remaining figure
+    // is the balance the same receptionist reads on the payments screen - not the admin's figure, not a fresh sum.
+    [Fact]
+    public async Task A_receptionist_reads_the_same_remaining_their_own_screen_shows()
+    {
+        Enable(FeatureKeys.PaymentReceipts);
+        var (_, paymentId, patientUserId) = await PaidVisitAsync();
+        var phone = TestWorld.NewPhone();
+        var created = await ClinicAdmin.PostAsync($"/api/v1/admin/clinics/{Clinic.Id}/users", new { phone, fullName = "Receptionist", role = "ClinicStaff" });
+        Assert.Equal(201, created.StatusCode);
+        var receptionist = await World.LoginAsync(phone);
+
+        var receipt = await receptionist.GetAsync(Receipt(paymentId));
+        Assert.Equal(200, receipt.StatusCode);
+        Assert.Equal("desk", receipt["kind"].GetString());
+        Assert.Equal(await ScreenRemainingAsync(patientUserId, receptionist), receipt["remainingEgp"].GetDecimal());
+    }
+
+    // A doctor who is not the clinic admin reads only his own plans' payments, so another doctor's payment is not found
+    // at all rather than refused by name (Claude's review, Dec 23, 2026).
+    [Fact]
+    public async Task A_doctor_asking_for_another_doctors_plan_payment_is_not_found()
+    {
+        Enable(FeatureKeys.PaymentReceipts, FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
+        var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "خلع", nameEn = "Extraction", priceEgp = 800m });
+        Assert.Equal(201, procedure.StatusCode);
+        var patient = await World.NewPatientAsync();
+        await World.BookAsync(patient, await SlotAsync(TimeSpan.FromDays(2)));
+        var userId = patient.User!.Id;
+        // The default doctor's plan, and money taken against it at the desk.
+        var plan = await DoctorSession.PostAsync($"/api/v1/dashboard/patients/{userId}/treatment-plans", new
+        {
+            title = "خطة الطبيب الأول",
+            stages = new object[]
+            {
+                new { title = "المرحلة الأولى", items = new object[] { new { procedureId = procedure.Id, tooth = 46, quantity = 1 } } },
+            },
+        });
+        Assert.Equal(201, plan.StatusCode);
+        var split = await DoctorSession.PostAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}/installments/split", new { count = 2, everyDays = 30, firstDueOn = "2027-01-10" });
+        Assert.Equal(200, split.StatusCode);
+        var installmentId = split["installments"][0].GetProperty("id").GetGuid();
+        Assert.Equal(200, (await Staff.PostAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}/installments/{installmentId}/payments", new { amountEgp = 100m, method = "Cash" })).StatusCode);
+        var paymentId = await World.WithDbAsync(d => d.TreatmentPlanPayments.AsNoTracking()
+            .Where(p => p.PlanId == plan.Id)
+            .Select(p => p.Id)
+            .FirstAsync());
+
+        var other = await World.NewDoctorAsync(Clinic, "Dr Other");
+        var otherSession = await World.LoginAsync((await World.WithDbAsync(d => d.Users.FindAsync(other.UserId).AsTask()))!);
+        var refused = await otherSession.GetAsync(Receipt(paymentId));
+        Assert.Equal(404, refused.StatusCode);
+
+        // The payment's own doctor still reads it, so the 404 above is the scope and not a broken receipt.
+        Assert.Equal(200, (await DoctorSession.GetAsync(Receipt(paymentId))).StatusCode);
+    }
+
     [Fact]
     public async Task The_switch_off_is_403()
     {

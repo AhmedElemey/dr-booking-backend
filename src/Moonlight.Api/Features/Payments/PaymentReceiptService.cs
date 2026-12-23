@@ -70,12 +70,27 @@ public sealed class PaymentReceiptService(
             .FirstOrDefaultAsync(p => p.Id == paymentId, ct);
         if (payment is not null)
         {
+            // A receipt is a paper that says money was taken, so only money that was: a pending, failed or cancelled
+            // payment has none, and neither has a refunded-and-cancelled one (Claude's review, Dec 23, 2026).
+            if (payment.Status is not (PaymentStatus.Paid or PaymentStatus.Refunded or PaymentStatus.Refunding))
+            {
+                throw new ApiException(ErrorCodes.ReceiptNotAvailable);
+            }
+
             return await DeskAsync(payment, clinic, zone, ct);
         }
 
         var planPayment = await PlanPayments().AsNoTracking()
             .Include(p => p.Installment!).ThenInclude(i => i.Plan)
             .FirstOrDefaultAsync(p => p.Id == paymentId, ct) ?? throw ApiException.NotFound();
+
+        // A plan payment is Recorded or Cancelled, and a cancelled one took nothing: the row stays for the history, and
+        // it gets no receipt.
+        if (planPayment.Status is not PlanPaymentStatus.Recorded)
+        {
+            throw new ApiException(ErrorCodes.ReceiptNotAvailable);
+        }
+
         return await PlanAsync(planPayment, clinic, ct);
     }
 
