@@ -235,6 +235,9 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
         {
             e.Property(s => s.NameAr).HasMaxLength(100);
             e.Property(s => s.NameEn).HasMaxLength(100);
+            // The specialty's public address: one per specialty, and it never changes when the name does.
+            e.Property(s => s.Slug).HasMaxLength(80);
+            e.HasIndex(s => s.Slug).IsUnique();
             e.Property(s => s.Id).ValueGeneratedNever();
             e.HasData(ReferenceData.Specialties);
         });
