@@ -105,12 +105,19 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
         return ToDto(favorite, doctor);
     }
 
-    /// <summary>Removing a favourite that is not there is not an error: the list ends up without it either way.</summary>
+    /// <summary>
+    /// Removing a doctor the caller has not saved is a 404, the same answer every other patient route gives for a row
+    /// that is not the caller's: a client that removes twice is told the second one found nothing.
+    /// </summary>
     public async Task RemoveAsync(Guid doctorId, CancellationToken ct)
     {
         features.Require(FeatureKeys.FavoriteDoctors);
         var userId = current.Id;
-        await db.FavoriteDoctors.Where(f => f.PatientUserId == userId && f.DoctorId == doctorId).ExecuteDeleteAsync(ct);
+        var deleted = await db.FavoriteDoctors.Where(f => f.PatientUserId == userId && f.DoctorId == doctorId).ExecuteDeleteAsync(ct);
+        if (deleted == 0)
+        {
+            throw ApiException.NotFound();
+        }
     }
 
     private FavoriteDoctorDto ToDto(FavoriteDoctor f, Doctor d) => new(

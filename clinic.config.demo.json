@@ -46,6 +46,7 @@
     "reviews": true,
     "promotions": true,
     "recallCampaigns": false,
+    "favoriteDoctors": false,
     "reports": true,
     "liveQueue": true,
     "manualReview": false,

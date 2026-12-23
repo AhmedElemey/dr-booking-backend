@@ -111,6 +111,10 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/dashboard/patient-blocks/{patientUserId}",
         "POST /api/v1/dashboard/patient-blocks/{patientUserId}/unblock",
         "POST /api/v1/dashboard/patient-blocks/{patientUserId}/cancel-upcoming",
+        // A patient's favourite doctors (F9): the list, the save and the removal, all of the caller's own.
+        "GET /api/v1/me/favorites",
+        "POST /api/v1/me/favorites/{doctorId}",
+        "DELETE /api/v1/me/favorites/{doctorId}",
         // Patient reports about a clinic (Ahmed, Dec 21, 2026): the patient's one write, and nothing for the dashboard.
         "POST /api/v1/clinics/{idOrSlug}/reports",
         // Doctor leave: one doctor's leaves, the clinic-wide list, the cancel, and the bookings a leave runs into.

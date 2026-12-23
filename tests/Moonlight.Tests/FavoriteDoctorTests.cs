@@ -31,7 +31,7 @@ public class FavoriteDoctorTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
-    public async Task Deleting_removes_the_doctor_and_deleting_again_is_not_an_error()
+    public async Task Deleting_removes_the_doctor_and_deleting_again_is_not_found()
     {
         Enable(FeatureKeys.FavoriteDoctors);
         var patient = await World.NewPatientAsync();
@@ -41,7 +41,7 @@ public class FavoriteDoctorTests(PostgresFixture db) : Phase2TestBase(db)
         var again = await patient.DeleteAsync($"{Url}/{Doctor.Id}");
 
         Assert.Equal(204, removed.StatusCode);
-        Assert.Equal(204, again.StatusCode);
+        Assert.Equal(404, again.StatusCode);
         Assert.Equal(0, await CountAsync(patient.User!.Id, Doctor.Id));
         Assert.Equal(0, (await patient.GetAsync(Url)).Body.GetArrayLength());
     }
