@@ -219,7 +219,8 @@ public sealed class CatalogService(
             OffersVideoPublic(doctor),
             accepted.GetValueOrDefault(doctor.Id) ?? [],
             ratings.GetValueOrDefault(doctor.Id),
-            (await DoctorVerificationBadges.VerifiedDoctorIdsAsync(db, features, [doctor], ct)).Contains(doctor.Id));
+            (await DoctorVerificationBadges.VerifiedDoctorIdsAsync(db, features, [doctor], ct)).Contains(doctor.Id),
+            FavoritesPublic(doctor));
     }
 
     public async Task<DoctorSlotsDto> GetOpenSlotsAsync(string idOrSlug, DateOnly? from, DateOnly? to, CancellationToken ct)
@@ -350,6 +351,9 @@ public sealed class CatalogService(
 
     private bool OffersVideoPublic(Doctor d) => d.OffersVideo && features.IsEnabled(FeatureKeys.VideoConsultation, d.ClinicId);
 
+    /// <summary>The doctor's own clinic's favourites switch, asked with the clinic id rather than the deployment default.</summary>
+    private bool FavoritesPublic(Doctor d) => features.IsEnabled(FeatureKeys.FavoriteDoctors, d.ClinicId);
+
     // Prices show only when the clinic keeps its own switch on and the platform admin's publicPrices feature is on for it.
     private bool PricesVisible(Clinic clinic) => clinic.ShowPrices && features.IsEnabled(FeatureKeys.PublicPrices, clinic.Id);
 
@@ -429,5 +433,6 @@ public sealed class CatalogService(
         accepted,
         rating,
         nextAvailableAt,
-        verified);
+        verified,
+        FavoritesPublic(d));
 }

@@ -34,10 +34,11 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
     /// <summary>
     /// The caller's own favourites, newest first. A doctor who is no longer published (or whose clinic or account is
     /// closed) stays in the table but is not returned, so the list never shows a doctor nobody can book.
+    /// The clinic's switch does not filter it: a clinic that turns favourites off stops new saves, while a doctor already
+    /// saved stays in sight, so the patient can still book him or remove him.
     /// </summary>
     public async Task<List<FavoriteDoctorDto>> ListAsync(CancellationToken ct)
     {
-        features.Require(FeatureKeys.FavoriteDoctors);
         var userId = current.Id;
         var rows = await db.FavoriteDoctors.AsNoTracking()
             .Where(f => f.PatientUserId == userId)
@@ -68,15 +69,25 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
 
     private static bool IsBookable(Doctor d) => d.IsPublished && d.Clinic is { IsActive: true } && d.User is { IsActive: true };
 
+    /// <summary>The doctor's own clinic allows its patients to save its doctors. Only a new save asks, and it asks with the doctor's clinic id.</summary>
+    private bool SavesAllowed(Doctor d) => features.IsEnabled(FeatureKeys.FavoriteDoctors, d.ClinicId);
+
     /// <summary>Saving a doctor twice is one row, not an error: the second call answers with the row that is already there.</summary>
     public async Task<FavoriteDoctorDto> AddAsync(Guid doctorId, CancellationToken ct)
     {
-        features.Require(FeatureKeys.FavoriteDoctors);
         var userId = current.Id;
         var doctors = await DoctorsAsync([doctorId], ct);
         if (!doctors.TryGetValue(doctorId, out var doctor) || !IsBookable(doctor))
         {
             throw ApiException.NotFound();
+        }
+
+        // The switch belongs to the doctor's own clinic: it means "patients may save this clinic's doctors". Asking for
+        // it without a clinic (the deployment default) answered for the wrong thing on a multi-clinic platform, so a
+        // clinic that had it on was refused while its own doctors showed the heart.
+        if (!SavesAllowed(doctor))
+        {
+            throw ApiException.FeatureDisabled(FeatureKeys.FavoriteDoctors);
         }
 
         var favorite = await db.FavoriteDoctors.FirstOrDefaultAsync(f => f.PatientUserId == userId && f.DoctorId == doctorId, ct);
@@ -111,7 +122,8 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
     /// </summary>
     public async Task RemoveAsync(Guid doctorId, CancellationToken ct)
     {
-        features.Require(FeatureKeys.FavoriteDoctors);
+        // Never gated by the switch: turning favourites off must not trap a patient with a list he cannot clear, and a
+        // removed doctor must stay removable whatever his clinic's switch says now.
         var userId = current.Id;
         var deleted = await db.FavoriteDoctors.Where(f => f.PatientUserId == userId && f.DoctorId == doctorId).ExecuteDeleteAsync(ct);
         if (deleted == 0)
@@ -138,7 +150,10 @@ public sealed class FavoriteService(MoonlightDbContext db, CurrentUser current, 
 [ApiController]
 [Route("api/v1/me/favorites")]
 [Authorize(Roles = Roles.Patient)]
-[RequireFeature(FeatureKeys.FavoriteDoctors)]
+// No class-level [RequireFeature] here: that filter answers from the deployment default, which on a multi-clinic
+// platform is not any clinic's answer. It was the actual cause of B17 - the route refused with FEATURE_DISABLED before
+// the action ran, even for a clinic that had the switch on. The service asks the doctor's own clinic on a save; the list
+// and the removal are never gated, so a patient always sees what he saved and can always clear it.
 [Produces(MediaTypeNames.Application.Json)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]

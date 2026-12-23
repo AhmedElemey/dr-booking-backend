@@ -23,7 +23,11 @@ public sealed record DoctorSummaryDto(
     DateTime? NextAvailableAt,
     // The badge the patient sees next to the doctor's name. Always false while the clinic's doctorVerification switch is
     // off, and it drops by itself when the doctor's name, syndicate number or card photo changes after approval.
-    bool Verified = false);
+    bool Verified = false,
+    // True when the doctor's own clinic lets patients save its doctors. The clients gate the heart on this, not on their
+    // own copy of the deployment default: the switch is the clinic's, and a clinic that turned it on was showing a heart
+    // the API then refused (B17).
+    bool FavoritesEnabled = false);
 
 public sealed record ClinicDetailDto(
     Guid Id,
@@ -52,7 +56,9 @@ public sealed record DoctorProfileDto(
     bool OffersVideo,
     IReadOnlyList<InsuranceProviderRefDto> InsuranceProviders,
     RatingDto? Rating,
-    bool Verified = false);
+    bool Verified = false,
+    // The doctor's own clinic's favouriteDoctors switch: the heart on the profile follows this.
+    bool FavoritesEnabled = false);
 
 public sealed record PublicSlotDto(Guid Id, DateTime StartsAt, DateTime EndsAt, string Local);
 
