@@ -121,7 +121,7 @@ public static class PatientImportFile
         }
         catch (DecoderFallbackException)
         {
-            throw ApiException.Validation("file", "the file must be UTF-8 text or an .xlsx workbook.");
+            throw new ApiException(ErrorCodes.PatientImportFileUnreadable);
         }
 
         if (text.Length > 0 && text[0] == '\uFEFF')
@@ -282,7 +282,7 @@ public static class PatientImportFile
         }
         catch (Exception ex) when (ex is InvalidDataException or OpenXmlPackageException or System.Xml.XmlException or FileFormatException or InvalidOperationException)
         {
-            throw ApiException.Validation("file", "the file is not a readable .xlsx workbook.");
+            throw new ApiException(ErrorCodes.PatientImportFileUnreadable);
         }
     }
 

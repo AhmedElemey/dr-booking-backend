@@ -157,7 +157,7 @@ public sealed class PrescriptionTemplateService(MoonlightDbContext db, CurrentUs
         }
         catch (DbUpdateException exception) when (IsDuplicateName(exception))
         {
-            throw ApiException.Validation("name", "A template with this name already exists.");
+            throw new ApiException(ErrorCodes.PrescriptionTemplateNameTaken);
         }
     }
 
@@ -178,7 +178,7 @@ public sealed class PrescriptionTemplateService(MoonlightDbContext db, CurrentUs
 
         if (await query.AnyAsync(ct))
         {
-            throw ApiException.Validation("name", "A template with this name already exists.");
+            throw new ApiException(ErrorCodes.PrescriptionTemplateNameTaken);
         }
     }
 
