@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 
@@ -90,10 +92,59 @@ public sealed class GoogleCalendarClient(HttpClient http, IOptions<CalendarOptio
             $"/calendars/{Uri.EscapeDataString(calendarId)}/events/{Uri.EscapeDataString(eventId)}",
             access,
             Body(draft),
-            ct);
+            ct,
+            allowGone: true);
+        if (!response.IsSuccessStatusCode)
+        {
+            // The doctor removed the event by hand. Retrying the move would fail forever, so the event is written again.
+            return await CreateEventAsync(refreshToken, calendarId, draft, ct);
+        }
+
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
         return Read(json.RootElement, "id") ?? eventId;
     }
+
+    public async Task<IReadOnlyList<GoogleCalendarEvent>?> ListEventsAsync(string refreshToken, string calendarId, DateTimeOffset from, CancellationToken ct = default)
+    {
+        var access = await AccessTokenAsync(refreshToken, ct);
+        var events = new List<GoogleCalendarEvent>();
+        var path = $"/calendars/{Uri.EscapeDataString(calendarId)}/events?maxResults=2500" +
+            $"&timeMin={Uri.EscapeDataString(from.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture))}" +
+            $"&fields={Uri.EscapeDataString("nextPageToken,items(id,summary,location,start,end)")}";
+        string? page = null;
+        do
+        {
+            var url = page is null ? path : $"{path}&pageToken={Uri.EscapeDataString(page)}";
+            using var response = await SendAsync(HttpMethod.Get, url, access, null, ct, allowGone: true);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            if (json.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in items.EnumerateArray())
+                {
+                    if (Read(item, "id") is { } id)
+                    {
+                        events.Add(new GoogleCalendarEvent(id, Read(item, "summary"), Read(item, "location"), ReadTime(item, "start"), ReadTime(item, "end")));
+                    }
+                }
+            }
+
+            page = Read(json.RootElement, "nextPageToken");
+        }
+        while (!string.IsNullOrEmpty(page));
+
+        return events;
+    }
+
+    private static DateTimeOffset? ReadTime(JsonElement item, string name) =>
+        item.TryGetProperty(name, out var at) && at.ValueKind == JsonValueKind.Object
+            && DateTimeOffset.TryParse(Read(at, "dateTime"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var value)
+            ? value
+            : null;
 
     public async Task DeleteEventAsync(string refreshToken, string calendarId, string eventId, CancellationToken ct = default)
     {
@@ -103,7 +154,8 @@ public sealed class GoogleCalendarClient(HttpClient http, IOptions<CalendarOptio
             $"/calendars/{Uri.EscapeDataString(calendarId)}/events/{Uri.EscapeDataString(eventId)}",
             access,
             null,
-            ct);
+            ct,
+            allowGone: true);
     }
 
     // The event as Google takes it: the clinic's name, the clinic's address, the visit's own time and an empty
@@ -155,7 +207,8 @@ public sealed class GoogleCalendarClient(HttpClient http, IOptions<CalendarOptio
         }
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string accessToken, object? body, CancellationToken ct)
+    // With allowGone, a 404 or a 410 is handed back for the caller to read instead of being thrown as a failure.
+    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, string accessToken, object? body, CancellationToken ct, bool allowGone = false)
     {
         using var request = new HttpRequestMessage(method, options.Value.CalendarApiBase + path);
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
@@ -174,7 +227,7 @@ public sealed class GoogleCalendarClient(HttpClient http, IOptions<CalendarOptio
             throw Failed();
         }
 
-        if (!response.IsSuccessStatusCode)
+        if (!response.IsSuccessStatusCode && !(allowGone && response.StatusCode is (HttpStatusCode.NotFound or HttpStatusCode.Gone)))
         {
             response.Dispose();
             throw Failed();

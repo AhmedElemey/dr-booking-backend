@@ -38,7 +38,9 @@ public sealed class DoctorCalendarQueue(
         if (connection is null)
         {
             // The doctor gave the connection up, or left the clinic: there is nothing to write to, and the row is done.
+            // The removal is saved here, or the row comes back every time its lease runs out.
             db.DoctorCalendarOutbox.Remove(row);
+            await db.SaveChangesAsync(ct);
             return true;
         }
 
@@ -56,9 +58,23 @@ public sealed class DoctorCalendarQueue(
             .FirstOrDefaultAsync(a => a.Id == row.AppointmentId, ct);
         if (appointment?.Slot is null)
         {
-            // The visit is gone; a delete has nothing to delete either.
+            // The visit is gone; a delete has nothing to delete either. Saved for the same reason as above.
             db.DoctorCalendarOutbox.Remove(row);
+            await db.SaveChangesAsync(ct);
             return true;
+        }
+
+        if (row.Kind == DoctorCalendarEventKind.Upsert && appointment.Status == AppointmentStatus.Cancelled)
+        {
+            // Nothing is written for a cancelled visit: its event is a Delete's business. The cancellation may have turned
+            // this very row into that Delete since it was claimed, so it is only dropped while it still is the write that
+            // was claimed; otherwise it stays, and the next run sends the Delete.
+            var claimed = row.NextAttemptAt;
+            var dropped = await db.DoctorCalendarOutbox
+                .Where(r => r.Id == row.Id && r.Kind == DoctorCalendarEventKind.Upsert && r.NextAttemptAt == claimed && r.SentAt == null)
+                .ExecuteDeleteAsync(ct);
+            db.Entry(row).State = EntityState.Detached;
+            return dropped > 0;
         }
 
         try
@@ -69,6 +85,7 @@ public sealed class DoctorCalendarQueue(
                 connection.CalendarId = await google.EnsureCalendarAsync(refresh, name, ct);
             }
 
+            var pushed = row.Kind;
             if (row.Kind == DoctorCalendarEventKind.Delete)
             {
                 if (row.EventId is { Length: > 0 } doomed)
@@ -84,9 +101,32 @@ public sealed class DoctorCalendarQueue(
                     : await google.CreateEventAsync(refresh, connection.CalendarId, draft, ct);
             }
 
-            row.SentAt = Now;
-            row.LastError = null;
-            connection.LastSyncedAt = row.SentAt;
+            // The mark is one conditional UPDATE, not a read and then a write: the row may change while the call is out
+            // (a visit in this batch can be cancelled while its write is on the wire, and the queue reuses the unsent row
+            // for that). Only a row that still says what was sent is marked, and a row that changed stays due so the next
+            // run sends the state that is actually there.
+            // The lease is part of the test because a move keeps the kind: the queue makes a changed row due again, so a
+            // row that no longer holds this run's lease was changed. The event id goes in the same statement, or the next
+            // move or cancel would not know which event to touch.
+            var lease = row.NextAttemptAt;
+            var eventId = row.EventId;
+            var marked = await db.DoctorCalendarOutbox
+                .Where(r => r.Id == row.Id && r.Kind == pushed && r.NextAttemptAt == lease && r.SentAt == null)
+                .ExecuteUpdateAsync(
+                    s => s.SetProperty(r => r.SentAt, (DateTime?)Now)
+                        .SetProperty(r => r.EventId, eventId)
+                        .SetProperty(r => r.LastError, (string?)null),
+                    ct);
+            if (marked == 0)
+            {
+                row.NextAttemptAt = Now;
+                await db.SaveChangesAsync(ct);
+                return false;
+            }
+
+            // The row was written by the statement above, so the tracked copy is stale and must not be saved again.
+            db.Entry(row).State = EntityState.Detached;
+            connection.LastSyncedAt = Now;
             connection.LastError = null;
             connection.UpdatedAt = Now;
             await db.SaveChangesAsync(ct);
@@ -136,9 +176,15 @@ public sealed class DoctorCalendarQueue(
     private async Task<CalendarEventDraft> DraftAsync(Appointment appointment, CancellationToken ct)
     {
         var clinic = await db.Clinics.AsNoTracking().FirstAsync(c => c.Id == appointment.ClinicId, ct);
+        return DraftOf(clinic, appointment.Slot!);
+    }
+
+    /// <summary>The event one visit should be right now. The daily check compares Google's copy against this same draft.</summary>
+    public static CalendarEventDraft DraftOf(Clinic clinic, Slot slot)
+    {
         var zone = ClinicTime.FindZone(clinic.Timezone);
-        var startLocal = ClinicTime.ToLocal(appointment.Slot!.StartsAt, zone);
-        var endLocal = ClinicTime.ToLocal(appointment.Slot.EndsAt, zone);
+        var startLocal = ClinicTime.ToLocal(slot.StartsAt, zone);
+        var endLocal = ClinicTime.ToLocal(slot.EndsAt, zone);
         var start = new DateTimeOffset(startLocal, zone.GetUtcOffset(startLocal));
         var end = new DateTimeOffset(endLocal, zone.GetUtcOffset(endLocal));
         return new CalendarEventDraft(

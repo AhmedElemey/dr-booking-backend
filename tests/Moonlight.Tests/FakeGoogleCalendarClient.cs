@@ -50,6 +50,51 @@ public sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
     /// <summary>Every event deleted, by id.</summary>
     public List<string> Deleted { get; } = [];
 
+    /// <summary>
+    /// What is in the doctor's calendar right now, by event id. A test edits it to play the doctor (or a lost write)
+    /// changing the calendar behind our back.
+    /// </summary>
+    public Dictionary<string, GoogleCalendarEvent> Events { get; } = [];
+
+    /// <summary>When set, the calendar itself is gone.</summary>
+    public bool CalendarGone { get; set; }
+
+    /// <summary>How many times the calendar was read.</summary>
+    public int Lists { get; private set; }
+
+    /// <summary>Runs after the calendar was read and before the answer is used.</summary>
+    public Func<Task>? AfterList { get; set; }
+
+    public async Task<IReadOnlyList<GoogleCalendarEvent>?> ListEventsAsync(string refreshToken, string calendarId, DateTimeOffset from, CancellationToken ct = default)
+    {
+        Guard();
+        Lists++;
+        var events = Events.Values.Where(e => e.EndsAt is null || e.EndsAt > from).ToList();
+        if (AfterList is not null)
+        {
+            await AfterList();
+        }
+
+        return CalendarGone ? null : events;
+    }
+
+    private void Keep(string id, CalendarEventDraft draft) =>
+        Events[id] = new GoogleCalendarEvent(id, draft.Summary, draft.Location, draft.StartsAt, draft.EndsAt);
+
+    /// <summary>Runs once, while the next create or move is on the wire: after Google took it and before it answers.</summary>
+    public Func<Task>? DuringWrite { get; set; }
+
+    private async Task<string> AnswerAsync(string eventId)
+    {
+        if (DuringWrite is { } during)
+        {
+            DuringWrite = null;
+            await during();
+        }
+
+        return eventId;
+    }
+
     /// <summary>When set, every calendar write fails the way a Google outage would.</summary>
     public bool FailWrites { get; set; }
 
@@ -67,20 +112,23 @@ public sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
     {
         Guard();
         Created.Add(draft);
-        return Task.FromResult($"event-{Created.Count}");
+        Keep($"event-{Created.Count}", draft);
+        return AnswerAsync($"event-{Created.Count}");
     }
 
     public Task<string> UpdateEventAsync(string refreshToken, string calendarId, string eventId, CalendarEventDraft draft, CancellationToken ct = default)
     {
         Guard();
         Updated.Add((eventId, draft));
-        return Task.FromResult(eventId);
+        Keep(eventId, draft);
+        return AnswerAsync(eventId);
     }
 
     public Task DeleteEventAsync(string refreshToken, string calendarId, string eventId, CancellationToken ct = default)
     {
         Guard();
         Deleted.Add(eventId);
+        Events.Remove(eventId);
         return Task.CompletedTask;
     }
 

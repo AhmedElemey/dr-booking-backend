@@ -54,6 +54,37 @@ public sealed class CalendarOptions
     /// <summary>How long a started connection may take between the authorization request and the callback.</summary>
     public int StateMinutes { get; set; } = 15;
 
+    /// <summary>
+    /// How often the pusher looks for queued calendar writes. A booking's event lands within this interval plus the push
+    /// itself, which is why a minute is the default: sooner costs Google calls for nothing, later is a visit that is not
+    /// in the doctor's diary yet.
+    /// </summary>
+    public int PushIntervalSeconds { get; set; } = 60;
+
+    /// <summary>How many rows one run sends before it goes back to waiting. Every row is one Google call.</summary>
+    public int PushBatchSize { get; set; } = 20;
+
+    /// <summary>
+    /// How long one claimed row belongs to the run that took it. Long enough for a slow Google call, short enough that a
+    /// row whose run died comes back on its own: a lease that runs out is simply due again.
+    /// </summary>
+    public int PushLeaseSeconds { get; set; } = 300;
+
+    /// <summary>How often the check that repairs what the sync missed runs: once a day.</summary>
+    public int ReconcileIntervalHours { get; set; } = 24;
+
+    /// <summary>
+    /// How long after a start the first check runs. When it last ran is not stored, so a server that restarts every day
+    /// still gets its check; running it twice costs one read per doctor and queues nothing the first run already did.
+    /// </summary>
+    public int ReconcileFirstDelayMinutes { get; set; } = 10;
+
+    /// <summary>How many days back the daily check looks at a doctor's visits.</summary>
+    public int ReconcilePastDays { get; set; } = 7;
+
+    /// <summary>How many days ahead the daily check looks at a doctor's visits.</summary>
+    public int ReconcileFutureDays { get; set; } = 30;
+
     /// <summary>The whole feature is configured: without all three the doctor is told the server is not set up yet.</summary>
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(ClientId) &&
