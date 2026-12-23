@@ -58,9 +58,8 @@ public sealed class DoctorCalendarPusher(
         var db = scope.ServiceProvider.GetRequiredService<MoonlightDbContext>();
         var queue = scope.ServiceProvider.GetRequiredService<DoctorCalendarQueue>();
 
-        // The claim and the sends share one transaction. The row locks the claim takes are what stop a second instance
-        // sending the same row, and they are released together when the batch is committed.
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // The claim leases the rows and commits before a single Google call, so a booking or a cancellation of a visit
+        // in this batch never waits behind Google: it only has to wait for a short UPDATE.
         var rows = await ClaimAsync(db, options.Value.PushBatchSize, ct);
         var done = 0;
         foreach (var row in rows)
@@ -79,27 +78,61 @@ public sealed class DoctorCalendarPusher(
             }
         }
 
-        await tx.CommitAsync(ct);
         return done;
     }
 
     /// <summary>
-    /// The rows that are due, locked for the caller's transaction so a second pusher steps over them instead of waiting
-    /// or taking them too. Oldest first, so a row that has waited longest goes first.
+    /// Takes the rows that are due and leases them: each one's next attempt moves a whole lease into the future, in one
+    /// short statement that takes the row locks with <c>FOR UPDATE SKIP LOCKED</c> and releases them immediately. A second
+    /// instance steps over a leased row instead of sending it again, and a row whose push dies with the process comes
+    /// back on its own when the lease runs out.
     /// </summary>
-    public Task<List<DoctorCalendarOutbox>> ClaimAsync(MoonlightDbContext db, int batch, CancellationToken ct)
+    public async Task<List<DoctorCalendarOutbox>> ClaimAsync(MoonlightDbContext db, int batch, CancellationToken ct)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var take = Math.Clamp(batch, 1, 200);
-        return db.DoctorCalendarOutbox
-            .FromSql($"""
-                SELECT * FROM doctor_calendar_outbox
-                WHERE sent_at IS NULL AND next_attempt_at <= {now}
-                ORDER BY next_attempt_at
-                LIMIT {take}
-                FOR UPDATE SKIP LOCKED
-                """)
-            .ToListAsync(ct);
+        var ids = new List<Guid>();
+
+        await db.Database.OpenConnectionAsync(ct);
+        await using (var command = db.Database.GetDbConnection().CreateCommand())
+        {
+            command.CommandText = """
+                UPDATE doctor_calendar_outbox
+                SET next_attempt_at = @lease
+                WHERE id IN (
+                    SELECT id FROM doctor_calendar_outbox
+                    WHERE sent_at IS NULL AND next_attempt_at <= @now
+                    ORDER BY next_attempt_at
+                    LIMIT @take
+                    FOR UPDATE SKIP LOCKED)
+                RETURNING id
+                """;
+            var lease = command.CreateParameter();
+            lease.ParameterName = "lease";
+            lease.Value = now.AddSeconds(Math.Clamp(options.Value.PushLeaseSeconds, 30, 3600));
+            command.Parameters.Add(lease);
+            var at = command.CreateParameter();
+            at.ParameterName = "now";
+            at.Value = now;
+            command.Parameters.Add(at);
+            var limit = command.CreateParameter();
+            limit.ParameterName = "take";
+            limit.Value = take;
+            command.Parameters.Add(limit);
+
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                ids.Add(reader.GetGuid(0));
+            }
+        }
+
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        return await db.DoctorCalendarOutbox.Where(r => ids.Contains(r.Id)).ToListAsync(ct);
     }
 
     // A push needs the client and its secret. The redirect address is only for connecting, which is why IsConfigured is

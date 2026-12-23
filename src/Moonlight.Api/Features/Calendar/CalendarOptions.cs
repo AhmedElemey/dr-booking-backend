@@ -64,6 +64,12 @@ public sealed class CalendarOptions
     /// <summary>How many rows one run sends before it goes back to waiting. Every row is one Google call.</summary>
     public int PushBatchSize { get; set; } = 20;
 
+    /// <summary>
+    /// How long one claimed row belongs to the run that took it. Long enough for a slow Google call, short enough that a
+    /// row whose run died comes back on its own: a lease that runs out is simply due again.
+    /// </summary>
+    public int PushLeaseSeconds { get; set; } = 300;
+
     /// <summary>The whole feature is configured: without all three the doctor is told the server is not set up yet.</summary>
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(ClientId) &&

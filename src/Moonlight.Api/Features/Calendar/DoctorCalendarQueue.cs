@@ -69,6 +69,7 @@ public sealed class DoctorCalendarQueue(
                 connection.CalendarId = await google.EnsureCalendarAsync(refresh, name, ct);
             }
 
+            var pushed = row.Kind;
             if (row.Kind == DoctorCalendarEventKind.Delete)
             {
                 if (row.EventId is { Length: > 0 } doomed)
@@ -82,6 +83,20 @@ public sealed class DoctorCalendarQueue(
                 row.EventId = row.EventId is { Length: > 0 } existing
                     ? await google.UpdateEventAsync(refresh, connection.CalendarId, existing, draft, ct)
                     : await google.CreateEventAsync(refresh, connection.CalendarId, draft, ct);
+            }
+
+            // The row may have changed while the call was out: a visit in this batch can be cancelled while its write is
+            // on the wire, and the queue reuses the unsent row for that. If the kind is no longer what was sent, this row
+            // stays unsent and due, and the next run sends the state that is actually there.
+            var current = await db.DoctorCalendarOutbox.AsNoTracking()
+                .Where(r => r.Id == row.Id)
+                .Select(r => r.Kind)
+                .FirstOrDefaultAsync(ct);
+            if (current != pushed)
+            {
+                row.NextAttemptAt = Now;
+                await db.SaveChangesAsync(ct);
+                return false;
             }
 
             row.SentAt = Now;
