@@ -105,6 +105,8 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "POST /api/v1/dashboard/patients/import",
         // Partial refund (Ahmed, Dec 21, 2026): part of a desk payment given back, the payment itself left in place.
         "POST /api/v1/dashboard/payments/{id}/partial-refund",
+        // Payment receipt (F5, Dec 22, 2026): what the printed receipt carries, for a desk payment or a plan payment.
+        "GET /api/v1/dashboard/payments/{id}/receipt",
         // Patient blocking (Ahmed, Dec 21, 2026): the clinic's own list, one patient's state, and the three writes.
         "GET /api/v1/dashboard/patient-blocks",
         "GET /api/v1/dashboard/patient-blocks/{patientUserId}",

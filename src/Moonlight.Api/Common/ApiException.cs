@@ -212,6 +212,12 @@ public static class ErrorCodes
     /// <summary>The plan is cancelled, completed or fully paid, so it takes no discount.</summary>
     public const string PlanNotDiscountable = "PLAN_NOT_DISCOUNTABLE";
 
+    /// <summary>
+    /// The payment never took money: it is pending, failed or cancelled, so there is nothing to receipt. Its own code
+    /// because the desk has to tell the patient to pay first, not that the address was wrong (F5, Dec 23, 2026).
+    /// </summary>
+    public const string ReceiptNotAvailable = "RECEIPT_NOT_AVAILABLE";
+
     /// <summary>The plan carries a discount, so its lines cannot change until the discount is cleared: the discount is a percentage of the lines it was given on.</summary>
     public const string PlanHasDiscount = "PLAN_HAS_DISCOUNT";
 
@@ -307,6 +313,7 @@ public static class ErrorCodes
         [InstallmentHasAllocations] = new(409, "Installment has money allocated", "القسط عليه مبالغ مخصصة", "A desk payment is allocated to this installment, so it cannot be removed. Cancel the plan instead: money that touched the plan is never deleted.", "في مبلغ من دفعة مسجلة مخصص للقسط ده، فمش ينفع يتشال. ألغِ الخطة بدل ما تشيله: الفلوس اللي لمست الخطة مبتتمسحش أبدا."),
         [DiscountExceedsRemaining] = new(400, "Discount is more than what is unpaid", "الخصم أكبر من المتبقي", "The discount is more than the plan has left to pay. Money already paid is never changed, so choose a smaller percentage.", "الخصم أكبر من المبلغ المتبقي على الخطة. المبالغ المدفوعة لا تتغير، لذا اختر نسبة أصغر."),
         [PlanNotDiscountable] = new(409, "This plan takes no discount", "الخطة لا تقبل خصما", "A cancelled, completed or fully paid plan cannot be discounted.", "لا يمكن تطبيق خصم على خطة ملغاة أو مكتملة أو مدفوعة بالكامل."),
+        [ReceiptNotAvailable] = new(409, "No receipt for this payment", "لا يمكن إصدار إيصال لهذه الدفعة", "Only money the clinic actually took has a receipt. A payment that is pending, failed or cancelled, and a cancelled plan payment, have none.", "لا يمكن إصدار إيصال لدفعة لم تُحصَّل."),
         [PlanHasDiscount] = new(409, "Plan has a discount", "على الخطة خصم مطبّق", "The plan's lines cannot change while it carries a discount. Clear the discount first, change the lines, then apply it again.", "لا يمكن تعديل بنود الخطة وعليها خصم. أزل الخصم أولًا، ثم عدّل البنود، ثم طبّق الخصم من جديد."),
         [CalendarNotConfigured] = new(409, "Calendar is not set up", "تقويم جوجل مش متظبط", "The doctor's Google Calendar is not set up on this server yet: the platform admin has to add the Google OAuth client first.", "تقويم جوجل للدكتور لسه مش متظبط على السيرفر: لازم مشرف المنصة يضيف بيانات Google OAuth الأول."),
         [CalendarExchangeFailed] = new(502, "Google refused the connection", "جوجل رفض الربط", "Google did not accept this connection. Start it again from the doctor's page.", "جوجل ما قبلش الربط ده. ابدأه من صفحة الدكتور تاني."),

@@ -267,6 +267,7 @@ public static class ServiceRegistration
         services.AddScoped<FavoriteService>();
         services.AddScoped<PaymentService>();
         services.AddScoped<PatientBalanceService>();
+        services.AddScoped<PaymentReceiptService>();
         services.AddScoped<PatientPaymentService>();
         services.AddScoped<InsuranceService>();
         services.AddScoped<RecordsService>();

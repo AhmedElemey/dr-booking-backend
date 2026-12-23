@@ -56,6 +56,12 @@ public static class FeatureKeys
     // that carries a follow-up answers FEATURE_DISABLED and a complete call without one works exactly as it did.
     public const string FollowUpVisits = "followUpVisits";
 
+    // A receipt for a patient's payment: the clinic, the patient, the amount and the way it came in, what it was for,
+    // and what is left. One endpoint answers it in both languages, so the print and any later app view read the same
+    // numbers (F5, Dec 22, 2026). Off unless the clinic asks for it: while it is off the receipt route answers
+    // FEATURE_DISABLED and the payments screen works as it did.
+    public const string PaymentReceipts = "paymentReceipts";
+
     // Patient reports about a clinic. Off unless the clinic asks for it: while it is off the site and the app show no
     // report link and the POST answers FEATURE_DISABLED, and the reports already sent stay readable in the console. The
     // console opens it, and only the console: a report is read by the platform, never by the clinic it is about
@@ -165,6 +171,7 @@ public static class FeatureKeys
         NoShowRule,
         FollowUpVisits,
         PartialRefund,
+        PaymentReceipts,
         DoctorVerification,
         ClinicFinance,
         CustomPermissions,

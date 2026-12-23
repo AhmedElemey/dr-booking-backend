@@ -23,6 +23,60 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
 {
     public async Task<(List<PatientBalanceDto> Items, int Total)> ListAsync(string? search, bool onlyOwing, PageRequest page, CancellationToken ct)
     {
+        var (totals, paid) = await ComputeAsync(ct);
+
+        var patientIds = totals.Keys.Union(paid.Keys).ToList();
+        if (patientIds.Count == 0)
+        {
+            return ([], 0);
+        }
+
+        var users = await db.Users.AsNoTracking()
+            .Where(u => patientIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.FullName, u.Phone, u.IsActive })
+            .ToListAsync(ct);
+
+        // F1: the number only for a caller the clinic gave patients.phone, and the search may not spell out a number the
+        // caller may not read: a complete normalised number still finds the patient, a fragment matches names only
+        // (Claude's review, Dec 23, 2026).
+        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
+        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        var wholeNumber = term is not null && !phoneVisible && PhoneNumber.TryNormalize(term, out var e164) ? e164 : null;
+        IEnumerable<PatientBalanceDto> rows = users
+            .Where(u => term is null
+                || (u.FullName ?? "").Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (phoneVisible
+                    ? u.Phone.Contains(term, StringComparison.OrdinalIgnoreCase)
+                    : wholeNumber is not null && u.Phone == wholeNumber))
+            .Select(u =>
+            {
+                var total = totals.GetValueOrDefault(u.Id);
+                var paidEgp = paid.GetValueOrDefault(u.Id);
+                // A deactivated account's phone is scrubbed the same way the patients list scrubs it.
+                var phone = PatientPhoneField.For(u.Phone, u.IsActive, phoneVisible);
+                return new PatientBalanceDto(u.Id, u.FullName ?? "", phone, total, paidEgp, total - paidEgp);
+            });
+
+        if (onlyOwing)
+        {
+            rows = rows.Where(r => r.RemainingEgp > 0);
+        }
+
+        var all = rows
+            .OrderByDescending(r => r.RemainingEgp)
+            .ThenBy(r => r.FullName, StringComparer.Ordinal)
+            .ThenBy(r => r.UserId)
+            .ToList();
+        return (all.Skip(page.Skip).Take(page.PageSize).ToList(), all.Count);
+    }
+
+    /// <summary>
+    /// What every patient was charged and what the clinic still holds of their money, before the screen narrows it to
+    /// a page. The balances screen and one patient's figure both read it here, so a receipt can never disagree with
+    /// the screen the same person is looking at.
+    /// </summary>
+    private async Task<(Dictionary<Guid, decimal> Totals, Dictionary<Guid, decimal> Paid)> ComputeAsync(CancellationToken ct)
+    {
         // The three states the desk collects in, the same set mark-paid accepts: a cancelled visit or a no-show charges
         // nothing, and a booking nobody has arrived for is not a debt yet.
         var visits = await scope.Appointments().AsNoTracking()
@@ -129,49 +183,23 @@ public sealed class PatientBalanceService(MoonlightDbContext db, DashboardScope 
             paid[plan.PatientUserId] = paid.GetValueOrDefault(plan.PatientUserId) + planPaid;
         }
 
-        var patientIds = totals.Keys.Union(paid.Keys).ToList();
-        if (patientIds.Count == 0)
+
+        return (totals, paid);
+    }
+
+    /// <summary>
+    /// One patient's remaining, on the same rule the balances screen uses: null when the caller's own scope does not put
+    /// that patient on the screen at all, so a receipt never prints a figure the screen hides from the same person.
+    /// </summary>
+    public async Task<decimal?> RemainingForAsync(Guid patientUserId, CancellationToken ct)
+    {
+        var (totals, paid) = await ComputeAsync(ct);
+        if (!totals.ContainsKey(patientUserId) && !paid.ContainsKey(patientUserId))
         {
-            return ([], 0);
+            return null;
         }
 
-        var users = await db.Users.AsNoTracking()
-            .Where(u => patientIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.FullName, u.Phone, u.IsActive })
-            .ToListAsync(ct);
-
-        // F1: the number only for a caller the clinic gave patients.phone, and the search may not spell out a number the
-        // caller may not read: a complete normalised number still finds the patient, a fragment matches names only
-        // (Claude's review, Dec 23, 2026).
-        var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
-        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
-        var wholeNumber = term is not null && !phoneVisible && PhoneNumber.TryNormalize(term, out var e164) ? e164 : null;
-        IEnumerable<PatientBalanceDto> rows = users
-            .Where(u => term is null
-                || (u.FullName ?? "").Contains(term, StringComparison.OrdinalIgnoreCase)
-                || (phoneVisible
-                    ? u.Phone.Contains(term, StringComparison.OrdinalIgnoreCase)
-                    : wholeNumber is not null && u.Phone == wholeNumber))
-            .Select(u =>
-            {
-                var total = totals.GetValueOrDefault(u.Id);
-                var paidEgp = paid.GetValueOrDefault(u.Id);
-                // A deactivated account's phone is scrubbed the same way the patients list scrubs it.
-                var phone = PatientPhoneField.For(u.Phone, u.IsActive, phoneVisible);
-                return new PatientBalanceDto(u.Id, u.FullName ?? "", phone, total, paidEgp, total - paidEgp);
-            });
-
-        if (onlyOwing)
-        {
-            rows = rows.Where(r => r.RemainingEgp > 0);
-        }
-
-        var all = rows
-            .OrderByDescending(r => r.RemainingEgp)
-            .ThenBy(r => r.FullName, StringComparer.Ordinal)
-            .ThenBy(r => r.UserId)
-            .ToList();
-        return (all.Skip(page.Skip).Take(page.PageSize).ToList(), all.Count);
+        return totals.GetValueOrDefault(patientUserId) - paid.GetValueOrDefault(patientUserId);
     }
 
     // What a plan charges: its priced items at their quantities, minus the admin's discount, to the piaster.
