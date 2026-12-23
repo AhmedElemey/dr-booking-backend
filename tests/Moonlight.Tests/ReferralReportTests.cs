@@ -16,11 +16,14 @@ public sealed class ReferralReportTests(PostgresFixture db) : Phase2TestBase(db)
         return $"from={today:yyyy-MM-dd}&to={today.AddDays(3):yyyy-MM-dd}";
     }
 
+    // Every visit gets its own slot: the same doctor cannot have two slots at the same time.
+    private int booked;
+
     private async Task BookAsync(string? answer)
     {
         var patient = await World.NewPatientAsync();
         await patient.PutAsync("/api/v1/me", new { fullName = "Hala Samir" });
-        var slot = await SlotAsync(TimeSpan.FromDays(1));
+        var slot = await SlotAsync(TimeSpan.FromDays(1) + TimeSpan.FromHours(++booked));
         var response = answer is null
             ? await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id })
             : await patient.PostAsync("/api/v1/appointments", new { slotId = slot.Id, referralSource = answer });
