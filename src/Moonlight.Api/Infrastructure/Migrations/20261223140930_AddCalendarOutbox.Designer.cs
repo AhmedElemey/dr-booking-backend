@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Moonlight.Api.Infrastructure.Migrations
 {
     [DbContext(typeof(MoonlightDbContext))]
-    [Migration("20261223110943_AddCalendarOutbox")]
+    [Migration("20261223140930_AddCalendarOutbox")]
     partial class AddCalendarOutbox
     {
         /// <inheritdoc />
@@ -253,6 +253,14 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("family_member_id");
 
+                    b.Property<int?>("FollowUpDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("follow_up_days");
+
+                    b.Property<DateOnly?>("FollowUpOn")
+                        .HasColumnType("date")
+                        .HasColumnName("follow_up_on");
+
                     b.Property<string>("InsuranceMemberNumber")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -303,6 +311,10 @@ namespace Moonlight.Api.Infrastructure.Migrations
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("price_egp");
+
+                    b.Property<string>("ReferralSource")
+                        .HasColumnType("text")
+                        .HasColumnName("referral_source");
 
                     b.Property<DateTime?>("ReminderSentAt")
                         .HasColumnType("timestamp with time zone")
