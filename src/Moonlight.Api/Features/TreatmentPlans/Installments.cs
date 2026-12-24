@@ -116,10 +116,13 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         }
 
         var now = Now;
+        // A row with no date of its own is due on the clinic's day, not UTC's: between the clinic's midnight and UTC's
+        // the UTC day is still yesterday, and a row dated yesterday reads as already due (B25).
+        var clinicToday = await ClinicTodayAsync(ct);
         var nextOrder = plan.Installments.Count == 0 ? 0 : plan.Installments.Max(i => i.SortOrder) + 1;
         foreach (var input in inputs)
         {
-            var installment = Build(plan, input, nextOrder++, now);
+            var installment = Build(plan, input, nextOrder++, now, clinicToday);
             plan.Installments.Add(installment);
             db.TreatmentPlanInstallments.Add(installment);
         }
@@ -356,10 +359,10 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
 
     // ---- helpers ---------------------------------------------------------------------------------------------------
 
-    private TreatmentPlanInstallment Build(TreatmentPlan plan, InstallmentInputDto input, int sortOrder, DateTime now)
+    private TreatmentPlanInstallment Build(TreatmentPlan plan, InstallmentInputDto input, int sortOrder, DateTime now, DateOnly clinicToday)
     {
         var amount = ValidateAmount(input.AmountEgp, required: true)!.Value;
-        var dueOn = input.DueOn ?? DateOnly.FromDateTime(now);
+        var dueOn = input.DueOn ?? clinicToday;
         RequireDate(dueOn);
         return new TreatmentPlanInstallment
         {
