@@ -331,4 +331,21 @@ public class ExpenseTests(PostgresFixture db) : AppointmentTestBase(db)
         Assert.Equal(403, refused.StatusCode);
         Assert.Equal("FEATURE_DISABLED", refused.Body.GetProperty("code").GetString());
     }
+
+    // C5: the cash close stores the day's expenses in numeric(10,2), so one expense above the platform's money cap used
+    // to break the close with a 500. A million is still an expense the clinic can record.
+    [Fact]
+    public async Task An_expense_above_the_money_cap_is_refused_and_the_cap_itself_is_recorded()
+    {
+        FinanceOn();
+        var today = Today();
+        var categoryId = await CategoryAsync("إيجار");
+
+        var over = await ClinicAdmin.PostAsync(Route, new { categoryId, amountEgp = 1_000_001m, spentOn = today.ToString("yyyy-MM-dd") });
+        Assert.Equal(400, over.StatusCode);
+
+        var atTheCap = await ClinicAdmin.PostAsync(Route, new { categoryId, amountEgp = 1_000_000m, spentOn = today.ToString("yyyy-MM-dd") });
+        Assert.Equal(201, atTheCap.StatusCode);
+        Assert.Equal(1_000_000m, atTheCap["amountEgp"].GetDecimal());
+    }
 }
