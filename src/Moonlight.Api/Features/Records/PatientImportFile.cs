@@ -56,6 +56,13 @@ public static class PatientImportFile
             bytes = buffer.ToArray();
         }
 
+        // A PDF renamed to .csv is not a list: its bytes decode as text, so it used to come back as a page of invalid
+        // rows and a 200. The signature is checked before anything is read (B26, Dec 24, 2026).
+        if (LooksLikePdf(bytes))
+        {
+            throw new ApiException(ErrorCodes.PatientImportFileUnreadable);
+        }
+
         List<string[]> cells;
         if (bytes.Length >= 4 && bytes[0] == 0x50 && bytes[1] == 0x4B)
         {
@@ -72,6 +79,14 @@ public static class PatientImportFile
 
         return ToRows(cells);
     }
+
+    private static bool LooksLikePdf(byte[] bytes) =>
+        bytes.Length >= 5
+        && bytes[0] == (byte)'%'
+        && bytes[1] == (byte)'P'
+        && bytes[2] == (byte)'D'
+        && bytes[3] == (byte)'F'
+        && bytes[4] == (byte)'-';
 
     // The header row, when there is one, says which column is which; without one the first column is the name and the
     // second is the phone.

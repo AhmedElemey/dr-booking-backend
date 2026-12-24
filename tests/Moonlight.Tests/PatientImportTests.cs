@@ -324,4 +324,19 @@ public class PatientImportTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal("PATIENT_IMPORT_FILE_UNREADABLE", Parse(text).GetProperty("code").GetString());
         Assert.Equal(0, await RosterCountAsync());
     }
+
+    // B26: a PDF renamed to .csv is not a patient list. Its bytes decode as text, so it used to come back as a page of
+    // invalid rows with a 200; it is now refused by its own signature before a single row is read.
+    [Fact]
+    public async Task A_pdf_named_csv_is_refused_as_not_a_list()
+    {
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.PatientImport);
+
+        var pdf = Encoding.UTF8.GetBytes("%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<<>>\n%%EOF\n");
+        var (status, text) = await PostFileAsync(ClinicAdmin, Preview, pdf, "patients.csv");
+
+        Assert.Equal(400, status);
+        Assert.Equal("PATIENT_IMPORT_FILE_UNREADABLE", Parse(text).GetProperty("code").GetString());
+        Assert.Equal(0, await RosterCountAsync());
+    }
 }
