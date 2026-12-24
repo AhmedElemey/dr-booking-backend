@@ -72,9 +72,9 @@ public sealed class CashCloseService(
     private const int MaxHistoryDays = 366;
 
     // The counted cash column is numeric(10,2), like a payment's, so one bigger count would break the close with a 500.
-    // One money amount carries the platform's own cap: a payment, an instalment, a price and a subscription payment all
-    // stop at a million (C5, Dec 24, 2026).
-    private const decimal MaxCountedCashEgp = 1_000_000m;
+    // This is a whole day's drawer, not one payment, so its cap is ten million: a day can hold several payments, and
+    // stopping at one payment's million would leave a true count that nobody can close on (C5, Dec 24, 2026).
+    private const decimal MaxCountedCashEgp = 10_000_000m;
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
