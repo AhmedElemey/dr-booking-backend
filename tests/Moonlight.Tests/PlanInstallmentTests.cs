@@ -5,11 +5,13 @@ namespace Moonlight.Tests;
 
 // Item 10 of the clinic requests, second unit: the plan is paid in installments, and what is paid and what is left is
 // read off the rows, never typed in by hand.
-public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
+public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db, new Dictionary<string, string?> { ["Jwt:AccessTokenMinutes"] = "2880" })
 {
     // The revenue report counts money by the clinic's own day, and the desk's payments are stamped with the clock. A run
     // that starts in the two hours between the clinic's midnight and UTC's would ask for UTC's day and read an empty
     // report, so the clock is pinned to Cairo noon and the test's day is the clinic's day whatever hour CI runs at.
+    // The pinned clock can be hours behind the real one and tokens are checked against the real clock, so they get a
+    // long lifetime here.
     protected override DateTimeOffset? PinnedNow
     {
         get
