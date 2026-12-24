@@ -215,7 +215,8 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
             throw ApiException.Validation("everyDays", "everyDays must be between 1 and 365.");
         }
 
-        var firstDueOn = request.FirstDueOn ?? DateOnly.FromDateTime(Now);
+        // Same rule as an added installment: no date of its own means the clinic's day, not UTC's (B25).
+        var firstDueOn = request.FirstDueOn ?? await ClinicTodayAsync(ct);
         RequireDate(firstDueOn);
 
         var scheduled = plan.Installments.Sum(i => i.AmountEgp);
