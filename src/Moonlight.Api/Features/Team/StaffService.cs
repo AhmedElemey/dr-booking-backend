@@ -330,7 +330,7 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
         var staff = await RequireStaffAsync(staffId, ct);
         if (staff.MembershipId is not { } membershipId)
         {
-            throw ApiException.Unprocessable("id", "This person has no login on this clinic.");
+            throw ApiException.Unprocessable("id", "This person has no login on this clinic.", "ليس لهذا الشخص حساب دخول في هذه العيادة.");
         }
 
         var membership = await db.Memberships.FirstOrDefaultAsync(m => m.Id == membershipId && m.ClinicId == staff.ClinicId, ct)
@@ -347,14 +347,17 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
         // Taking your own membership away locks you out of the screen that would put it back.
         if (userId == current.Id)
         {
-            throw ApiException.Unprocessable(field, "You cannot remove your own membership.");
+            throw ApiException.Unprocessable(field, "You cannot remove your own membership.", "لا يمكنك إزالة عضويتك من العيادة.");
         }
 
         // A clinic with no admin left cannot add one back, so the last one stays.
         if (membership.IsClinicAdmin
             && await db.Memberships.CountAsync(m => m.ClinicId == clinicId && m.IsClinicAdmin, ct) <= 1)
         {
-            throw new ApiException(ErrorCodes.LastAdmin, "A clinic needs one admin. Give the role to someone else first.");
+            throw new ApiException(
+                ErrorCodes.LastAdmin,
+                "A clinic needs one admin. Give the role to someone else first.",
+                "تحتاج العيادة إلى مدير واحد على الأقل. أعطِ الصلاحية لشخص آخر أولًا.");
         }
 
         // A doctor's patients are booked against his slots: losing the membership would leave them with nobody.
@@ -373,7 +376,8 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
             {
                 throw new ApiException(
                     ErrorCodes.MemberHasAppointments,
-                    $"This doctor still has {booked} appointment(s) booked. Cancel or move them first.");
+                    $"This doctor still has {booked} appointment(s) booked. Cancel or move them first.",
+                    $"لا يزال لدى هذا الطبيب مواعيد محجوزة، وعددها: {booked}. ألغِها أو انقلها أولًا.");
             }
 
             // A doctor the clinic has taken off stops being bookable in the same breath: his card leaves the public

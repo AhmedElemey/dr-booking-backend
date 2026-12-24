@@ -266,7 +266,7 @@ public sealed class DoctorLeaveService(
             ?? throw ApiException.NotFound();
         if (leave.CancelledAt is not null)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "This leave is already cancelled.");
+            throw new ApiException(ErrorCodes.InvalidTransition, "This leave is already cancelled.", "هذه الإجازة ملغاة بالفعل.");
         }
 
         var now = Now;

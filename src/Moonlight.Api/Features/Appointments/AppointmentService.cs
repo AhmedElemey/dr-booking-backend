@@ -410,7 +410,10 @@ public sealed class AppointmentService(
         var slot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
         if (!AppointmentRules.CanClinicCancel(Now, slot.StartsAt))
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "The visit has already started; mark it completed or no-show instead.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "The visit has already started; mark it completed or no-show instead.",
+                "الزيارة بدأت بالفعل. سجّلها كمكتملة أو لم يحضر بدلًا من ذلك.");
         }
 
         await CancelAsync(appointment, slot, CancelledBy.Clinic, reason, ct);
@@ -424,7 +427,10 @@ public sealed class AppointmentService(
         var appointment = await LoadScopedAsync(id, ct);
         if (appointment.Status != AppointmentStatus.Pending)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, $"The appointment is already {appointment.Status}.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                $"The appointment is already {appointment.Status}.",
+                $"حالة الموعد بالفعل: {appointment.Status.InArabic()}.");
         }
 
         appointment.Status = AppointmentStatus.Confirmed;
@@ -441,7 +447,10 @@ public sealed class AppointmentService(
         var appointment = await LoadScopedAsync(id, ct);
         if (appointment.Status != AppointmentStatus.Pending)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, $"The appointment is already {appointment.Status}.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                $"The appointment is already {appointment.Status}.",
+                $"حالة الموعد بالفعل: {appointment.Status.InArabic()}.");
         }
 
         var slot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
@@ -535,7 +544,10 @@ public sealed class AppointmentService(
         var appointment = await LoadScopedAsync(id, ct);
         if (appointment.Status != AppointmentStatus.Confirmed)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, $"The appointment is already {appointment.Status}.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                $"The appointment is already {appointment.Status}.",
+                $"حالة الموعد بالفعل: {appointment.Status.InArabic()}.");
         }
 
         var slot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
@@ -555,7 +567,8 @@ public sealed class AppointmentService(
         {
             throw new ApiException(
                 ErrorCodes.InvalidTransition,
-                appointment.Status == AppointmentStatus.Confirmed ? "Check the patient in first." : $"The appointment is already {appointment.Status}.");
+                appointment.Status == AppointmentStatus.Confirmed ? "Check the patient in first." : $"The appointment is already {appointment.Status}.",
+                appointment.Status == AppointmentStatus.Confirmed ? "سجّل وصول المريض أولًا." : $"حالة الموعد بالفعل: {appointment.Status.InArabic()}.");
         }
 
         var slot = await db.Slots.FirstAsync(s => s.Id == appointment.SlotId, ct);
@@ -570,7 +583,7 @@ public sealed class AppointmentService(
                  a.Slot.StartsAt >= dayStart && a.Slot.StartsAt < dayEnd, ct);
         if (doctorBusy)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "Another patient is with the doctor now.");
+            throw new ApiException(ErrorCodes.InvalidTransition, "Another patient is with the doctor now.", "مريض آخر عند الطبيب الآن.");
         }
 
         appointment.Status = AppointmentStatus.InProgress;
@@ -661,14 +674,20 @@ public sealed class AppointmentService(
         var from = appointment.Status;
         if (from == to || from is not (AppointmentStatus.Completed or AppointmentStatus.NoShow))
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "Only a completed or no-show visit can be corrected.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "Only a completed or no-show visit can be corrected.",
+                "يمكن تصحيح الزيارة المكتملة أو التي لم يحضر فيها المريض فقط.");
         }
 
         // The window runs from when the visit was closed (rows closed before ClosedAt existed fall back to their last update).
         var closedAt = appointment.ClosedAt ?? appointment.CompletedAt ?? appointment.UpdatedAt;
         if (Now - closedAt > CorrectionWindow)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "Status corrections are allowed within 24 hours of closing the visit.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "Status corrections are allowed within 24 hours of closing the visit.",
+                "يمكن تصحيح الحالة خلال 24 ساعة من إغلاق الزيارة.");
         }
 
         // A visit that becomes a no-show must not leave the clinic holding money for it with nothing recording a
@@ -745,7 +764,10 @@ public sealed class AppointmentService(
         var clinicId = current.ClinicId ?? throw new ApiException(ErrorCodes.Forbidden);
         if (!await db.IsClinicAdminAsync(userId, clinicId, ct))
         {
-            throw new ApiException(ErrorCodes.Forbidden, "Only a clinic admin or the visit's doctor can correct a visit status.");
+            throw new ApiException(
+                ErrorCodes.Forbidden,
+                "Only a clinic admin or the visit's doctor can correct a visit status.",
+                "لا يمكن تصحيح حالة الزيارة إلا لمدير العيادة أو طبيب الزيارة.");
         }
     }
 
@@ -761,7 +783,10 @@ public sealed class AppointmentService(
         var appointment = await LoadScopedAsync(id, ct);
         if (!from.Contains(appointment.Status))
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, $"The appointment is already {appointment.Status}.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                $"The appointment is already {appointment.Status}.",
+                $"حالة الموعد بالفعل: {appointment.Status.InArabic()}.");
         }
 
         var startsAt = await db.Slots.Where(s => s.Id == appointment.SlotId).Select(s => s.StartsAt).FirstAsync(ct);
@@ -769,7 +794,7 @@ public sealed class AppointmentService(
         // the clock rule only guards closing from Confirmed or CheckedIn.
         if (appointment.Status != AppointmentStatus.InProgress && !AppointmentRules.CanCloseOut(Now, startsAt))
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "The visit has not started yet.");
+            throw new ApiException(ErrorCodes.InvalidTransition, "The visit has not started yet.", "الزيارة لم تبدأ بعد.");
         }
 
         appointment.Status = target;
@@ -1051,7 +1076,10 @@ public sealed class AppointmentService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "The appointment was changed by someone else. Reload and try again.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "The appointment was changed by someone else. Reload and try again.",
+                "تم تعديل الموعد من شخص آخر. أعد التحميل وحاول مرة أخرى.");
         }
         catch (DbUpdateException ex) when (ex.IsUniqueViolation(ActiveSlotIndex))
         {
@@ -1261,7 +1289,7 @@ public sealed class AppointmentService(
             features.Require(FeatureKeys.VideoConsultation, doctor.ClinicId);
             if (!doctor.OffersVideo)
             {
-                throw ApiException.Unprocessable("mode", "This doctor does not offer video consultations.");
+                throw ApiException.Unprocessable("mode", "This doctor does not offer video consultations.", "هذا الطبيب لا يقدم استشارات بالفيديو.");
             }
 
             mode = AppointmentMode.Video;
@@ -1279,7 +1307,7 @@ public sealed class AppointmentService(
                 d => d.DoctorId == doctor.Id && d.InsuranceProviderId == insurance.ProviderId && d.InsuranceProvider!.IsActive, ct);
             if (!accepted)
             {
-                throw ApiException.Unprocessable("insurance.providerId", "The doctor does not accept this insurance provider.");
+                throw ApiException.Unprocessable("insurance.providerId", "The doctor does not accept this insurance provider.", "هذا الطبيب لا يقبل شركة التأمين هذه.");
             }
 
             insuranceProviderId = insurance.ProviderId;
@@ -1348,7 +1376,10 @@ public sealed class AppointmentService(
     {
         if (!AppointmentRules.CanReschedule(appointment.Status))
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, $"The appointment is already {appointment.Status}.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                $"The appointment is already {appointment.Status}.",
+                $"حالة الموعد بالفعل: {appointment.Status.InArabic()}.");
         }
     }
 
@@ -1363,7 +1394,10 @@ public sealed class AppointmentService(
     {
         if (!AppointmentRules.CanLeave(appointment.Status))
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, $"The appointment is already {appointment.Status}.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                $"The appointment is already {appointment.Status}.",
+                $"حالة الموعد بالفعل: {appointment.Status.InArabic()}.");
         }
     }
 

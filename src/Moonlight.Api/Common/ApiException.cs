@@ -1,16 +1,53 @@
 namespace Moonlight.Api.Common;
 
-public sealed class ApiException(string code, string? detail = null, IDictionary<string, string[]>? errors = null, IDictionary<string, object?>? extensions = null)
-    : Exception(detail ?? code)
+public sealed class ApiException : Exception
 {
-    public string Code { get; } = code;
+    /// <summary>A refusal with the code's own sentence, in the request's language.</summary>
+    public ApiException(string code, IDictionary<string, string[]>? errors = null, IDictionary<string, object?>? extensions = null)
+        : base(code)
+    {
+        Code = code;
+        Errors = errors;
+        Extensions = extensions;
+    }
 
-    public string? Detail { get; } = detail;
+    /// <summary>
+    /// A refusal with a sentence of its own. Both languages are required, so a sentence that exists only in English does
+    /// not compile: the clients show <c>detail</c> as it is, and an Arabic answer must not carry an English sentence.
+    /// </summary>
+    public ApiException(string code, string detail, string detailAr, IDictionary<string, string[]>? errors = null, IDictionary<string, object?>? extensions = null)
+        : base(detail)
+    {
+        Code = code;
+        Detail = detail;
+        DetailAr = detailAr;
+        Errors = errors;
+        Extensions = extensions;
+    }
 
-    public IDictionary<string, string[]>? Errors { get; } = errors;
+    public string Code { get; }
+
+    /// <summary>The sentence in English, which is also what the logs carry.</summary>
+    public string? Detail { get; }
+
+    /// <summary>The same sentence in Arabic; set whenever <see cref="Detail"/> is.</summary>
+    public string? DetailAr { get; }
+
+    public IDictionary<string, string[]>? Errors { get; }
+
+    /// <summary>
+    /// The same field messages in Arabic, for a business refusal. The plain field checks are for whoever writes the
+    /// client and stay in English; the clients show their own sentence for them.
+    /// </summary>
+    public IDictionary<string, string[]>? ErrorsAr { get; private init; }
+
+    /// <summary>The sentence of its own in the request's language, or null for the code's own sentence.</summary>
+    public string? DetailIn(string lang) => lang == "en" ? Detail : DetailAr;
+
+    public IDictionary<string, string[]>? ErrorsIn(string lang) => lang == "en" ? Errors : ErrorsAr ?? Errors;
 
     /// <summary>Extra top-level members of the problem body (e.g. <c>feature</c>).</summary>
-    public IDictionary<string, object?>? Extensions { get; } = extensions;
+    public IDictionary<string, object?>? Extensions { get; }
 
     /// <summary>Overrides the HTTP status of the code (e.g. 422 for a VALIDATION_FAILED about a business rule).</summary>
     public int? StatusOverride { get; init; }
@@ -29,8 +66,12 @@ public sealed class ApiException(string code, string? detail = null, IDictionary
         new(ErrorCodes.BookingLimit, extensions: new Dictionary<string, object?> { ["reason"] = reason });
 
     /// <summary>A well-formed request that breaks a business rule: VALIDATION_FAILED with status 422.</summary>
-    public static ApiException Unprocessable(string field, string message) =>
-        new(ErrorCodes.ValidationFailed, errors: new Dictionary<string, string[]> { [field] = [message] }) { StatusOverride = 422 };
+    public static ApiException Unprocessable(string field, string message, string messageAr) =>
+        new(ErrorCodes.ValidationFailed, errors: new Dictionary<string, string[]> { [field] = [message] })
+        {
+            StatusOverride = 422,
+            ErrorsAr = new Dictionary<string, string[]> { [field] = [messageAr] },
+        };
 
     public static ApiException Validation(string field, string message) =>
         new(ErrorCodes.ValidationFailed, errors: new Dictionary<string, string[]> { [field] = [message] });

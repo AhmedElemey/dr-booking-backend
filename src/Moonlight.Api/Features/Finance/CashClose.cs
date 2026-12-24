@@ -176,7 +176,10 @@ public sealed class CashCloseService(
         catch (DbUpdateException exception) when (IsDuplicateDay(exception))
         {
             // The partial unique index is the rule: a second close of the same day is a 409, never a second row.
-            throw new ApiException(ErrorCodes.InvalidTransition, "This day is already closed. Reopen it first to count it again.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "This day is already closed. Reopen it first to count it again.",
+                "أُغلق هذا اليوم بالفعل. أعد فتحه أولًا لإعادة العد.");
         }
 
         return ToDto(row, figures, await NamesAsync([row], ct));

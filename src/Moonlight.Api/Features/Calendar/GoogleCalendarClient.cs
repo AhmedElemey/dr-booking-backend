@@ -34,7 +34,10 @@ public sealed class GoogleCalendarClient(HttpClient http, IOptions<CalendarOptio
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            throw new ApiException(ErrorCodes.CalendarExchangeFailed, "Google could not be reached, so the calendar was not connected. Try again.")
+            throw new ApiException(
+                ErrorCodes.CalendarExchangeFailed,
+                "Google could not be reached, so the calendar was not connected. Try again.",
+                "تعذّر الاتصال بـ Google، فلم يتم ربط التقويم. حاول مرة أخرى.")
             {
                 StatusOverride = 502,
             };
@@ -46,7 +49,10 @@ public sealed class GoogleCalendarClient(HttpClient http, IOptions<CalendarOptio
             if (!response.IsSuccessStatusCode)
             {
                 // An expired or already used code, or a redirect that does not match the client's: Google answers 400.
-                throw new ApiException(ErrorCodes.CalendarExchangeFailed, "Google refused this connection. Start it again from the doctor's page.")
+                throw new ApiException(
+                    ErrorCodes.CalendarExchangeFailed,
+                    "Google refused this connection. Start it again from the doctor's page.",
+                    "رفضت Google هذا الربط. ابدأه مرة أخرى من صفحة الطبيب.")
                 {
                     StatusOverride = 502,
                 };
@@ -64,7 +70,7 @@ public sealed class GoogleCalendarClient(HttpClient http, IOptions<CalendarOptio
         using var response = await http.PostAsync(options.Value.RevocationEndpoint, form, ct);
         if (!response.IsSuccessStatusCode)
         {
-            throw new ApiException(ErrorCodes.CalendarExchangeFailed, "Google did not confirm the revocation.") { StatusOverride = 502 };
+            throw new ApiException(ErrorCodes.CalendarExchangeFailed, "Google did not confirm the revocation.", "لم تؤكد Google إلغاء الربط.") { StatusOverride = 502 };
         }
     }
 
@@ -237,7 +243,7 @@ public sealed class GoogleCalendarClient(HttpClient http, IOptions<CalendarOptio
     }
 
     private static ApiException Failed() =>
-        new(ErrorCodes.CalendarSyncFailed, "Google did not accept the calendar write.") { StatusOverride = 502 };
+        new(ErrorCodes.CalendarSyncFailed, "Google did not accept the calendar write.", "لم تقبل Google الكتابة في التقويم.") { StatusOverride = 502 };
 
     private static string? Read(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

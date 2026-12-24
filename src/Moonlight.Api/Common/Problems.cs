@@ -63,7 +63,8 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger) : I
     {
         if (exception is ApiException api)
         {
-            await Problems.WriteAsync(httpContext, api.Code, api.Detail, api.Errors, api.Extensions, api.StatusOverride);
+            var lang = Language.FromRequest(httpContext.Request);
+            await Problems.WriteAsync(httpContext, api.Code, api.DetailIn(lang), api.ErrorsIn(lang), api.Extensions, api.StatusOverride);
             return true;
         }
 

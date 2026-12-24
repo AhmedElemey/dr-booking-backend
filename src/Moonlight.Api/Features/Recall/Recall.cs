@@ -132,7 +132,7 @@ public sealed class RecallService(
         var campaign = await LoadAsync(id, tracking: false, ct);
         if (!campaign.IsActive)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "The campaign is switched off.");
+            throw new ApiException(ErrorCodes.InvalidTransition, "The campaign is switched off.", "هذه الحملة متوقفة.");
         }
 
         // Atomic claim: a double click, a client retry or a second staff member cannot start the same campaign again within a few minutes.
@@ -143,7 +143,10 @@ public sealed class RecallService(
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.LastRunAt, now), ct);
         if (claimed == 0)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "This campaign was just sent. Wait a few minutes before sending it again.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "This campaign was just sent. Wait a few minutes before sending it again.",
+                "أُرسلت هذه الحملة للتو. انتظر بضع دقائق قبل إرسالها مرة أخرى.");
         }
 
         return await RunAsync(campaign, ct);

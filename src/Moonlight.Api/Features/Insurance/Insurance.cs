@@ -142,7 +142,7 @@ public sealed class InsuranceService(MoonlightDbContext db, DashboardScope scope
         var appointment = await scope.Appointments().FirstOrDefaultAsync(a => a.Id == appointmentId, ct) ?? throw ApiException.NotFound();
         if (appointment.InsuranceProviderId is null)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "The appointment has no insurance claim.");
+            throw new ApiException(ErrorCodes.InvalidTransition, "The appointment has no insurance claim.", "لا توجد مطالبة تأمين لهذا الموعد.");
         }
 
         appointment.InsuranceStatus = request.Status;

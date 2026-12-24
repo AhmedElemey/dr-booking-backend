@@ -272,5 +272,7 @@ public sealed class PaymobPaymentProvider(HttpClient http, IOptions<PaymentsOpti
             ? value
             : throw ProviderError($"Paymob response is missing '{name}'.");
 
-    private static ApiException ProviderError(string detail) => new(ErrorCodes.ProviderError, detail);
+    // The English says what went wrong with the provider, for whoever runs the platform; the Arabic says what to do.
+    private static ApiException ProviderError(string detail) =>
+        new(ErrorCodes.ProviderError, detail, "تعذّر إتمام العملية لدى مزود الدفع. حاول مرة أخرى بعد قليل.");
 }

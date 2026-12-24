@@ -15,12 +15,12 @@ public sealed class UnconfiguredPaymentProvider : IPaymentProvider
     public string Name => ProviderName;
 
     public Task<CheckoutResult> CreateCheckoutAsync(Payment payment, string returnUrl, PaymentCustomer customer, CancellationToken ct = default) =>
-        throw new ApiException(ErrorCodes.PaymentNotAllowed, "Online payments are not configured.");
+        throw new ApiException(ErrorCodes.PaymentNotAllowed, "Online payments are not configured.", "الدفع الإلكتروني غير مُعدّ.");
 
     public Task<WebhookEvent> ParseWebhookAsync(WebhookRequest request, CancellationToken ct = default) => throw ApiException.NotFound();
 
     public Task<RefundResult> RefundAsync(Payment payment, CancellationToken ct = default) =>
-        throw new ApiException(ErrorCodes.ProviderError, "Online payments are not configured.");
+        throw new ApiException(ErrorCodes.ProviderError, "Online payments are not configured.", "الدفع الإلكتروني غير مُعدّ.");
 }
 
 // Development / demo provider: checkout is a page served by this API (GET /api/v1/payments/mock-checkout/{paymentId})

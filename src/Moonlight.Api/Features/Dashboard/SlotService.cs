@@ -280,7 +280,7 @@ public sealed class SlotService(
     {
         if (slot.StartsAt < Now)
         {
-            throw new ApiException(ErrorCodes.SlotUnavailable, "Slots that have started are read-only.");
+            throw new ApiException(ErrorCodes.SlotUnavailable, "Slots that have started are read-only.", "لا يمكن تعديل الفترات التي بدأ وقتها.");
         }
     }
 

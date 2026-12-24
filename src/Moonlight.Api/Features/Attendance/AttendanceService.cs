@@ -175,7 +175,7 @@ public sealed class AttendanceService(
     {
         if (staff.Status != StaffStatus.Active)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "This person is no longer on the team.");
+            throw new ApiException(ErrorCodes.InvalidTransition, "This person is no longer on the team.", "هذا الشخص لم يعد ضمن الفريق.");
         }
     }
 
@@ -189,14 +189,14 @@ public sealed class AttendanceService(
 
         if (string.IsNullOrWhiteSpace(reason))
         {
-            throw new ApiException(ErrorCodes.ValidationFailed, "A correction needs a reason.");
+            throw new ApiException(ErrorCodes.ValidationFailed, "A correction needs a reason.", "يجب كتابة سبب التصحيح.");
         }
 
         // The offset is part of the correction: an instant without one is a guess at which wall clock was meant.
         var when = at.Value.UtcDateTime;
         if (when > now)
         {
-            throw new ApiException(ErrorCodes.ValidationFailed, "A correction cannot be in the future.");
+            throw new ApiException(ErrorCodes.ValidationFailed, "A correction cannot be in the future.", "لا يمكن أن يكون وقت التصحيح في المستقبل.");
         }
 
         return when;
@@ -208,7 +208,10 @@ public sealed class AttendanceService(
         var open = await db.AttendanceEntries.FirstOrDefaultAsync(a => a.StaffMemberId == staff.Id && a.CheckedOutAt == null, ct);
         if (open is not null)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "This person is already clocked in. Clock out first.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "This person is already clocked in. Clock out first.",
+                "حضور هذا الشخص مسجل بالفعل. سجّل الانصراف أولًا.");
         }
 
         var now = clock.GetUtcNow().UtcDateTime;
@@ -224,7 +227,10 @@ public sealed class AttendanceService(
                 .AnyAsync(ct);
             if (inside)
             {
-                throw new ApiException(ErrorCodes.InvalidTransition, "The correction falls inside an entry that is already recorded.");
+                throw new ApiException(
+                    ErrorCodes.InvalidTransition,
+                    "The correction falls inside an entry that is already recorded.",
+                    "يقع وقت التصحيح داخل فترة حضور مسجلة بالفعل.");
             }
         }
 
@@ -265,7 +271,7 @@ public sealed class AttendanceService(
             .Where(a => a.StaffMemberId == staff.Id && a.CheckedOutAt == null)
             .OrderByDescending(a => a.CheckedInAt)
             .FirstOrDefaultAsync(ct)
-            ?? throw new ApiException(ErrorCodes.InvalidTransition, "This person is not clocked in.");
+            ?? throw new ApiException(ErrorCodes.InvalidTransition, "This person is not clocked in.", "لا يوجد تسجيل حضور مفتوح لهذا الشخص.");
 
         var now = clock.GetUtcNow().UtcDateTime;
         var when = CorrectedTime(at, reason, now);
@@ -282,7 +288,10 @@ public sealed class AttendanceService(
                     && (a.CheckedOutAt == null || a.CheckedOutAt >= open.CheckedInAt), ct);
             if (overlaps)
             {
-                throw new ApiException(ErrorCodes.InvalidTransition, "The correction would overlap an entry that is already recorded.");
+                throw new ApiException(
+                    ErrorCodes.InvalidTransition,
+                    "The correction would overlap an entry that is already recorded.",
+                    "يتداخل هذا التصحيح مع فترة حضور مسجلة بالفعل.");
             }
         }
 
@@ -416,12 +425,15 @@ public sealed class AttendanceService(
         var start = from ?? end.AddDays(-29);
         if (start > end)
         {
-            throw new ApiException(ErrorCodes.ValidationFailed, "The range starts after it ends.");
+            throw new ApiException(ErrorCodes.ValidationFailed, "The range starts after it ends.", "يجب ألا يكون تاريخ البداية بعد تاريخ النهاية.");
         }
 
         if (end.DayNumber - start.DayNumber + 1 > MaximumDays)
         {
-            throw new ApiException(ErrorCodes.ValidationFailed, $"A report covers at most {MaximumDays} days.");
+            throw new ApiException(
+                ErrorCodes.ValidationFailed,
+                $"A report covers at most {MaximumDays} days.",
+                $"يغطي التقرير {MaximumDays} يومًا على الأكثر.");
         }
 
         return (start, end);

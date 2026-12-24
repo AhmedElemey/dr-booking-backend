@@ -77,7 +77,7 @@ public class TeamMembershipTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(409, refused.StatusCode);
         Assert.Equal("MEMBER_HAS_APPOINTMENTS", refused.Code);
-        Assert.Contains("1 appointment", refused["detail"].GetString()!);
+        Assert.Contains("عددها: 1", refused["detail"].GetString()!);
 
         // Once the booking is cancelled the doctor can be taken off.
         var appointment = await World.WithDbAsync(d => d.Appointments.Where(a => a.SlotId == slot.Id).FirstAsync());

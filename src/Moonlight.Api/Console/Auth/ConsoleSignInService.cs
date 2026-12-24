@@ -44,7 +44,10 @@ public sealed class ConsoleSignInService(
         var now = clock.GetUtcNow().UtcDateTime;
         if (user.PasswordLockedUntil is { } lockedUntil && lockedUntil > now)
         {
-            throw new ApiException(ErrorCodes.RateLimited, "Too many wrong passwords. This account is locked for a few minutes.");
+            throw new ApiException(
+                ErrorCodes.RateLimited,
+                "Too many wrong passwords. This account is locked for a few minutes.",
+                "محاولات كثيرة بكلمة مرور غير صحيحة. تم إيقاف هذا الحساب بضع دقائق.");
         }
 
         if (!PasswordHash.Verify(password, user.PasswordHash))
@@ -57,7 +60,7 @@ public sealed class ConsoleSignInService(
             }
 
             await db.SaveChangesAsync(ct);
-            throw new ApiException(ErrorCodes.Unauthorized, "Wrong email or password.");
+            throw new ApiException(ErrorCodes.Unauthorized, "Wrong email or password.", "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
         }
 
         user.PasswordFailedAttempts = 0;
@@ -77,7 +80,7 @@ public sealed class ConsoleSignInService(
         if (user is null || user.Role != UserRole.PlatformAdmin || !user.IsActive || user.PasswordHash is null)
         {
             PasswordHash.Verify("not-the-password", DummyHash);
-            throw new ApiException(ErrorCodes.Unauthorized, "Wrong email or password.");
+            throw new ApiException(ErrorCodes.Unauthorized, "Wrong email or password.", "البريد الإلكتروني أو كلمة المرور غير صحيحة.");
         }
 
         return user;
@@ -89,7 +92,10 @@ public sealed class ConsoleSignInService(
         var (user, challengeId) = await ChallengeUserAsync(challengeToken, ct);
         if (user.TotpEnabledAt is not null)
         {
-            throw new ApiException(ErrorCodes.Forbidden, "This account already has an authenticator. Reset it before setting up a new one.");
+            throw new ApiException(
+                ErrorCodes.Forbidden,
+                "This account already has an authenticator. Reset it before setting up a new one.",
+                "لهذا الحساب تطبيق مصادقة بالفعل. أعد ضبطه قبل إعداد تطبيق جديد.");
         }
 
         // The QR may be shown more than once inside one sign-in attempt (a reload, a back button), and keeping the secret
@@ -150,13 +156,19 @@ public sealed class ConsoleSignInService(
         var (user, _) = await ChallengeUserAsync(challengeToken, ct);
         if (user.TotpSecret is null)
         {
-            throw new ApiException(ErrorCodes.ValidationFailed, "The authenticator has to be set up before signing in.");
+            throw new ApiException(
+                ErrorCodes.ValidationFailed,
+                "The authenticator has to be set up before signing in.",
+                "يجب إعداد تطبيق المصادقة قبل تسجيل الدخول.");
         }
 
         var now = clock.GetUtcNow();
         if (user.TotpLockedUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
         {
-            throw new ApiException(ErrorCodes.RateLimited, "Too many wrong codes. This account is locked for a few minutes.");
+            throw new ApiException(
+                ErrorCodes.RateLimited,
+                "Too many wrong codes. This account is locked for a few minutes.",
+                "محاولات كثيرة برمز غير صحيح. تم إيقاف هذا الحساب بضع دقائق.");
         }
 
         // The authenticator is switched on by a code from the authenticator itself. A recovery code is for getting back
@@ -241,7 +253,10 @@ public sealed class ConsoleSignInService(
         var now = clock.GetUtcNow();
         if (user.PasswordLockedUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
         {
-            throw new ApiException(ErrorCodes.RateLimited, "Too many wrong passwords. This account is locked for a few minutes.");
+            throw new ApiException(
+                ErrorCodes.RateLimited,
+                "Too many wrong passwords. This account is locked for a few minutes.",
+                "محاولات كثيرة بكلمة مرور غير صحيحة. تم إيقاف هذا الحساب بضع دقائق.");
         }
 
         // A wrong current password counts against the account exactly as a wrong sign-in does, so this route cannot be
@@ -256,17 +271,23 @@ public sealed class ConsoleSignInService(
             }
 
             await db.SaveChangesAsync(ct);
-            throw new ApiException(ErrorCodes.Unauthorized, "Wrong current password.");
+            throw new ApiException(ErrorCodes.Unauthorized, "Wrong current password.", "كلمة المرور الحالية غير صحيحة.");
         }
 
         if (user.TotpSecret is null || user.TotpEnabledAt is null)
         {
-            throw new ApiException(ErrorCodes.ValidationFailed, "The authenticator has to be set up before the password can be changed.");
+            throw new ApiException(
+                ErrorCodes.ValidationFailed,
+                "The authenticator has to be set up before the password can be changed.",
+                "يجب إعداد تطبيق المصادقة قبل تغيير كلمة المرور.");
         }
 
         if (user.TotpLockedUntil is { } totpLocked && totpLocked > now.UtcDateTime)
         {
-            throw new ApiException(ErrorCodes.RateLimited, "Too many wrong codes. This account is locked for a few minutes.");
+            throw new ApiException(
+                ErrorCodes.RateLimited,
+                "Too many wrong codes. This account is locked for a few minutes.",
+                "محاولات كثيرة برمز غير صحيح. تم إيقاف هذا الحساب بضع دقائق.");
         }
 
         long? acceptedStep = null;
@@ -380,7 +401,10 @@ public sealed class ConsoleSignInService(
     {
         if (user.PasswordLockedUntil is { } lockedUntil && lockedUntil > now.UtcDateTime)
         {
-            throw new ApiException(ErrorCodes.RateLimited, "Too many wrong passwords. This account is locked for a few minutes.");
+            throw new ApiException(
+                ErrorCodes.RateLimited,
+                "Too many wrong passwords. This account is locked for a few minutes.",
+                "محاولات كثيرة بكلمة مرور غير صحيحة. تم إيقاف هذا الحساب بضع دقائق.");
         }
 
         if (!PasswordHash.Verify(currentPassword, user.PasswordHash))
@@ -393,17 +417,23 @@ public sealed class ConsoleSignInService(
             }
 
             await db.SaveChangesAsync(ct);
-            throw new ApiException(ErrorCodes.Unauthorized, "Wrong current password.");
+            throw new ApiException(ErrorCodes.Unauthorized, "Wrong current password.", "كلمة المرور الحالية غير صحيحة.");
         }
 
         if (user.TotpSecret is null || user.TotpEnabledAt is null)
         {
-            throw new ApiException(ErrorCodes.ValidationFailed, "The authenticator has to be set up before this can be changed.");
+            throw new ApiException(
+                ErrorCodes.ValidationFailed,
+                "The authenticator has to be set up before this can be changed.",
+                "يجب إعداد تطبيق المصادقة قبل إجراء هذا التغيير.");
         }
 
         if (user.TotpLockedUntil is { } totpLocked && totpLocked > now.UtcDateTime)
         {
-            throw new ApiException(ErrorCodes.RateLimited, "Too many wrong codes. This account is locked for a few minutes.");
+            throw new ApiException(
+                ErrorCodes.RateLimited,
+                "Too many wrong codes. This account is locked for a few minutes.",
+                "محاولات كثيرة برمز غير صحيح. تم إيقاف هذا الحساب بضع دقائق.");
         }
 
         long? acceptedStep = null;
@@ -479,7 +509,10 @@ public sealed class ConsoleSignInService(
     {
         if (!_options.IsConfigured)
         {
-            throw new ApiException(ErrorCodes.FeatureDisabled, "The console is not configured on this environment.");
+            throw new ApiException(
+                ErrorCodes.FeatureDisabled,
+                "The console is not configured on this environment.",
+                "لوحة المشرف العام غير مُعدّة على هذه البيئة.");
         }
     }
 

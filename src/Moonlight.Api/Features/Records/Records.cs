@@ -389,7 +389,10 @@ public sealed partial class RecordsService(
         }
         catch (DbUpdateException ex) when (ex.IsUniqueViolation())
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "The medical info was changed by someone else. Reload and try again.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "The medical info was changed by someone else. Reload and try again.",
+                "تم تعديل المعلومات الطبية من شخص آخر. أعد التحميل وحاول مرة أخرى.");
         }
 
         LogAccess(MedicalRecordResource.MedicalInfo, userId, MedicalRecordAction.Updated, familyMemberId: request.FamilyMemberId, patientUserId: userId);

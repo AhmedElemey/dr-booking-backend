@@ -237,7 +237,10 @@ public sealed class WaitingListService(
         var entry = await db.WaitingListEntries.FirstOrDefaultAsync(w => w.Id == id && doctorIds.Contains(w.DoctorId), ct) ?? throw ApiException.NotFound();
         if (entry.Status is not (WaitingListStatus.Waiting or WaitingListStatus.Notified))
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, $"The entry is already {entry.Status}.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                $"The entry is already {entry.Status}.",
+                $"حالة الطلب في قائمة الانتظار بالفعل: {entry.Status.InArabic()}.");
         }
 
         entry.Status = WaitingListStatus.Notified;

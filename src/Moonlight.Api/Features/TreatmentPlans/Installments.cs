@@ -140,7 +140,9 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         var installment = plan.Installments.FirstOrDefault(i => i.Id == installmentId) ?? throw ApiException.NotFound();
         if (installment.Payments.Count > 0 && request.AmountEgp is { } smaller && smaller < PaidOf(installment))
         {
-            throw ApiException.Unprocessable("amountEgp", "The amount cannot be less than what was already paid on this installment.");
+            throw ApiException.Unprocessable("amountEgp",
+                "The amount cannot be less than what was already paid on this installment.",
+                "لا يمكن أن يقل المبلغ عما دُفع بالفعل من هذا القسط.");
         }
 
         var before = AmountsOf(plan);
@@ -223,7 +225,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         var left = Math.Round(TotalOf(plan) - scheduled, 2, MidpointRounding.AwayFromZero);
         if (left <= 0)
         {
-            throw ApiException.Unprocessable("count", "Every part of this plan is already scheduled.");
+            throw ApiException.Unprocessable("count", "Every part of this plan is already scheduled.", "كل مبلغ هذه الخطة مقسّط بالفعل.");
         }
 
         var each = Math.Round(left / count, 2, MidpointRounding.AwayFromZero);
@@ -269,7 +271,9 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         var remaining = Math.Round(installment.AmountEgp - PaidOf(installment), 2, MidpointRounding.AwayFromZero);
         if (amount > remaining)
         {
-            throw ApiException.Unprocessable("amountEgp", $"This installment has {remaining:0.00} EGP left; record no more than that against it.");
+            throw ApiException.Unprocessable("amountEgp",
+                $"This installment has {remaining:0.00} EGP left; record no more than that against it.",
+                $"المتبقي على هذا القسط {remaining:0.00} جنيه، فلا يمكن تسجيل مبلغ أكبر منه.");
         }
 
         // The clinic's own day, not the server's: a payment taken at 23:30 UTC is already the next day in Cairo, and the
@@ -329,7 +333,7 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         var payment = installment.Payments.FirstOrDefault(p => p.Id == paymentId) ?? throw ApiException.NotFound();
         if (payment.Status == PlanPaymentStatus.Cancelled)
         {
-            throw ApiException.Unprocessable("paymentId", "This payment is already cancelled.");
+            throw ApiException.Unprocessable("paymentId", "This payment is already cancelled.", "هذه الدفعة ملغاة بالفعل.");
         }
 
         var reason = Clean(request.Reason);
@@ -413,7 +417,9 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         var total = TotalOf(plan);
         if (scheduled > total)
         {
-            throw ApiException.Unprocessable("amountEgp", $"The schedule would ask for {scheduled:0.00} EGP against a plan of {total:0.00} EGP.");
+            throw ApiException.Unprocessable("amountEgp",
+                $"The schedule would ask for {scheduled:0.00} EGP against a plan of {total:0.00} EGP.",
+                $"مجموع الأقساط سيصبح {scheduled:0.00} جنيه، وهو أكبر من إجمالي الخطة {total:0.00} جنيه.");
         }
     }
 
