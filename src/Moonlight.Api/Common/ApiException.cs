@@ -285,6 +285,12 @@ public static class ErrorCodes
     /// caller has nothing to correct, only to read the row that now exists, so this is a 409 and not a 500 (F12.1, Dec 23, 2026).
     /// </summary>
     public const string SubscriptionExists = "SUBSCRIPTION_EXISTS";
+
+    /// <summary>
+    /// A desk payment larger than the column can hold: the row could not be written and the caller got a 500 that said
+    /// nothing about the amount. Its own code so the desk is told the number, not that something broke (B26, Dec 24, 2026).
+    /// </summary>
+    public const string PaymentAmountTooLarge = "PAYMENT_AMOUNT_TOO_LARGE";
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
     public const string WebsiteDomainNotSet = "WEBSITE_DOMAIN_NOT_SET";
 
@@ -294,6 +300,7 @@ public static class ErrorCodes
     {
         [SubscriptionExists] = new(409, "This clinic already has a subscription", "لهذه العيادة باقة بالفعل.", "Another request created this clinic's subscription at the same moment. Read it back and change it instead of creating it again.", "أنشأ طلب آخر باقة هذه العيادة في اللحظة نفسها. أعد قراءتها وعدّلها بدلًا من إنشائها مرة أخرى."),
         [ValidationFailed] = new(400, "Validation failed", "فشل التحقق من البيانات", "One or more fields are invalid.", "بعض الحقول غير صحيحة."),
+        [PaymentAmountTooLarge] = new(400, "Amount too large", "المبلغ أكبر من الحد المسموح", "A single payment can be at most 1,000,000 EGP. Split the amount or check what was typed.", "لا يمكن أن يتجاوز مبلغ الدفعة الواحدة 1,000,000 جنيه. راجع المبلغ المدخل أو قسّمه على دفعات."),
         [OtpInvalid] = new(400, "Invalid code", "رمز غير صحيح", "The verification code is incorrect.", "رمز التحقق غير صحيح."),
         [OtpExpired] = new(400, "Code expired", "انتهت صلاحية الرمز", "The verification code has expired. Request a new one.", "انتهت صلاحية رمز التحقق. اطلب رمزا جديدا."),
         [Unauthorized] = new(401, "Unauthorized", "غير مصرح", "Authentication is required or the token has expired.", "المصادقة مطلوبة أو انتهت صلاحية الجلسة."),

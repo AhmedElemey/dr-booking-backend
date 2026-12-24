@@ -249,4 +249,20 @@ public class AdvanceTests(PostgresFixture db) : AppointmentTestBase(db)
         var doctorSession = await World.LoginAsync(await World.WithDbAsync(d => d.Users.FirstAsync(u => u.Id == doctor.UserId)));
         Assert.Equal(403, (await doctorSession.GetAsync(Route)).StatusCode);
     }
+
+    // An advance is cash out of the drawer on the day it is given, so the cash close counts it in money out and it
+    // carries the same one-million cap as every other amount there (Claude, Dec 24, 2026).
+    [Fact]
+    public async Task An_advance_above_the_money_cap_is_refused_and_the_cap_itself_is_given()
+    {
+        Set(FeatureKeys.TeamManagement, true);
+        var staffId = await NewStaffAsync(salary: 1_000_000m);
+
+        var over = await ClinicAdmin.PostAsync(Route, new { staffMemberId = staffId, amountEgp = 1_000_001m });
+        Assert.Equal(400, over.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", over.Code);
+
+        var atCap = await ClinicAdmin.PostAsync(Route, new { staffMemberId = staffId, amountEgp = 1_000_000m });
+        Assert.Equal(201, atCap.StatusCode);
+    }
 }

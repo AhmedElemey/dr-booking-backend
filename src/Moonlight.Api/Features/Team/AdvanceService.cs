@@ -15,7 +15,8 @@ namespace Moonlight.Api.Features.Team;
 /// </summary>
 public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, CurrentUser current, PermissionService permissions, TimeProvider clock)
 {
-    private const decimal MaxAmountEgp = 9_999_999_999.99m;
+    // The cash close counts an advance as money out of the drawer, so it carries the same cap as every other amount there.
+    private const decimal MaxAmountEgp = 1_000_000m;
 
     // Amounts in a sentence read the same whatever the request's culture is set to: two decimals at most, no separators.
     private static string Money(decimal amount) => amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);

@@ -536,7 +536,9 @@ public sealed class StaffService(MoonlightDbContext db, DashboardScope scope, Cu
     {
         errors.Require(salary >= 0, "monthlySalaryEgp", "monthlySalaryEgp cannot be negative.");
         errors.Require(decimal.Round(salary, 2) == salary, "monthlySalaryEgp", "monthlySalaryEgp has at most two decimals.");
-        errors.Require(salary <= 9_999_999_999.99m, "monthlySalaryEgp", "monthlySalaryEgp is too large.");
+        // A paid payslip writes its net as an expense without passing ExpenseService's own check, and the cash close
+        // reads it, so a mistyped salary would break the close the same way: it carries the same one-million cap (C5).
+        errors.Require(salary <= 1_000_000m, "monthlySalaryEgp", "monthlySalaryEgp is too large.");
     }
 
     private static string? NormalizedPhone(ValidationErrors errors, string? phone)

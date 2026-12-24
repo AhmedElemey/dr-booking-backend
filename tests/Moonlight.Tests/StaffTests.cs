@@ -329,4 +329,22 @@ public class StaffTests(PostgresFixture db) : AppointmentTestBase(db)
         // Ending before the hiring date is refused.
         Assert.Equal(400, (await ClinicAdmin.PostAsync($"{Route}/{id}/end", new { endedOn = "2025-12-01" })).StatusCode);
     }
+
+    // C5: a salary is paid out as a payslip's net, which the cash close counts as an expense, so the salary carries the
+    // same one-million cap as every other money amount there.
+    [Fact]
+    public async Task A_salary_above_the_money_cap_is_refused_and_the_cap_itself_is_kept()
+    {
+        Set(FeatureKeys.TeamManagement, true);
+
+        var over = await ClinicAdmin.PostAsync(Route, NewStaff(salary: 1_000_001m));
+        Assert.Equal(400, over.StatusCode);
+
+        var atTheCap = await ClinicAdmin.PostAsync(Route, NewStaff(salary: 1_000_000m));
+        Assert.Equal(201, atTheCap.StatusCode);
+        Assert.Equal(1_000_000m, atTheCap["monthlySalaryEgp"].GetDecimal());
+
+        // An edit is refused on the same rule.
+        Assert.Equal(400, (await ClinicAdmin.PutAsync($"{Route}/{atTheCap.Id}", new { monthlySalaryEgp = 1_000_001m })).StatusCode);
+    }
 }

@@ -446,4 +446,21 @@ public class PayslipTests(PostgresFixture db) : AppointmentTestBase(db)
         var doctorSession = await World.LoginAsync(await World.WithDbAsync(d => d.Users.FirstAsync(u => u.Id == doctor.UserId)));
         Assert.Equal(403, (await doctorSession.GetAsync(Route)).StatusCode);
     }
+
+    // A paid payslip is money out in the cash close, so a line on it carries the same one-million cap.
+    [Fact]
+    public async Task A_payslip_line_above_the_money_cap_is_refused_and_the_cap_itself_is_accepted()
+    {
+        Set(FeatureKeys.TeamManagement, true);
+        var staffId = await NewStaffAsync(salary: 3000m);
+        var today = ClinicToday(Now);
+        var payslipId = await DraftAsync(staffId, today.Year, today.Month);
+
+        var over = await ClinicAdmin.PostAsync($"{Route}/{payslipId}/lines", new { kind = "Bonus", amountEgp = 1_000_001m, reason = "extra shifts" });
+        Assert.Equal(400, over.StatusCode);
+        Assert.Equal("VALIDATION_FAILED", over.Code);
+
+        var atCap = await ClinicAdmin.PostAsync($"{Route}/{payslipId}/lines", new { kind = "Bonus", amountEgp = 1_000_000m, reason = "extra shifts" });
+        Assert.Equal(201, atCap.StatusCode);
+    }
 }
