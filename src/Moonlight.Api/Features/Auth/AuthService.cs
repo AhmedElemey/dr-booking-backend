@@ -163,7 +163,7 @@ public sealed class AuthService(
 
         if (!user.IsActive)
         {
-            throw new ApiException(ErrorCodes.Forbidden, "This account has been deactivated.");
+            throw new ApiException(ErrorCodes.Forbidden, "This account has been deactivated.", "تم تعطيل هذا الحساب.");
         }
 
         return (user, isNew);

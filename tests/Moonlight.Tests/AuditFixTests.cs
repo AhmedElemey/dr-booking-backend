@@ -238,7 +238,7 @@ public class MockProviderGuardTests(PostgresFixture db) : Phase2TestBase(db, new
 
         Assert.Equal(409, pay.StatusCode);
         Assert.Equal("PAYMENT_NOT_ALLOWED", pay.Code);
-        Assert.Contains("not configured", pay.Body.GetProperty("detail").GetString());
+        Assert.Contains("غير مُعدّ", pay.Body.GetProperty("detail").GetString());
         Assert.Equal(404, (await World.Anonymous().GetAsync($"/api/v1/payments/mock-checkout/{Guid.NewGuid()}")).StatusCode);
         var webhook = await World.Anonymous().PostAsync("/api/v1/payments/webhook/mock", new { providerRef = Guid.NewGuid().ToString(), success = true });
         Assert.Equal(404, webhook.StatusCode);

@@ -148,7 +148,10 @@ public sealed class InventoryService(
         };
         if (balance < 0)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, $"There are {item.Quantity} on the shelf, so {request.Quantity} cannot be taken out.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                $"There are {item.Quantity} on the shelf, so {request.Quantity} cannot be taken out.",
+                $"الكمية المتاحة في المخزون: {item.Quantity}، فلا يمكن صرف {request.Quantity}.");
         }
 
         var moved = request.Kind == InventoryMovementKind.Adjustment ? Math.Abs(balance - item.Quantity) : request.Quantity;

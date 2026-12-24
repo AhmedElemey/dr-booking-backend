@@ -303,7 +303,10 @@ public sealed class DoctorManagementService(
             || (edit.OffersVideo.Value is { } video && video != doctor.OffersVideo);
         if (refused)
         {
-            throw new ApiException(ErrorCodes.Forbidden, "A doctor may change his bio and his specialty. His fee and the rest of his profile are the clinic admin's.");
+            throw new ApiException(
+                ErrorCodes.Forbidden,
+                "A doctor may change his bio and his specialty. His fee and the rest of his profile are the clinic admin's.",
+                "يمكن للطبيب تعديل نبذته وتخصصه فقط. أما سعر الكشف وبقية الملف فيعدّلها مدير العيادة.");
         }
     }
 

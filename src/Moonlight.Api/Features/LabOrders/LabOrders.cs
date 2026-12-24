@@ -149,19 +149,19 @@ public sealed class LabOrderService(
         // A cancelled order is finished: bringing it back would rewrite what happened to the work.
         if (order.Status == LabOrderStatus.Cancelled && status != LabOrderStatus.Cancelled)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "A cancelled lab order stays cancelled.");
+            throw new ApiException(ErrorCodes.InvalidTransition, "A cancelled lab order stays cancelled.", "طلب المعمل الملغى يبقى ملغى.");
         }
 
         // Fitted is the end of the order: the work is in the patient's mouth, so nothing moves it again.
         if (order.Status == LabOrderStatus.Fitted && status != LabOrderStatus.Fitted)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "A fitted lab order stays fitted.");
+            throw new ApiException(ErrorCodes.InvalidTransition, "A fitted lab order stays fitted.", "طلب المعمل الذي تم تركيبه لا تتغير حالته.");
         }
 
         // The order only moves forward: Draft, Sent, Received, Fitted. A step back would rewrite the work's history.
         if (Rank(status) < Rank(order.Status))
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "A lab order only moves forward.");
+            throw new ApiException(ErrorCodes.InvalidTransition, "A lab order only moves forward.", "لا يمكن إرجاع طلب المعمل إلى حالة سابقة.");
         }
 
         order.Status = status;
@@ -197,7 +197,10 @@ public sealed class LabOrderService(
 
         if (await db.ClinicExpenses.AnyAsync(x => x.LabOrderId == order.Id, ct))
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "This order's cost is already in the clinic's expenses.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "This order's cost is already in the clinic's expenses.",
+                "تكلفة هذا الطلب مسجلة بالفعل في مصاريف العيادة.");
         }
 
         // The five categories a clinic starts with come first, the way the expenses screen seeds them.

@@ -85,7 +85,7 @@ public sealed class PaymentService(
     {
         if (provider is UnconfiguredPaymentProvider)
         {
-            throw new ApiException(ErrorCodes.PaymentNotAllowed, "Online payments are not configured.");
+            throw new ApiException(ErrorCodes.PaymentNotAllowed, "Online payments are not configured.", "الدفع الإلكتروني غير مُعدّ.");
         }
 
         new ValidationErrors().RequireText(request.ReturnUrl, "returnUrl", 500).ThrowIfAny();
@@ -465,20 +465,26 @@ public sealed class PaymentService(
         // Cash never reaches the provider, so it stays refundable with the online switch off; an online refund cannot.
         if (payment.Method == PaymentMethod.Online && !features.IsEnabled(FeatureKeys.OnlinePayments, payment.ClinicId))
         {
-            throw new ApiException(ErrorCodes.OnlineRefundDisabled, "Online payments are switched off for this clinic.");
+            throw new ApiException(
+                ErrorCodes.OnlineRefundDisabled,
+                "Online payments are switched off for this clinic.",
+                "الدفع الإلكتروني متوقف في هذه العيادة.");
         }
 
         // Claim first: only the request that moves Paid to Refunding talks to the provider.
         if (!await ClaimRefundAsync(paymentId, ct))
         {
             await db.Entry(payment).ReloadAsync(ct);
-            throw new ApiException(ErrorCodes.InvalidTransition, $"Only a Paid payment can be refunded (this one is {payment.Status}).");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                $"Only a Paid payment can be refunded (this one is {payment.Status}).",
+                $"لا يمكن استرداد إلا دفعة مدفوعة (حالة هذه الدفعة: {payment.Status.InArabic()}).");
         }
 
         var ok = await FinishRefundAsync(paymentId);
         if (!ok)
         {
-            throw new ApiException(ErrorCodes.ProviderError, "The provider did not accept the refund.");
+            throw new ApiException(ErrorCodes.ProviderError, "The provider did not accept the refund.", "لم يقبل مزود الدفع عملية الاسترداد.");
         }
 
         await db.Entry(payment).ReloadAsync(ct);
@@ -533,12 +539,18 @@ public sealed class PaymentService(
         // Only money the desk wrote down: the provider's money is refunded through the provider, whole.
         if (payment.Method == PaymentMethod.Online)
         {
-            throw new ApiException(ErrorCodes.OnlineRefundDisabled, "A partial refund is for a payment recorded at the desk; an online payment is refunded whole.");
+            throw new ApiException(
+                ErrorCodes.OnlineRefundDisabled,
+                "A partial refund is for a payment recorded at the desk; an online payment is refunded whole.",
+                "الاسترداد الجزئي متاح للدفعات المسجلة في العيادة فقط؛ أما الدفعة الإلكترونية فتُسترد كاملة.");
         }
 
         if (payment.Status != PaymentStatus.Paid)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, $"Only a paid payment can be partly refunded (this one is {payment.Status}).");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                $"Only a paid payment can be partly refunded (this one is {payment.Status}).",
+                $"لا يمكن استرداد جزء إلا من دفعة مدفوعة (حالة هذه الدفعة: {payment.Status.InArabic()}).");
         }
 
         var remainingOnPayment = payment.AmountEgp - payment.RefundedEgp;
@@ -776,7 +788,10 @@ public sealed class PaymentService(
     {
         if (!string.Equals(payment.Provider, provider.Name, StringComparison.OrdinalIgnoreCase))
         {
-            throw new ApiException(ErrorCodes.ProviderError, $"The payment was made with '{payment.Provider}', which is not the configured provider.");
+            throw new ApiException(
+                ErrorCodes.ProviderError,
+                $"The payment was made with '{payment.Provider}', which is not the configured provider.",
+                $"تمت هذه الدفعة عبر «{payment.Provider}»، وهو ليس مزود الدفع المُعدّ حاليًا.");
         }
 
         return await provider.RefundAsync(payment, ct);
@@ -833,7 +848,10 @@ public sealed class PaymentService(
 
         if (payment.Status is not (PaymentStatus.Paid or PaymentStatus.Refunding))
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, $"Only a recorded payment can be corrected (this one is {payment.Status}).");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                $"Only a recorded payment can be corrected (this one is {payment.Status}).",
+                $"لا يمكن تصحيح إلا دفعة مسجلة (حالة هذه الدفعة: {payment.Status.InArabic()}).");
         }
 
         var before = new { method = payment.Method.ToString(), transactionRef = payment.TransactionRef };

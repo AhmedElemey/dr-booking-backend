@@ -330,7 +330,7 @@ public sealed class PermissionService(MoonlightDbContext db, CurrentUser current
         if (!Enum.TryParse<UserRole>(role, ignoreCase: true, out var parsed)
             || parsed is not (UserRole.Doctor or UserRole.ClinicStaff))
         {
-            throw ApiException.Unprocessable("role", "Role must be Doctor or ClinicStaff.");
+            throw ApiException.Unprocessable("role", "Role must be Doctor or ClinicStaff.", "يجب أن يكون الدور طبيبًا أو موظف عيادة.");
         }
 
         return parsed;
@@ -340,7 +340,7 @@ public sealed class PermissionService(MoonlightDbContext db, CurrentUser current
     {
         if (!PermissionCatalog.IsKnown(key))
         {
-            throw ApiException.Unprocessable("permissions", $"Unknown permission '{key}'.");
+            throw ApiException.Unprocessable("permissions", $"Unknown permission '{key}'.", $"صلاحية غير معروفة: «{key}».");
         }
     }
 
@@ -356,7 +356,9 @@ public sealed class PermissionService(MoonlightDbContext db, CurrentUser current
         var definition = PermissionCatalog.Find(key);
         if (definition is { DoctorOnly: true } && role != UserRole.Doctor)
         {
-            throw ApiException.Unprocessable("permissions", $"'{key}' can only be given to a doctor.");
+            throw ApiException.Unprocessable("permissions",
+                $"'{key}' can only be given to a doctor.",
+                $"لا يمكن منح صلاحية «{definition.NameAr}» إلا لطبيب.");
         }
     }
 }

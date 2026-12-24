@@ -218,7 +218,9 @@ public sealed class TreatmentPlanService(MoonlightDbContext db, CurrentUser curr
         var plan = await LoadEditableAsync(id, ct);
         if (plan.Status != TreatmentPlanStatus.Draft)
         {
-            throw ApiException.Unprocessable("status", "Only a draft plan can be deleted. Cancel the plan instead.");
+            throw ApiException.Unprocessable("status",
+                "Only a draft plan can be deleted. Cancel the plan instead.",
+                "لا يمكن حذف إلا الخطة المسودة. ألغِ الخطة بدلًا من حذفها.");
         }
 
         // Any payment row on the plan, whatever its state: a cancelled payment is still a row the clinic keeps, and the

@@ -58,7 +58,8 @@ public sealed class ClinicLinkService(DashboardScope scope, ClinicConfig platfor
         {
             throw new ApiException(
                 ErrorCodes.WebsiteDomainNotSet,
-                "The website's own domain is not set for this deployment yet, so a printed link would not work.");
+                "The website's own domain is not set for this deployment yet, so a printed link would not work.",
+                "لم يُضبط نطاق الموقع لهذه النسخة بعد، لذلك لن يعمل الرابط المطبوع.");
         }
 
         return $"https://{domain}/c/{Uri.EscapeDataString(clinic.Slug)}";

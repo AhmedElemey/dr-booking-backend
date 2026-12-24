@@ -157,12 +157,15 @@ public sealed class ExpenseService(
 
         if (expense.Status != ExpenseStatus.Recorded)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "This expense is already voided.");
+            throw new ApiException(ErrorCodes.InvalidTransition, "This expense is already voided.", "هذا المصروف ملغى بالفعل.");
         }
 
         if (expense.PayslipId is not null)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "This expense belongs to a payslip: reopen the payslip instead.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "This expense belongs to a payslip: reopen the payslip instead.",
+                "هذا المصروف تابع لكشف مرتب. أعد فتح كشف المرتب بدلًا من ذلك.");
         }
 
         var category = await db.ClinicExpenseCategories.FirstAsync(c => c.Id == expense.CategoryId, ct);
@@ -190,7 +193,7 @@ public sealed class ExpenseService(
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "This expense is already voided.");
+            throw new ApiException(ErrorCodes.InvalidTransition, "This expense is already voided.", "هذا المصروف ملغى بالفعل.");
         }
 
         return (await ToDtosAsync([expense], ct))[0];
@@ -429,12 +432,18 @@ public sealed class ExpenseService(
         var expense = await RequireExpenseAsync(id, ct);
         if (expense.Status != ExpenseStatus.Recorded)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "This expense is voided: its receipt is not changed.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "This expense is voided: its receipt is not changed.",
+                "هذا المصروف ملغى، فلا يمكن تغيير إيصاله.");
         }
 
         if (expense.PayslipId is not null)
         {
-            throw new ApiException(ErrorCodes.InvalidTransition, "This expense belongs to a payslip: its receipt is not attached here.");
+            throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "This expense belongs to a payslip: its receipt is not attached here.",
+                "هذا المصروف تابع لكشف مرتب، فلا يمكن إرفاق إيصاله هنا.");
         }
 
         if (file is null || file.Length == 0)

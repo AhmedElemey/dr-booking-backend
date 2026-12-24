@@ -241,7 +241,10 @@ public sealed class PatientBlockService(
         await RequireClinicPatientAsync(patientUserId, ct);
         var block = await db.PatientClinicBlocks
             .FirstOrDefaultAsync(b => b.ClinicId == clinicId && b.PatientUserId == patientUserId && b.IsActive, ct)
-            ?? throw new ApiException(ErrorCodes.InvalidTransition, "This patient is not blocked at this clinic.");
+            ?? throw new ApiException(
+                ErrorCodes.InvalidTransition,
+                "This patient is not blocked at this clinic.",
+                "هذا المريض غير محظور في هذه العيادة.");
 
         var now = Now;
         block.IsActive = false;

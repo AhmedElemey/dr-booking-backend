@@ -31,7 +31,7 @@ public sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
     {
         if (FailRevoke)
         {
-            throw new ApiException(ErrorCodes.CalendarExchangeFailed, "Google did not confirm the revocation.") { StatusOverride = 502 };
+            throw new ApiException(ErrorCodes.CalendarExchangeFailed, "Google did not confirm the revocation.", "لم تؤكد Google إلغاء الربط.") { StatusOverride = 502 };
         }
 
         Revoked.Add(refreshToken);
@@ -141,7 +141,7 @@ public sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
 
         if (FailWrites)
         {
-            throw new ApiException(ErrorCodes.CalendarSyncFailed, "Google did not accept the calendar write.") { StatusOverride = 502 };
+            throw new ApiException(ErrorCodes.CalendarSyncFailed, "Google did not accept the calendar write.", "لم تقبل Google الكتابة في التقويم.") { StatusOverride = 502 };
         }
     }
 
@@ -152,7 +152,10 @@ public sealed class FakeGoogleCalendarClient : IGoogleCalendarClient
         LastRedirectUri = redirectUri;
         if (Fail)
         {
-            throw new ApiException(ErrorCodes.CalendarExchangeFailed, "Google refused this connection. Start it again from the doctor's page.")
+            throw new ApiException(
+                ErrorCodes.CalendarExchangeFailed,
+                "Google refused this connection. Start it again from the doctor's page.",
+                "رفضت Google هذا الربط. ابدأه مرة أخرى من صفحة الطبيب.")
             {
                 StatusOverride = 502,
             };

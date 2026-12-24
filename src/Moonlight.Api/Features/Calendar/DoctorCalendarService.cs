@@ -67,7 +67,8 @@ public sealed class DoctorCalendarService(
         {
             throw new ApiException(
                 ErrorCodes.CalendarNotConfigured,
-                "The doctor's calendar is not set up on this server yet: Calendar:ClientId, Calendar:ClientSecret and Calendar:RedirectUri have to be set.")
+                "The doctor's calendar is not set up on this server yet: Calendar:ClientId, Calendar:ClientSecret and Calendar:RedirectUri have to be set.",
+                "لم يُعدّ تقويم الطبيب على هذا الخادم بعد: يجب ضبط Calendar:ClientId وCalendar:ClientSecret وCalendar:RedirectUri.")
             {
                 StatusOverride = 409,
             };
@@ -103,7 +104,10 @@ public sealed class DoctorCalendarService(
     {
         if (!TryReadState(state, out var started) || started is null)
         {
-            throw new ApiException(ErrorCodes.Forbidden, "This connection link is not one this server issued, or it has expired. Start again from the doctor's page.");
+            throw new ApiException(
+                ErrorCodes.Forbidden,
+                "This connection link is not one this server issued, or it has expired. Start again from the doctor's page.",
+                "رابط الربط هذا لم يصدر من هذا الخادم، أو انتهت صلاحيته. ابدأ مرة أخرى من صفحة الطبيب.");
         }
 
         features.Require(FeatureKeys.DoctorCalendarSync, started.ClinicId);
@@ -121,7 +125,11 @@ public sealed class DoctorCalendarService(
         var settings = options.Value;
         if (!settings.IsConfigured)
         {
-            throw new ApiException(ErrorCodes.CalendarNotConfigured, "The doctor's calendar is not set up on this server yet.") { StatusOverride = 409 };
+            throw new ApiException(
+                ErrorCodes.CalendarNotConfigured,
+                "The doctor's calendar is not set up on this server yet.",
+                "لم يُعدّ تقويم الطبيب على هذا الخادم بعد.")
+            { StatusOverride = 409 };
         }
 
         // Google refused the code (an expired one, or a redirect that does not match): nothing is stored, and the

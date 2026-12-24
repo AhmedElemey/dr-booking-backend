@@ -32,7 +32,9 @@ public sealed class FamilyService(MoonlightDbContext db, CurrentUser current, Ti
         var owner = current.Id;
         if (await db.FamilyMembers.CountAsync(f => f.OwnerUserId == owner && f.DeletedAt == null, ct) >= FamilyMember.MaxPerOwner)
         {
-            throw ApiException.Unprocessable("fullName", $"You can add at most {FamilyMember.MaxPerOwner} family members.");
+            throw ApiException.Unprocessable("fullName",
+                $"You can add at most {FamilyMember.MaxPerOwner} family members.",
+                $"يمكنك إضافة {FamilyMember.MaxPerOwner} من أفراد العائلة على الأكثر.");
         }
 
         var member = new FamilyMember { OwnerUserId = owner, FullName = "", CreatedAt = clock.GetUtcNow().UtcDateTime };
