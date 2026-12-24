@@ -27,7 +27,9 @@ public sealed class ExpenseService(
     IOptions<StorageOptions> storageOptions,
     TimeProvider clock)
 {
-    private const decimal MaxAmountEgp = 9_999_999_999.99m;
+    // The cash close stores the day's expenses in numeric(10,2), so one legal expense above a million could break the
+    // close the same way a payment did. The platform's one money cap applies here too (C5, Dec 24, 2026).
+    private const decimal MaxAmountEgp = 1_000_000m;
 
     /// <summary>A receipt is a photo or a scan of a paper: the same 10 MB the patient files allow.</summary>
     public const int MaxReceiptBytes = 10 * 1024 * 1024;
