@@ -77,7 +77,16 @@ public static class PatientImportFile
             cells = ReadCsv(bytes);
         }
 
-        return ToRows(cells);
+        var rows = ToRows(cells);
+
+        // A header with nothing under it, or a file of blank lines, is not a list: it used to come back as an empty
+        // preview, and the final import answered saved:true and wrote an audit row for nothing (D6, Dec 24, 2026).
+        if (rows.Count == 0)
+        {
+            throw new ApiException(ErrorCodes.PatientImportFileEmpty);
+        }
+
+        return rows;
     }
 
     private static bool LooksLikePdf(byte[] bytes) =>
@@ -112,6 +121,13 @@ public static class PatientImportFile
         for (var i = start; i < lines.Count; i++)
         {
             var line = lines[i];
+            // A blank line in the middle of a list is not a patient: it is skipped rather than counted as an invalid row,
+            // so a file of blank lines ends up with no rows at all and is refused as empty.
+            if (line.All(string.IsNullOrWhiteSpace))
+            {
+                continue;
+            }
+
             rows.Add(new ImportRow(
                 i + 1,
                 nameColumn < line.Length ? line[nameColumn].Trim() : "",
