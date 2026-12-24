@@ -68,6 +68,13 @@ public sealed class PatientPaymentService(
         errors.Require(reference is null || reference.Length <= 60, "transactionRef", "transactionRef must be at most 60 characters.");
         errors.ThrowIfAny();
 
+        // The cap is checked here, before the patient, the lock or any row: a bigger amount cannot be stored, and letting
+        // it reach the database answered a plain typing mistake with a 500 (B26, Dec 24, 2026).
+        if (amount > Payment.MaxAmountEgp)
+        {
+            throw new ApiException(ErrorCodes.PaymentAmountTooLarge);
+        }
+
         var clinicId = scope.ClinicId;
         if (!await scope.Appointments().AnyAsync(a => a.PatientUserId == userId, ct))
         {
