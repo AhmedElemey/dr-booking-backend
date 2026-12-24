@@ -62,8 +62,10 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
         return await World.BookAsync(patient, slot);
     }
 
+    // The appointment is the whole key here, not the clinic: the two-clinic test asks about a row another clinic owns,
+    // and this class runs on a database of its own, so there is no other test's row to find.
     private Task<List<DoctorCalendarOutbox>> OutboxAsync(Guid appointmentId) =>
-        World.WithDbAsync(d => d.DoctorCalendarOutbox.AsNoTracking()
+        World.WithDbAsync(d => d.DoctorCalendarOutbox.IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.AppointmentId == appointmentId)
             .OrderBy(r => r.CreatedAt)
             .ToListAsync());
@@ -293,10 +295,24 @@ public class DoctorCalendarPusherTests(PostgresFixture db) : Phase2TestBase(db, 
         var otherPatient = await World.NewPatientAsync();
         var theirs = await World.BookAsync(otherPatient, otherSlot);
 
-        // The platform default is off; one clinic is switched on through the console's own override. It is set last,
-        // because the cache reloads from the database when the host starts and would drop it.
-        Factory.Services.GetRequiredService<ClinicFeatureOverrides>()
-            .SetLocal(Clinic.Id, new Dictionary<string, bool> { [FeatureKeys.DoctorCalendarSync] = true });
+        // The platform default is off; one clinic is switched on the way the console does it: an override row in the
+        // database, then the cache the pusher reads reloaded from it. A SetLocal alone would be dropped by the next
+        // refresh, which reads the database and finds no row.
+        var overrides = Factory.Services.GetRequiredService<ClinicFeatureOverrides>();
+        await World.WithDbAsync(async d =>
+        {
+            d.ClinicFeatureOverrides.Add(new ClinicFeatureOverride
+            {
+                ClinicId = Clinic.Id,
+                Key = FeatureKeys.DoctorCalendarSync,
+                Enabled = true,
+                UpdatedAt = Now,
+            });
+            await d.SaveChangesAsync();
+            return 0;
+        });
+        await overrides.RefreshAsync();
+        Assert.True(overrides.Get(Clinic.Id, FeatureKeys.DoctorCalendarSync) == true);
 
         Assert.Equal(1, await Pusher.RunOnceAsync(default));
 
