@@ -336,7 +336,7 @@ public class PatientImportTests(PostgresFixture db) : Phase2TestBase(db)
         var (status, text) = await PostFileAsync(ClinicAdmin, Preview, pdf, "patients.csv");
 
         Assert.Equal(400, status);
-        Assert.Equal("PATIENT_IMPORT_FILE_NOT_A_LIST", Parse(text).GetProperty("code").GetString());
+        Assert.Equal("PATIENT_IMPORT_FILE_UNREADABLE", Parse(text).GetProperty("code").GetString());
         Assert.Equal(0, await RosterCountAsync());
     }
 }
