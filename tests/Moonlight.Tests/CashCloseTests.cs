@@ -268,4 +268,21 @@ public class CashCloseTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, history.StatusCode);
         Assert.Equal(1, history.Body.GetArrayLength());
     }
+
+    // C5: the counted cash column is numeric(10,2), so one count above the platform's money cap used to break the close
+    // with a 500. A million is still a count the desk can close on.
+    [Fact]
+    public async Task A_counted_cash_above_the_money_cap_is_refused_and_the_cap_itself_closes()
+    {
+        Enable(FeatureKeys.CashClose);
+        var day = ClinicDay;
+        await SeedDayAsync(day, cash: 500m, refund: 0m, instaPay: 0m);
+
+        var over = await ClinicAdmin.PostAsync(Url, new { businessDate = Day(day), countedCashEgp = 1_000_001m });
+        Assert.Equal(400, over.StatusCode);
+
+        var atTheCap = await ClinicAdmin.PostAsync(Url, new { businessDate = Day(day), countedCashEgp = 1_000_000m });
+        Assert.Equal(201, atTheCap.StatusCode);
+        Assert.Equal(1_000_000m, atTheCap["countedCashEgp"].GetDecimal());
+    }
 }
