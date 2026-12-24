@@ -290,4 +290,49 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(409, refused.StatusCode);
         Assert.Equal("INVALID_TRANSITION", refused.Code);
     }
+
+    // B25: an installment added with no date of its own is due on the clinic's day, not UTC's. This class runs at Cairo
+    // noon; this test moves the clock to 00:30 Cairo, the two hours where UTC is still on the day before, so a schedule
+    // that took UTC's day would date the row yesterday and it would read as already due.
+    [Fact]
+    public async Task An_installment_with_no_date_of_its_own_is_due_on_the_clinics_day()
+    {
+        Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
+        var (_, _, planId) = await PlanAsync(priceEgp: 3000m);
+
+        PinClockToHalfPastMidnightInCairo();
+
+        var added = await DoctorSession.PostAsync(Installments(planId), new { installments = new object[] { new { amountEgp = 1000 } } });
+        Assert.Equal(200, added.StatusCode);
+
+        var dueOn = added["installments"][0].GetProperty("dueOn").GetString();
+        Assert.Equal(Today(Now).ToString("yyyy-MM-dd"), dueOn);
+        // UTC is still on the day before at 00:30 Cairo, so this cannot pass by taking either date.
+        Assert.NotEqual(Now.ToString("yyyy-MM-dd"), dueOn);
+    }
+
+    /// <summary>Moves the clock to 00:30 Cairo: the two hours where UTC is still on the day before the clinic's.</summary>
+    private void PinClockToHalfPastMidnightInCairo()
+    {
+        var cairoNow = TimeZoneInfo.ConvertTime(Factory.Clock.UtcNow, Cairo);
+        var halfPastMidnight = new DateTime(cairoNow.Year, cairoNow.Month, cairoNow.Day, 0, 30, 0, DateTimeKind.Unspecified);
+        Factory.Clock.Set(new DateTimeOffset(halfPastMidnight, Cairo.GetUtcOffset(halfPastMidnight)));
+    }
+
+    // B25, the split path: a split with no first due date starts on the clinic's day, not UTC's.
+    [Fact]
+    public async Task A_split_with_no_first_due_date_starts_on_the_clinics_day()
+    {
+        Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments);
+        var (_, _, planId) = await PlanAsync(priceEgp: 3000m);
+        PinClockToHalfPastMidnightInCairo();
+
+        var split = await DoctorSession.PostAsync($"{Installments(planId)}/split", new { count = 3, everyDays = 30 });
+        Assert.Equal(200, split.StatusCode);
+
+        var firstDueOn = split["installments"][0].GetProperty("dueOn").GetString();
+        Assert.Equal(Today(Now).ToString("yyyy-MM-dd"), firstDueOn);
+        // UTC is still on the day before at 00:30 Cairo, so this cannot pass by taking either date.
+        Assert.NotEqual(Now.ToString("yyyy-MM-dd"), firstDueOn);
+    }
 }
