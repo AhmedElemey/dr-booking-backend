@@ -72,7 +72,9 @@ public sealed class PatientPaymentService(
         // it reach the database answered a plain typing mistake with a 500 (B26, Dec 24, 2026).
         if (amount > Payment.MaxAmountEgp)
         {
-            throw new ApiException(ErrorCodes.PaymentAmountTooLarge);
+            throw new ApiException(
+                ErrorCodes.PaymentAmountTooLarge,
+                errors: new Dictionary<string, string[]> { ["amountEgp"] = ["amountEgp must be at most 1000000."] });
         }
 
         var clinicId = scope.ClinicId;
