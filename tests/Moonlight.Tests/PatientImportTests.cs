@@ -396,7 +396,7 @@ public class PatientImportTests(PostgresFixture db) : Phase2TestBase(db)
         var (status, text) = await PostCsvAsync(ClinicAdmin, Preview, "name,phone\nليلى,\n");
 
         Assert.Equal(200, status);
-        Assert.Equal(["Invalid"], States(text));
+        Assert.Equal(["invalid"], States(text));
         Assert.Equal(0, await RosterCountAsync());
     }
 }
