@@ -7,6 +7,19 @@ namespace Moonlight.Tests;
 // read off the rows, never typed in by hand.
 public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
 {
+    // The revenue report counts money by the clinic's own day, and the desk's payments are stamped with the clock. A run
+    // that starts in the two hours between the clinic's midnight and UTC's would ask for UTC's day and read an empty
+    // report, so the clock is pinned to Cairo noon and the test's day is the clinic's day whatever hour CI runs at.
+    protected override DateTimeOffset? PinnedNow
+    {
+        get
+        {
+            var cairoNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Cairo);
+            var noon = new DateTime(cairoNow.Year, cairoNow.Month, cairoNow.Day, 12, 0, 0, DateTimeKind.Unspecified);
+            return new DateTimeOffset(noon, Cairo.GetUtcOffset(noon));
+        }
+    }
+
     private async Task<(Session Patient, Guid UserId, Guid PlanId)> PlanAsync(decimal priceEgp = 3000m, int quantity = 1, int daysAhead = 2)
     {
         var procedure = await ClinicAdmin.PostAsync("/api/v1/dashboard/procedures", new { nameAr = "تاج", nameEn = "Crown", priceEgp });
@@ -120,7 +133,7 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal("W-77", row.GetProperty("referenceNumber").GetString());
 
         // A cancelled payment is money that is not in hand, and the report says so.
-        var today = DateOnly.FromDateTime(Now).ToString("yyyy-MM-dd");
+        var today = Today(Now).ToString("yyyy-MM-dd");
         var revenue = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}");
         Assert.Equal(200, revenue.StatusCode);
         Assert.Equal(0m, revenue["totals"].GetProperty("planWalletEgp").GetDecimal());
@@ -131,13 +144,13 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
     {
         Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments, FeatureKeys.Reports);
         var (_, _, planId) = await PlanAsync(priceEgp: 3000m);
-        var split = await DoctorSession.PostAsync($"{Installments(planId)}/split", new { count = 2, everyDays = 30, firstDueOn = DateOnly.FromDateTime(Now).ToString("yyyy-MM-dd") });
+        var split = await DoctorSession.PostAsync($"{Installments(planId)}/split", new { count = 2, everyDays = 30, firstDueOn = Today(Now).ToString("yyyy-MM-dd") });
         var first = split["installments"][0].GetProperty("id").GetGuid();
         var second = split["installments"][1].GetProperty("id").GetGuid();
         Assert.Equal(200, (await Staff.PostAsync($"{Installments(planId)}/{first}/payments", new { amountEgp = 500, method = "Cash" })).StatusCode);
         Assert.Equal(200, (await Staff.PostAsync($"{Installments(planId)}/{second}/payments", new { amountEgp = 300, method = "InstaPay", referenceNumber = "TRX-1" })).StatusCode);
 
-        var today = DateOnly.FromDateTime(Now).ToString("yyyy-MM-dd");
+        var today = Today(Now).ToString("yyyy-MM-dd");
         var revenue = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}");
         Assert.Equal(200, revenue.StatusCode);
         var totals = revenue["totals"];
@@ -174,7 +187,7 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db)
     {
         Enable(FeatureKeys.DentalPlans, FeatureKeys.DentalInstallments, FeatureKeys.Reports);
         var (_, userId, planId) = await PlanAsync(priceEgp: 1000m);
-        var today = DateOnly.FromDateTime(Now).ToString("yyyy-MM-dd");
+        var today = Today(Now).ToString("yyyy-MM-dd");
         var mine = await DoctorSession.GetAsync($"/api/v1/dashboard/treatment-plans/{planId}");
         var myDoctorId = mine["doctorId"].GetGuid();
 

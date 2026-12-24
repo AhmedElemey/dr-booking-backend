@@ -36,8 +36,14 @@ public class RevenueUnattributedTests(PostgresFixture db) : Phase2TestBase(db)
             await d.SaveChangesAsync();
         });
 
-        var today = Today(Now).ToString("yyyy-MM-dd");
-        var revenue = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}");
+        var today = Today(Now);
+        // The visit is two hours out, so late at night it lands on the next clinic-local day. The report has to cover the
+        // day the visit is on, or its by-doctor table holds no visit at all and the doctor's row is missing from it.
+        var visitDay = await LocalDateOfAsync(slot);
+        // Both days go in as the API's own yyyy-MM-dd, never as a date the machine formats for us.
+        var from = today.ToString("yyyy-MM-dd");
+        var to = (visitDay > today ? visitDay : today).ToString("yyyy-MM-dd");
+        var revenue = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={from}&to={to}");
         Assert.Equal(200, revenue.StatusCode);
         var totals = revenue["totals"];
         Assert.Equal(700m, totals.GetProperty("collectedEgp").GetDecimal());
@@ -54,9 +60,11 @@ public class RevenueUnattributedTests(PostgresFixture db) : Phase2TestBase(db)
             totals.GetProperty("collectedEgp").GetDecimal(),
             rows.Sum(r => r.GetProperty("collectedEgp").GetDecimal()));
 
-        // Filtered to one doctor, the money with no doctor is nobody's row.
+        // Filtered to one doctor, the money with no doctor is nobody's row. The same two days as above, so the visit the
+        // doctor's row comes from is in range here too and the empty row is a real answer, not an empty report.
         var doctorId = rows.Single(r => r.GetProperty("doctorId").ValueKind == JsonValueKind.String).GetProperty("doctorId").GetGuid();
-        var mine = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={today}&to={today}&doctorId={doctorId}");
+        var mine = await ClinicAdmin.GetAsync($"/api/v1/dashboard/reports/revenue?from={from}&to={to}&doctorId={doctorId}");
+        Assert.Equal(200, mine.StatusCode);
         Assert.DoesNotContain(mine["byDoctor"].EnumerateArray(), r => r.GetProperty("doctorId").ValueKind == JsonValueKind.Null);
     }
 }
