@@ -205,6 +205,13 @@ public enum AppointmentPaymentStatus
 
 public class Payment
 {
+    /// <summary>
+    /// The most one payment can carry. The column holds two more digits, and a request past this came back as a 500 that
+    /// told the desk nothing, so the cap is checked in the service before the row is written (B26, Dec 24, 2026: the
+    /// owner's own number).
+    /// </summary>
+    public const decimal MaxAmountEgp = 1_000_000m;
+
     public Guid Id { get; set; } = Guid.NewGuid();
 
     // The clinic this row belongs to: the query filter reads it, so no query can see another clinic's rows.
