@@ -60,7 +60,7 @@ public static class PatientImportFile
         // rows and a 200. The signature is checked before anything is read (B26, Dec 24, 2026).
         if (LooksLikePdf(bytes))
         {
-            throw new ApiException(ErrorCodes.PatientImportFileNotAList);
+            throw new ApiException(ErrorCodes.PatientImportFileUnreadable);
         }
 
         List<string[]> cells;
