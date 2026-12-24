@@ -128,7 +128,8 @@ public sealed class DoctorCalendarService(
             throw new ApiException(
                 ErrorCodes.CalendarNotConfigured,
                 "The doctor's calendar is not set up on this server yet.",
-                "لم يُعدّ تقويم الطبيب على هذا الخادم بعد.") { StatusOverride = 409 };
+                "لم يُعدّ تقويم الطبيب على هذا الخادم بعد.")
+            { StatusOverride = 409 };
         }
 
         // Google refused the code (an expired one, or a redirect that does not match): nothing is stored, and the
