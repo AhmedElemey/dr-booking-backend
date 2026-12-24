@@ -69,7 +69,7 @@ public static class PermissionCatalog
         // the admin always does, so a clinic that never opens the permissions screen sees exactly what it sees today;
         // the server withholds the number itself, the screen does not hide it.
         new(PermissionKeys.PatientsPhone, "patients", "عرض رقم المريض", "View the patient's number",
-            "عرض رقم تليفون المريض وزرار تذكير الواتساب.", "See the patient's phone number and the WhatsApp reminder button.", true, true),
+            "عرض رقم هاتف المريض وزر تذكير واتساب.", "See the patient's phone number and the WhatsApp reminder button.", true, true),
         new(PermissionKeys.MedicalInfoEdit, "records", "تعديل البيانات الطبية", "Edit medical info",
             "حفظ فصيلة الدم والحساسية والحالات المزمنة في ملف المريض.", "Save blood type, allergies and chronic conditions on the patient's file.", true, true),
         new(PermissionKeys.RecordsWrite, "records", "كتابة سجل طبي", "Write record entries",
@@ -79,8 +79,8 @@ public static class PermissionCatalog
             // else (Ahmed, Dec 19, 2026): reception never writes in the medical file.
             AdminHas: false,
             DoctorOnly: true),
-        new(PermissionKeys.AccessLogView, "records", "سجل الوصول للملفات", "Read the access log",
-            "عرض مين فتح الملف الطبي وامتى.", "See who opened the medical file, and when.", false, false),
+        new(PermissionKeys.AccessLogView, "records", "سجل الاطلاع على الملف الطبي", "Read the access log",
+            "عرض من فتح الملف الطبي ومتى.", "See who opened the medical file, and when.", false, false),
         new(PermissionKeys.ChartView, "chart", "عرض مخطط الأسنان", "View the dental chart",
             "فتح مخطط الأسنان.", "Open the dental chart.", true, true),
         // The chart is part of the patient's medical record, so recording a tooth is the doctor's own work, the same
@@ -93,11 +93,11 @@ public static class PermissionCatalog
         new(PermissionKeys.PaymentsView, "payments", "عرض المدفوعات", "View payments",
             "فتح قائمة المدفوعات.", "Open the payments list.", true, true),
         new(PermissionKeys.PaymentsRecord, "payments", "تسجيل دفعة", "Record a payment",
-            "تسجيل إن المريض دفع، كاش أو إنستاباي أو محفظة.", "Record that a patient paid, in cash, by InstaPay or by wallet.", true, true),
+            "تسجيل أن المريض دفع نقدًا أو عبر إنستاباي أو بمحفظة.", "Record that a patient paid, in cash, by InstaPay or by wallet.", true, true),
         new(PermissionKeys.PaymentsRefund, "payments", "رد مبلغ", "Refund a payment",
-            "رد فلوس لمريض.", "Give a patient money back.", false, false),
+            "رد مبلغ إلى المريض.", "Give a patient money back.", false, false),
         new(PermissionKeys.ExpensesView, "expenses", "عرض المصاريف", "View expenses",
-            "فتح المصاريف وتقرير الفلوس الخارجة.", "Open the expenses and the money-out report.", false, false),
+            "فتح المصاريف وتقرير الخارج من العيادة.", "Open the expenses and the money-out report.", false, false),
         new(PermissionKeys.ExpensesEdit, "expenses", "تسجيل مصروف", "Record an expense",
             "تسجيل مصروف وإلغاؤه.", "Record an expense, and void one.", false, false),
         new(PermissionKeys.ReportsBookings, "reports", "تقرير الحجوزات", "Bookings report",
@@ -121,11 +121,11 @@ public static class PermissionCatalog
         new(PermissionKeys.InventoryView, "inventory", "عرض المخزون", "View the stock",
             "فتح المخزون وحركته.", "Open the stock and its movements.", true, true),
         new(PermissionKeys.InventoryEdit, "inventory", "إدارة المخزون", "Manage the stock",
-            "إضافة صنف وتعديله وصرف منه وتسجيل حركة.", "Add an item, change it, take from it and record a movement.", true, true),
+            "إضافة صنف وتعديله والصرف منه وتسجيل حركة.", "Add an item, change it, take from it and record a movement.", true, true),
         // Closing the day's cash box. Nobody holds it by default: the owner hands it to whoever counts the drawer, so a
         // receptionist can close a day without being made the clinic admin (Ahmed, Dec 22, 2026).
-        new(PermissionKeys.FinanceCashClose, "finance", "تقفيل الكاش", "Close the cash box",
-            "عدّ كاش الدرج في آخر اليوم وتقفيله، ومقارنته بالمطلوب من النظام.",
+        new(PermissionKeys.FinanceCashClose, "finance", "إغلاق صندوق اليوم", "Close the cash box",
+            "عدّ النقد في الدرج في نهاية اليوم وإغلاق الصندوق، ومقارنته بما توقعه النظام.",
             "Count the drawer at the end of the day, close it, and compare it with what the system expected.", false, false),
     ];
 

@@ -73,7 +73,7 @@ public sealed class NotificationService(
                 english ? "Refund issued" : "تم استرداد مبلغ",
                 english
                     ? $"{amount} EGP of your payment at {clinicName} was given back. Contact the clinic if you have a question."
-                    : $"تم استرداد {amount} جنيه من دفعتك في {clinicName}. لو عندك سؤال تواصل مع العيادة.",
+                    : $"تم استرداد {amount} جنيه من دفعتك في {clinicName}. إذا كان لديك سؤال، فتواصل مع العيادة.",
                 new Dictionary<string, string>
                 {
                     ["type"] = "payment.refunded",
