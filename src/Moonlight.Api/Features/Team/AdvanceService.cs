@@ -105,7 +105,7 @@ public sealed class AdvanceService(MoonlightDbContext db, DashboardScope scope, 
             throw new ApiException(
                 ErrorCodes.AdvanceExceedsSalary,
                 detail: lang.Pick(
-                    $"السلفة {Money(amount)} جنيه أكبر من المرتب الشهري {Money(staff.MonthlySalaryEgp)} جنيه. قلّل المبلغ، أو عدّل المرتب الأول.",
+                    $"السلفة {Money(amount)} جنيه أكبر من المرتب الشهري {Money(staff.MonthlySalaryEgp)} جنيه. قلّل المبلغ، أو عدّل المرتب أولًا.",
                     $"The advance ({Money(amount)} EGP) is more than the monthly salary ({Money(staff.MonthlySalaryEgp)} EGP). Lower the amount, or update the salary first."),
                 extensions: new Dictionary<string, object?>
                 {
