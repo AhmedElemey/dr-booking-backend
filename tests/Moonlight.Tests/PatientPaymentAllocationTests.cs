@@ -280,8 +280,9 @@ public class PatientPaymentAllocationTests(PostgresFixture db) : Phase2TestBase(
         Assert.Equal(-700m, row.GetProperty("remainingEgp").GetDecimal());
     }
 
-    // B26: the amount column cannot hold more than a million, and a bigger payment came back as a 500 that told the desk
-    // nothing. The cap is now refused before anything is read or written, and the cap itself still goes through.
+    // B26: the amount column holds 99,999,999.99, and a bigger payment came back as a 500 that told the desk nothing.
+    // The million is the owner's own limit on one payment, refused before anything is read or written, and the limit
+    // itself still goes through.
     [Fact]
     public async Task A_payment_above_a_million_is_refused_before_the_database_sees_it()
     {
