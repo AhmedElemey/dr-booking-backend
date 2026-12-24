@@ -25,7 +25,8 @@ public sealed class PayslipService(
     AttendanceService attendance,
     Features.Finance.ExpenseService expenses)
 {
-    private const decimal MaxAmountEgp = 9_999_999_999.99m;
+    // A paid payslip is money out in the cash close, so a line on it carries the same cap as every other amount there.
+    private const decimal MaxAmountEgp = 1_000_000m;
 
     /// <summary>The days a month is divided into when one absent day's pay is suggested.</summary>
     private const decimal DaysInSalaryMonth = 30m;
