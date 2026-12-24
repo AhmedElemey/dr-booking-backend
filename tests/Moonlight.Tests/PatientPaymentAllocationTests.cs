@@ -279,4 +279,25 @@ public class PatientPaymentAllocationTests(PostgresFixture db) : Phase2TestBase(
         Assert.Equal(1000m, row.GetProperty("paidEgp").GetDecimal());
         Assert.Equal(-700m, row.GetProperty("remainingEgp").GetDecimal());
     }
+
+    // B26: the amount column cannot hold more than a million, and a bigger payment came back as a 500 that told the desk
+    // nothing. The cap is now refused before anything is read or written, and the cap itself still goes through.
+    [Fact]
+    public async Task A_payment_above_a_million_is_refused_before_the_database_sees_it()
+    {
+        var (patient, userId) = await PatientAsync();
+        await VisitAsync(patient, TimeSpan.FromDays(2));
+
+        var justOver = await PayAsync(userId, new { amountEgp = 1_000_001m, method = "Cash" });
+        Assert.Equal(400, justOver.StatusCode);
+        Assert.Equal("PAYMENT_AMOUNT_TOO_LARGE", justOver.Code);
+
+        var absurd = await PayAsync(userId, new { amountEgp = 999_999_999_999m, method = "Cash" });
+        Assert.Equal(400, absurd.StatusCode);
+        Assert.Equal("PAYMENT_AMOUNT_TOO_LARGE", absurd.Code);
+
+        // A million exactly is a payment the desk can take.
+        var atTheCap = await PayAsync(userId, new { amountEgp = 1_000_000m, method = "Cash" });
+        Assert.Equal(201, atTheCap.StatusCode);
+    }
 }
