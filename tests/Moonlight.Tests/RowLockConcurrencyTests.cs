@@ -55,6 +55,8 @@ public class RowLockConcurrencyTests(PostgresFixture db) : Phase2TestBase(db)
             },
         });
         Assert.Equal(201, plan.StatusCode);
+        // D8: a draft takes no payment, so the plan is started before the parallel payments.
+        Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { status = "Active" })).StatusCode);
 
         var installments = $"/api/v1/dashboard/treatment-plans/{plan.Id}/installments";
         var added = await DoctorSession.PostAsync(installments, new { installments = new object[] { new { amountEgp = 1000, dueOn = "2027-02-01" } } });

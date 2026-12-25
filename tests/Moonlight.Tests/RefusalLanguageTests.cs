@@ -59,6 +59,8 @@ public class RefusalLanguageTests(PostgresFixture db) : Phase2TestBase(db)
             stages = new object[] { new { title = "مرحلة", items = new object[] { new { procedureId = procedure.Id } } } },
         });
         Assert.Equal(201, plan.StatusCode);
+        // D8: a draft takes no payment, so the plan is started before the refusal this test is about.
+        Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { status = "Active" })).StatusCode);
         var installments = $"/api/v1/dashboard/treatment-plans/{plan.Id}/installments";
         var split = await DoctorSession.PostAsync($"{installments}/split", new { count = 1 });
         Assert.Equal(200, split.StatusCode);

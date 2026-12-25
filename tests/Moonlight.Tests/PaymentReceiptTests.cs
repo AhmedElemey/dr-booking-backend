@@ -118,13 +118,28 @@ public class PaymentReceiptTests(PostgresFixture db) : Phase2TestBase(db)
             },
         });
         Assert.Equal(201, plan.StatusCode);
-        // D8: a draft takes no payment, so the plan is started before its money is recorded.
-        Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { status = "Active" })).StatusCode);
         var split = await DoctorSession.PostAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}/installments/split", new { count = 3, everyDays = 30, firstDueOn = "2027-01-10" });
         Assert.Equal(200, split.StatusCode);
         var installmentId = split["installments"][0].GetProperty("id").GetGuid();
-        var paid = await Staff.PostAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}/installments/{installmentId}/payments", new { amountEgp = 400m, method = "InstaPay", referenceNumber = "TRX-9911" });
-        Assert.Equal(200, paid.StatusCode);
+        // D8: a draft takes no payment through the API, and this test is about the receipt of a plan payment on a plan
+        // that is still a draft (the balances screen carries no such patient), so the money is seeded.
+        await World.WithDbAsync(async d =>
+        {
+            d.TreatmentPlanPayments.Add(new TreatmentPlanPayment
+            {
+                ClinicId = Clinic.Id,
+                PlanId = plan.Id,
+                InstallmentId = installmentId,
+                AmountEgp = 400m,
+                Method = PlanPaymentMethod.InstaPay,
+                ReferenceNumber = "TRX-9911",
+                PaidOn = DateOnly.FromDateTime(Now),
+                RecordedByUserId = ClinicAdmin.User!.Id,
+                CreatedAt = Now,
+            });
+            await d.SaveChangesAsync();
+            return 0;
+        });
 
         var paymentId = await World.WithDbAsync(d => d.TreatmentPlanPayments.AsNoTracking()
             .Where(p => p.PlanId == plan.Id)

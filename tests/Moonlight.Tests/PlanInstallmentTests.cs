@@ -39,6 +39,8 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db, new D
             },
         });
         Assert.Equal(201, plan.StatusCode);
+        // D8: a draft takes no payment, and this file is about the money, so the plan is started here.
+        Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { status = "Active" })).StatusCode);
         return (patient, userId, plan.Id);
     }
 
@@ -207,6 +209,7 @@ public class PlanInstallmentTests(PostgresFixture db) : Phase2TestBase(db, new D
             stages = new object[] { new { title = "مرحلة", items = new object[] { new { procedureId = procedure.Id, tooth = 11 } } } },
         });
         Assert.Equal(201, otherPlan.StatusCode);
+        Assert.Equal(200, (await ClinicAdmin.PutAsync($"/api/v1/dashboard/treatment-plans/{otherPlan.Id}", new { status = "Active" })).StatusCode);
         var otherInstallment = await DoctorSession.PostAsync($"{Installments(otherPlan.Id)}", new { installments = new object[] { new { amountEgp = 600, dueOn = today } } });
         Assert.Equal(200, otherInstallment.StatusCode);
         var otherInstallmentId = otherInstallment["installments"][0].GetProperty("id").GetGuid();

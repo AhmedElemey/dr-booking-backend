@@ -27,8 +27,6 @@ public class PlanDeleteKeepsPaymentsTests(PostgresFixture db) : Phase2TestBase(d
             },
         });
         Assert.Equal(201, plan.StatusCode);
-        // D8: a draft takes no payment, so the plan is started before its money is recorded.
-        Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { status = "Active" })).StatusCode);
         return plan.Id;
     }
 
@@ -42,12 +40,25 @@ public class PlanDeleteKeepsPaymentsTests(PostgresFixture db) : Phase2TestBase(d
         var split = await DoctorSession.PostAsync($"{Installments(planId)}/split", new { count = 1, firstDueOn = "2027-01-10" });
         Assert.Equal(200, split.StatusCode);
         var installmentId = split["installments"][0].GetProperty("id").GetGuid();
-        var paid = await Staff.PostAsync($"{Installments(planId)}/{installmentId}/payments", new { amountEgp = 500m });
-        Assert.Equal(200, paid.StatusCode);
-        var paymentId = await World.WithDbAsync(d => d.TreatmentPlanPayments.AsNoTracking()
-            .Where(p => p.InstallmentId == installmentId)
-            .Select(p => p.Id)
-            .FirstAsync());
+        // D8: a draft takes no payment through the API, so the money these delete rules are about is seeded, which is
+        // also how a draft from before the rule looks.
+        var paymentId = await World.WithDbAsync(async d =>
+        {
+            var payment = new TreatmentPlanPayment
+            {
+                ClinicId = Clinic.Id,
+                PlanId = planId,
+                InstallmentId = installmentId,
+                AmountEgp = 500m,
+                Method = PlanPaymentMethod.Cash,
+                PaidOn = DateOnly.FromDateTime(Now),
+                RecordedByUserId = ClinicAdmin.User!.Id,
+                CreatedAt = Now,
+            };
+            d.TreatmentPlanPayments.Add(payment);
+            await d.SaveChangesAsync();
+            return payment.Id;
+        });
         if (cancel)
         {
             // Cancelling needs the clinic admin, and it keeps the row: a cancelled payment is still money the clinic kept.
@@ -77,8 +88,6 @@ public class PlanDeleteKeepsPaymentsTests(PostgresFixture db) : Phase2TestBase(d
             },
         });
         Assert.Equal(201, plan.StatusCode);
-        // D8: a draft takes no payment, so the plan is started before its money is recorded.
-        Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { status = "Active" })).StatusCode);
         var split = await DoctorSession.PostAsync($"{Installments(plan.Id)}/split", new { count = 1, firstDueOn = "2027-01-10" });
         Assert.Equal(200, split.StatusCode);
         var installmentId = split["installments"][0].GetProperty("id").GetGuid();
