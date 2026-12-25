@@ -132,6 +132,41 @@ public class HolidayTemplateTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(AppointmentStatus.Confirmed, (await AppointmentAsync(booked)).Status);
     }
 
+    // D7: a slot is a piece of the doctor's calendar, so it cannot be opened on a day the clinic is closed. Booking into
+    // a holiday is already CLINIC_CLOSED; creating the slot used to say nothing and leave a time nobody could take.
+    [Fact]
+    public async Task A_slot_cannot_be_created_on_a_holiday()
+    {
+        Enable(FeatureKeys.HolidayCalendar);
+        var date = ClinicTime.LocalDate(Now, Cairo).AddDays(3);
+        await SetAsync(async d =>
+        {
+            d.ClinicHolidays.Add(new ClinicHoliday
+            {
+                ClinicId = Clinic.Id,
+                Date = date,
+                NameAr = "إجازة",
+                NameEn = "Holiday",
+                Source = HolidaySource.Manual,
+            });
+            await d.SaveChangesAsync();
+        });
+
+        var closedDay = ClinicTime.StartOfDayUtc(date, Cairo).AddHours(10);
+        var refused = await Staff.PostAsync(
+            $"/api/v1/dashboard/doctors/{Doctor.Id}/slots",
+            new { startsAt = closedDay, endsAt = closedDay.AddMinutes(30) });
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("CLINIC_CLOSED", refused.Code);
+
+        // The day after is open, and a slot there is created as usual.
+        var openDay = ClinicTime.StartOfDayUtc(date.AddDays(1), Cairo).AddHours(10);
+        var created = await Staff.PostAsync(
+            $"/api/v1/dashboard/doctors/{Doctor.Id}/slots",
+            new { startsAt = openDay, endsAt = openDay.AddMinutes(30) });
+        Assert.Equal(201, created.StatusCode);
+    }
+
     [Fact]
     public async Task Conflicts_lists_existing_appointments_on_the_date()
     {

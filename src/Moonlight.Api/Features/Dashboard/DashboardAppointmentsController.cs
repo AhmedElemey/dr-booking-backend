@@ -109,7 +109,9 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
         var zone = ClinicTime.FindZone(Clinic.DefaultTimezone);
         var startOfToday = ClinicTime.StartOfDayUtc(ClinicTime.LocalDate(clock.GetUtcNow().UtcDateTime, zone), zone);
         var rows = await scope.Appointments().AsNoTracking()
-            .Where(a => a.Slot!.StartsAt < startOfToday)
+            // D7: a visit belongs to an earlier day once its slot has ended, not once it has started. A slot that runs
+            // past midnight (23:30 to 00:30) is still today's visit at 00:10, and an earlier day's from the next morning.
+            .Where(a => a.Slot!.EndsAt <= startOfToday)
             .Where(a => a.Status == AppointmentStatus.CheckedIn || a.Status == AppointmentStatus.InProgress
                 || (a.Status == AppointmentStatus.Confirmed && a.CheckedInAt == null))
             .OrderBy(a => a.Slot!.StartsAt).ThenBy(a => a.Id)
