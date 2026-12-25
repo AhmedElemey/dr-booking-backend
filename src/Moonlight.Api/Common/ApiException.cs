@@ -201,6 +201,10 @@ public static class ErrorCodes
     public const string ServiceBusy = "SERVICE_BUSY";
     public const string ClinicClosed = "CLINIC_CLOSED";
 
+    /// <summary>A treatment plan that has not started yet takes no payment: the money would be in the cash close and
+    /// missing from the patient's balance, which counts active and completed plans only (D8).</summary>
+    public const string PlanNotStarted = "PLAN_NOT_STARTED";
+
     /// <summary>The doctor is away on that day. The patient is told the day is not available and never why.</summary>
     public const string DoctorOnLeave = "DOCTOR_ON_LEAVE";
 
@@ -349,6 +353,7 @@ public static class ErrorCodes
         [DoctorVerificationReviewed] = new(409, "Verification already decided", "تم اتخاذ قرار في التوثيق بالفعل", "This submission was already approved or refused, so it cannot be decided again. Send the papers again for a new review.", "تمت الموافقة على هذا الطلب أو رفضه من قبل، فلا يمكن اتخاذ قرار فيه مرة أخرى. أرسل الأوراق من جديد لمراجعة جديدة."),
         [RateLimited] = new(429, "Too many requests", "طلبات كثيرة", "Too many requests. Please try again later.", "طلبات كثيرة جدا. حاول مرة أخرى لاحقا."),
         [ClinicClosed] = new(409, "Clinic closed", "العيادة مغلقة", "The clinic is closed on this date. Please pick another day.", "العيادة مغلقة في هذا اليوم. من فضلك اختر يوما آخر."),
+        [PlanNotStarted] = new(409, "The plan has not started", "الخطة لم تبدأ بعد", "Start the treatment plan first, then record the payment.", "ابدأ خطة العلاج أولاً، ثم سجّل الدفعة."),
         [DoctorOnLeave] = new(409, "Doctor is away", "الطبيب في إجازة", "The doctor is away on this date. Please pick another day.", "الطبيب في إجازة في هذا اليوم. من فضلك اختر يومًا آخر."),
         [LeaveOverlap] = new(409, "Leave overlaps another leave", "الإجازة تتداخل مع إجازة أخرى", "These days touch a leave that is already on. Cancel that leave first, or pick other days.", "تتداخل هذه الأيام مع إجازة سارية بالفعل. ألغِ تلك الإجازة أولًا، أو اختر أيامًا أخرى."),
         [CouponInvalid] = new(422, "Coupon not valid", "الكوبون غير صالح", "This coupon cannot be applied to the booking.", "لا يمكن تطبيق هذا الكوبون على الحجز."),

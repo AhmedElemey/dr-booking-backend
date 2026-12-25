@@ -44,6 +44,8 @@ public class PatientPaymentAllocationTests(PostgresFixture db) : Phase2TestBase(
             },
         });
         Assert.Equal(201, plan.StatusCode);
+        // D8: a draft takes no payment, so the plan is started before its money is recorded.
+        Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { status = "Active" })).StatusCode);
         var split = await DoctorSession.PostAsync(
             $"/api/v1/dashboard/treatment-plans/{plan.Id}/installments",
             new { installments = new object[] { new { amountEgp = amount, dueOn = dueOn.ToString("yyyy-MM-dd") } } });

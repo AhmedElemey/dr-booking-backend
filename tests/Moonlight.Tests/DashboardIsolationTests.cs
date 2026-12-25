@@ -550,7 +550,7 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
                 PatientUserId = patientBUserId,
                 DoctorId = _doctorB.Id,
                 Title = "خطة علاج ب",
-                Status = TreatmentPlanStatus.Draft,
+                Status = TreatmentPlanStatus.Active,
                 CreatedByUserId = patientBUserId,
                 CreatedAt = now,
                 UpdatedAt = now,

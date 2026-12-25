@@ -26,6 +26,8 @@ public class AccountDeleteMoneyTests(PostgresFixture db) : Phase2TestBase(db)
             },
         });
         Assert.Equal(201, plan.StatusCode);
+        // D8: a draft takes no payment, so the plan is started before its money is recorded.
+        Assert.Equal(200, (await DoctorSession.PutAsync($"/api/v1/dashboard/treatment-plans/{plan.Id}", new { status = "Active" })).StatusCode);
         return plan.Id;
     }
 
