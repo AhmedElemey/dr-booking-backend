@@ -80,6 +80,20 @@ public sealed class SlotService(
             throw ApiException.Validation("endsAt", $"A slot is {Slot.MinLengthMinutes}-{Slot.MaxLengthMinutes} minutes long and starts and ends on a {Slot.AlignmentMinutes}-minute boundary.");
         }
 
+        // D7: a slot is a piece of the doctor's calendar, so it cannot be opened on a day the clinic is closed. Booking
+        // into one is already CLINIC_CLOSED; creating the slot said nothing and left a time nobody could take.
+        var date = ClinicTime.LocalDate(startsAt, ClinicTime.FindZone(doctor.Clinic!.Timezone));
+        if (await holidays.FindAsync(doctor.ClinicId, date, ct) is { } holiday)
+        {
+            throw new ApiException(
+                ErrorCodes.ClinicClosed,
+                extensions: new Dictionary<string, object?>
+                {
+                    ["date"] = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    ["holiday"] = holiday.NameEn,
+                });
+        }
+
         var slot = NewSlot(doctor, startsAt, endsAt);
         db.Slots.Add(slot);
         await SaveSlotsAsync(ct);

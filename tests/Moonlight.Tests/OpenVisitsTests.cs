@@ -61,6 +61,33 @@ public class OpenVisitsTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(Doctor.Id, row.GetProperty("doctorId").GetGuid());
     }
 
+    // D7: a visit belongs to an earlier day once its slot has ended, not once it has started. A slot that runs past
+    // midnight is still today's visit at 00:10, and belongs to an earlier day from the next morning.
+    [Fact]
+    public async Task A_visit_whose_slot_runs_past_midnight_is_listed_only_after_its_slot_ends()
+    {
+        var patient = await World.NewPatientAsync();
+        var slot = await World.NewSlotAsync(Doctor, TimeSpan.FromDays(1), minutes: 60);
+        var id = await World.BookAsync(patient, slot);
+        await SetStatusAsync(id, AppointmentStatus.CheckedIn, Now);
+
+        // The same visit, on a slot that runs from 23:30 to 00:30 around the start of today.
+        var startOfToday = ClinicTime.StartOfDayUtc(ClinicTime.LocalDate(Now, Cairo), Cairo);
+        await SetAsync(async d =>
+        {
+            var row = await d.Slots.FirstAsync(x => x.Id == slot.Id);
+            row.StartsAt = startOfToday.AddMinutes(-30);
+            row.EndsAt = startOfToday.AddMinutes(30);
+            await d.SaveChangesAsync();
+        });
+
+        Assert.DoesNotContain(id, await ListedAsync());
+
+        Factory.Clock.Advance(TimeSpan.FromDays(1));
+
+        Assert.Contains(id, await ListedAsync());
+    }
+
     [Fact]
     public async Task A_visit_that_was_closed_is_not_listed()
     {
