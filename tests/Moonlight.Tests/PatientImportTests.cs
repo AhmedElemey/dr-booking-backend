@@ -199,6 +199,19 @@ public class PatientImportTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, (await PostCsvAsync(ClinicAdmin, Preview, edge.ToString())).Status);
     }
 
+    private static byte[] WorkbookWith(Cell[][] rows)
+    {
+        using var stream = new MemoryStream();
+        using (var document = SpreadsheetDocument.Create(stream, SpreadsheetDocumentType.Workbook))
+        {
+            var workbook = document.AddWorkbookPart();
+            workbook.Workbook = new Workbook(new Sheets());
+            AddSheet(workbook, 1, "First", rows);
+        }
+
+        return stream.ToArray();
+    }
+
     private static byte[] Workbook()
     {
         using var stream = new MemoryStream();
@@ -337,6 +350,53 @@ public class PatientImportTests(PostgresFixture db) : Phase2TestBase(db)
 
         Assert.Equal(400, status);
         Assert.Equal("PATIENT_IMPORT_FILE_UNREADABLE", Parse(text).GetProperty("code").GetString());
+        Assert.Equal(0, await RosterCountAsync());
+    }
+
+    // D6: a file with nothing under its header, or only blank lines, is not a list. It used to come back as an empty
+    // preview, and the final import answered saved:true and wrote an audit row for nothing.
+    [Fact]
+    public async Task A_file_with_no_patient_rows_is_refused_on_the_preview_and_on_the_import()
+    {
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.PatientImport);
+
+        var headerOnlyWorkbook = WorkbookWith([[Text("الاسم"), Text("الموبايل")]]);
+        var blankWorkbook = WorkbookWith([]);
+
+        (byte[] Bytes, string Name)[] cases =
+        [
+            (blankWorkbook, "blank.xlsx"),
+            (headerOnlyWorkbook, "header.xlsx"),
+            (Encoding.UTF8.GetBytes("name,phone\n"), "header.csv"),
+            (Encoding.UTF8.GetBytes("\n\n   \n\n"), "blank.csv"),
+        ];
+
+        foreach (var (bytes, name) in cases)
+        {
+            var (status, text) = await PostFileAsync(ClinicAdmin, Preview, bytes, name);
+            Assert.Equal(400, status);
+            Assert.Equal("PATIENT_IMPORT_FILE_EMPTY", Parse(text).GetProperty("code").GetString());
+        }
+
+        // The import refuses the same file and writes nothing: no patient and no audit row.
+        var (commitStatus, commitText) = await PostFileAsync(ClinicAdmin, Commit, headerOnlyWorkbook, "header.xlsx");
+        Assert.Equal(400, commitStatus);
+        Assert.Equal("PATIENT_IMPORT_FILE_EMPTY", Parse(commitText).GetProperty("code").GetString());
+        Assert.Equal(0, await RosterCountAsync());
+        Assert.Equal(0, await World.WithDbAsync(d => d.ClinicAuditLog
+            .CountAsync(a => a.ClinicId == Clinic.Id && a.Action == "clinicPatient.imported")));
+    }
+
+    // The refusal is about a file with no rows, not about bad rows: a list whose rows are all invalid still previews.
+    [Fact]
+    public async Task A_file_whose_rows_are_all_invalid_still_shows_the_preview()
+    {
+        Enable(FeatureKeys.PatientRecords, FeatureKeys.PatientImport);
+
+        var (status, text) = await PostCsvAsync(ClinicAdmin, Preview, "name,phone\nليلى,\n");
+
+        Assert.Equal(200, status);
+        Assert.Equal(["invalid"], States(text));
         Assert.Equal(0, await RosterCountAsync());
     }
 }
