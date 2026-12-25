@@ -266,6 +266,14 @@ public sealed class PlanInstallmentService(MoonlightDbContext db, CurrentUser cu
         await LockPlanAsync(planId, ct);
         var plan = await LoadAsync(planId, ct);
         RequireOpen(plan);
+        // D8: a draft takes no payment. The cash close counts it but the patient's balance does not (that counts active
+        // and completed plans), so the money would be recorded in one place and missing from the other. Adding,
+        // splitting and cancelling stay open on a draft, and a draft that already holds a payment stays usable.
+        if (plan.Status == TreatmentPlanStatus.Draft)
+        {
+            throw new ApiException(ErrorCodes.PlanNotStarted);
+        }
+
         var installment = plan.Installments.FirstOrDefault(i => i.Id == installmentId) ?? throw ApiException.NotFound();
         var amount = ValidateAmount(request.AmountEgp, required: true)!.Value;
         var remaining = Math.Round(installment.AmountEgp - PaidOf(installment), 2, MidpointRounding.AwayFromZero);
