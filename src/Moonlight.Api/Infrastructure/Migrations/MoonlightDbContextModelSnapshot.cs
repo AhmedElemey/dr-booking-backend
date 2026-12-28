@@ -1333,6 +1333,110 @@ namespace Moonlight.Api.Infrastructure.Migrations
                     b.ToTable("clinic_role_permissions", (string)null);
                 });
 
+            modelBuilder.Entity("Moonlight.Api.Domain.ClinicSignupRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("city_id");
+
+                    b.Property<string>("ClinicNameAr")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("clinic_name_ar");
+
+                    b.Property<string>("ClinicNameEn")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("clinic_name_en");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedClinicId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_clinic_id");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedByAdminId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by_admin_id");
+
+                    b.Property<string>("DoctorNameAr")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("doctor_name_ar");
+
+                    b.Property<string>("DoctorNameEn")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("doctor_name_en");
+
+                    b.Property<Guid>("GovernorateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("governorate_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Phone")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("phone");
+
+                    b.Property<string>("RejectReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reject_reason");
+
+                    b.Property<Guid>("SpecialtyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("specialty_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("SyndicateNumber")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("syndicate_number");
+
+                    b.HasKey("Id")
+                        .HasName("pk_clinic_signup_requests");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_clinic_signup_requests_created_at");
+
+                    b.HasIndex("Phone")
+                        .IsUnique()
+                        .HasDatabaseName("ix_clinic_signup_requests_phone")
+                        .HasFilter("status = 'Pending'");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_clinic_signup_requests_status");
+
+                    b.ToTable("clinic_signup_requests", (string)null);
+                });
+
             modelBuilder.Entity("Moonlight.Api.Domain.ClinicStaff", b =>
                 {
                     b.Property<Guid>("Id")

@@ -48,6 +48,7 @@
     "doctorVerification": false,
     "clinicFinance": false,
     "clinicQrCode": false,
+    "clinicSignup": false,
     "customPermissions": false,
     "patientImport": false,
     "labOrders": false,
