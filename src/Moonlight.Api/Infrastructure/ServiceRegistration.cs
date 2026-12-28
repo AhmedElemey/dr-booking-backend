@@ -74,6 +74,16 @@ public static class ServiceRegistration
             throw new InvalidOperationException(ex.Message, ex);
         }
 
+        // The hosted test deployment is the one place the "register your clinic" form is open: it runs in Staging, and it is
+        // where the owner tries the form. The shipped clinic.config.json keeps the switch off, so production is unchanged
+        // (Ahmed, Dec 28, 2026).
+        if (environment.IsStaging())
+        {
+            var features = clinic.Features.ToDictionary(pair => pair.Key, pair => pair.Value);
+            features[FeatureKeys.ClinicSignup] = true;
+            clinic = clinic with { Features = features };
+        }
+
         if (configuration.GetValue("Demo:SeedSyntheticData", false))
         {
             // Hosted tests never expose records, uploads, payments or outbound messaging.
