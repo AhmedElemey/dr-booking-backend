@@ -268,6 +268,11 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
 ];
 
     // Every endpoint of docs/TEAM.md (clinic team management).
+    public static readonly string[] ClinicSignupEndpoints =
+    [
+        "POST /api/v1/clinic-signups",
+    ];
+
     public static readonly string[] TeamEndpoints =
     [
         "GET /api/v1/dashboard/permissions",
@@ -356,6 +361,7 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
         "GET /api/v1/doctors/{idOrSlug}",
         "GET /api/v1/doctors/{idOrSlug}/slots",
         "GET /api/v1/features",
+        "POST /api/v1/clinic-signups",
         "GET /api/v1/branding",
         "GET /api/v1/branding/logo",
         "POST /api/v1/console/session",
@@ -376,7 +382,7 @@ public class SwaggerTests(PostgresFixture db) : IClassFixture<PostgresFixture>
             .SelectMany(p => p.Value.Operations.Select(o => (Key: $"{o.Key.ToString().ToUpperInvariant()} {p.Key}", Operation: o.Value)))
             .ToDictionary(x => x.Key, x => x.Operation);
 
-        var expected = SpecEndpoints.Concat(Phase2Endpoints).Concat(TeamEndpoints).Concat(ConsoleEndpoints).ToArray();
+        var expected = SpecEndpoints.Concat(Phase2Endpoints).Concat(ClinicSignupEndpoints).Concat(TeamEndpoints).Concat(ConsoleEndpoints).ToArray();
         Assert.Empty(expected.Except(documented.Keys));
         Assert.Empty(documented.Keys.Except(expected));
         foreach (var (key, operation) in documented)
