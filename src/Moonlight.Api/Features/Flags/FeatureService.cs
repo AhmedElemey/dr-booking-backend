@@ -118,6 +118,10 @@ public static class FeatureKeys
     // paper on a clinic's wall (Ahmed, Dec 22, 2026).
     public const string ClinicQrCode = "clinicQrCode";
 
+    // «سجّل عيادتك»: the public form that asks the platform to open a clinic. A platform key, because the form belongs to
+    // the platform's own site and app and not to any clinic; off until the owner turns it on (CS1, issue #290).
+    public const string ClinicSignup = "clinicSignup";
+
     // Platform keys answer for the whole deployment: a clinic override cannot change them. The family list belongs to
     // the patient's account, so it is a platform key; booking for a family member still uses the booking clinic's value.
     // onlinePayments is a platform key because a single Paymob account cannot sit behind several clinics: it is one
@@ -131,6 +135,7 @@ public static class FeatureKeys
         WhatsappOtp,
         FamilyAccounts,
         OnlinePayments,
+        ClinicSignup,
     ];
 
     // Kept off whatever any source says: no default, no console value and no clinic override can turn these on. Online
@@ -191,6 +196,7 @@ public static class FeatureKeys
         ClinicQrCode,
         PrescriptionTemplates,
         DoctorCalendarSync,
+        ClinicSignup,
     ];
 }
 

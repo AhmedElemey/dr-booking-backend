@@ -594,6 +594,75 @@ public sealed class AdminService(
         return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor?.Id, request.IsAdmin == true, doctor?.SpecialtyId);
     }
 
+    /// <summary>
+    /// The one place a patient account becomes a doctor: the approval of a clinic request for a number that already books
+    /// as a patient. Same user id and nothing moved, so the patient's bookings, family and medical file stay theirs, and the
+    /// patient sessions the account already holds stay patient sessions (CS0). Only the approval path may call this; the
+    /// console's own "add user" keeps refusing a patient number.
+    /// </summary>
+    public async Task<AdminUserDto> ConvertPatientToDoctorAsync(User user, Guid clinicId, CreateUserDto request, CancellationToken ct)
+    {
+        var clinic = await db.Clinics.FirstOrDefaultAsync(c => c.Id == clinicId, ct) ?? throw ApiException.NotFound();
+        if (user.Role != UserRole.Patient || !user.IsActive)
+        {
+            throw new ApiException(ErrorCodes.PhoneInUse);
+        }
+
+        if (await db.Memberships.AnyAsync(m => m.UserId == user.Id && m.ClinicId == clinic.Id, ct))
+        {
+            throw new ApiException(ErrorCodes.MembershipExists);
+        }
+
+        var now = clock.GetUtcNow().UtcDateTime;
+        user.Role = UserRole.Doctor;
+        var doctor = new Doctor
+        {
+            UserId = user.Id,
+            ClinicId = clinic.Id,
+            SpecialtyId = request.SpecialtyId!.Value,
+            Slug = await UniqueSlugAsync(request.NameEn!, ct),
+            NameAr = request.NameAr!.Trim(),
+            NameEn = request.NameEn!.Trim(),
+            IsPublished = false,
+            CreatedAt = now,
+        };
+        db.Doctors.Add(doctor);
+        db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.Doctor, IsClinicAdmin = request.IsAdmin == true, CreatedAt = now });
+        // Every session the account already holds becomes a patient session in the same transaction: a token issued before
+        // this conversion carries Kind = Account, and its refresh would otherwise hand the app a doctor token.
+        await db.RefreshTokens
+            .Where(t => t.UserId == user.Id && t.Kind != SessionKind.Patient)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Kind, SessionKind.Patient), ct);
+        audit.Add(await ActorAsync(ct), "clinic.member.converted", clinic.Id, new
+        {
+            userId = user.Id,
+            doctorId = doctor.Id,
+            from = nameof(UserRole.Patient),
+            isAdmin = request.IsAdmin == true,
+        });
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsUniqueViolation())
+        {
+            throw new ApiException(ErrorCodes.PhoneInUse);
+        }
+
+        // A new clinic's first doctor decides what kind of clinic it is, exactly as the console's own create screens do.
+        var chart = await db.ClinicFeatureOverrides
+            .FirstOrDefaultAsync(o => o.ClinicId == clinic.Id && o.Key == FeatureKeys.DentalChart, ct);
+        if (chart is not null && !chart.Pinned && chart.Enabled != ReferenceData.IsDentalSpecialty(doctor.SpecialtyId))
+        {
+            chart.Enabled = ReferenceData.IsDentalSpecialty(doctor.SpecialtyId);
+            chart.UpdatedAt = clock.GetUtcNow().UtcDateTime;
+            await db.SaveChangesAsync(ct);
+        }
+
+        return new AdminUserDto(user.Id, user.Phone, user.FullName, user.Role, user.IsActive, clinic.Id, doctor.Id, request.IsAdmin == true, doctor.SpecialtyId);
+    }
+
     public async Task<AdminUserDto> SetUserActiveAsync(Guid id, bool? isActive, CancellationToken ct)
     {
         new ValidationErrors().Require(isActive is not null, "isActive", "isActive is required.").ThrowIfAny();

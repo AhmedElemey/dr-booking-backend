@@ -68,6 +68,8 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
 
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
+    public DbSet<ClinicSignupRequest> ClinicSignupRequests => Set<ClinicSignupRequest>();
+
     public DbSet<DeviceToken> DeviceTokens => Set<DeviceToken>();
 
 
@@ -1211,6 +1213,24 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasIndex(o => o.Phone);
             e.Property(o => o.Phone).HasMaxLength(20);
             e.Property(o => o.CodeHash).HasMaxLength(128);
+        });
+
+        modelBuilder.Entity<ClinicSignupRequest>(e =>
+        {
+            // One request under review per phone, enforced by the database and not only by the endpoint: a second one
+            // waits for the first to be decided (CS1, issue #290).
+            e.HasIndex(r => r.Phone).IsUnique().HasFilter("status = 'Pending'");
+            e.HasIndex(r => r.Status);
+            e.HasIndex(r => r.CreatedAt);
+            e.Property(r => r.Phone).HasMaxLength(20);
+            e.Property(r => r.DoctorNameAr).HasMaxLength(200);
+            e.Property(r => r.DoctorNameEn).HasMaxLength(200);
+            e.Property(r => r.ClinicNameAr).HasMaxLength(200);
+            e.Property(r => r.ClinicNameEn).HasMaxLength(200);
+            e.Property(r => r.SyndicateNumber).HasMaxLength(50);
+            e.Property(r => r.Note).HasMaxLength(1000);
+            e.Property(r => r.RejectReason).HasMaxLength(500);
+            e.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
         });
 
         modelBuilder.Entity<RefreshToken>(e =>

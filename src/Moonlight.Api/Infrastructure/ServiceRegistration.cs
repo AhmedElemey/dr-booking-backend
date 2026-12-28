@@ -284,6 +284,8 @@ public static class ServiceRegistration
         services.AddScoped<Moonlight.Api.Features.TreatmentPlans.PlanInstallmentService>();
         services.AddScoped<Moonlight.Api.Features.TreatmentPlans.PlanDiscountService>();
         services.AddScoped<Moonlight.Api.Console.Features.Subscriptions.ClinicSubscriptionService>();
+        services.AddScoped<Moonlight.Api.Console.Features.Signups.ClinicRequestService>();
+        services.AddScoped<Moonlight.Api.Features.ClinicSignup.ClinicSignupService>();
         services.AddScoped<Moonlight.Api.Console.Features.Subscriptions.SubscriptionDueProcessor>();
         services.AddScoped<ReviewService>();
         // The console's routes are minimal APIs, and minimal APIs do not read the MVC JSON settings above. Without this
