@@ -307,7 +307,7 @@ public class ClinicSignupTests(PostgresFixture db) : Phase2TestBase(db)
         var rejected = await console.PostAsync($"/api/v1/console/clinic-requests/{id}/reject", new { reason = "بيانات النقابة غير مطابقة" });
 
         Assert.Equal(200, rejected.StatusCode);
-        Assert.Equal("rejected", rejected["request"].GetProperty("status").GetString());
+        Assert.Equal("rejected", rejected["status"].GetString());
         var row = await World.WithDbAsync(d => d.ClinicSignupRequests.AsNoTracking().FirstAsync(r => r.Id == id));
         Assert.Equal("بيانات النقابة غير مطابقة", row.RejectReason);
         Assert.NotNull(row.DecidedAt);
