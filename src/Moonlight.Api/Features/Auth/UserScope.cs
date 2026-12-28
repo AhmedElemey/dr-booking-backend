@@ -64,8 +64,20 @@ public static class UserScope
     public static Task<bool> IsClinicAdminAsync(this MoonlightDbContext db, Guid userId, Guid clinicId, CancellationToken ct) =>
         db.Memberships.AsNoTracking().AnyAsync(m => m.UserId == userId && m.ClinicId == clinicId && m.IsClinicAdmin, ct);
 
-    public static async Task<UserDto> ToDtoAsync(this MoonlightDbContext db, User user, CancellationToken ct)
+    public static async Task<UserDto> ToDtoAsync(this MoonlightDbContext db, User user, CancellationToken ct) =>
+        await db.ToDtoAsync(user, SessionKind.Account, ct);
+
+    /// <summary>
+    /// The caller's own row as the session sees it: a patient session answers with role Patient and no clinic at all, so a
+    /// doctor's phone that is also a patient's phone never shows clinic scope in the app (CS0, Dec 28, 2026).
+    /// </summary>
+    public static async Task<UserDto> ToDtoAsync(this MoonlightDbContext db, User user, SessionKind kind, CancellationToken ct)
     {
+        if (kind == SessionKind.Patient)
+        {
+            return new UserDto(user.Id, user.Phone, user.FullName, UserRole.Patient, user.PreferredLanguage, null, null, false, user.WhatsAppOptIn, user.MarketingOptIn, user.GovernorateId, user.CityId);
+        }
+
         var (clinicId, doctorId, isClinicAdmin) = await db.LoadScopeAsync(user, ct);
         return new UserDto(user.Id, user.Phone, user.FullName, user.Role, user.PreferredLanguage, clinicId, doctorId, isClinicAdmin, user.WhatsAppOptIn, user.MarketingOptIn, user.GovernorateId, user.CityId);
     }

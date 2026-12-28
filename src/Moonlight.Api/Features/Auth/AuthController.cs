@@ -37,7 +37,7 @@ public class AuthController(AuthService auth, CurrentUser current) : ControllerB
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
     public async Task<AuthResponse> VerifyOtp(OtpVerifyDto request, CancellationToken ct) =>
-        await auth.VerifyOtpAsync(request.Phone, request.Code, ct);
+        await auth.VerifyOtpAsync(request.Phone, request.Code, SessionKinds.Parse(request.Session), ct);
 
     /// <summary>Sign in to one of the caller's clinics: the new token pair answers for that clinic. A clinic the caller holds no membership in is a 404.</summary>
     [HttpPost("clinic")]
@@ -47,7 +47,7 @@ public class AuthController(AuthService auth, CurrentUser current) : ControllerB
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
     public async Task<AuthResponse> ChooseClinic(ChooseClinicDto request, CancellationToken ct) =>
-        await auth.ChooseClinicAsync(current.Id, request.ClinicId, ct);
+        await auth.ChooseClinicAsync(current.Id, request.ClinicId, current.SessionKind, ct);
 
     /// <summary>Exchange a refresh token for a new token pair. The old refresh token is rotated out; reusing it revokes the family.</summary>
     [HttpPost("refresh")]

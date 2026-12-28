@@ -1219,6 +1219,7 @@ public class MoonlightDbContext(DbContextOptions<MoonlightDbContext> options, Cl
             e.HasIndex(t => t.FamilyId);
             e.HasIndex(t => t.UserId);
             e.Property(t => t.TokenHash).HasMaxLength(128);
+            e.Property(t => t.Kind).HasConversion<string>().HasMaxLength(20);
             e.HasOne<User>().WithMany().HasForeignKey(t => t.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 

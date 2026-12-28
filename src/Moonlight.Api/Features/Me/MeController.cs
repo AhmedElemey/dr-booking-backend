@@ -46,7 +46,7 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
     [HttpGet]
     [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status401Unauthorized)]
-    public async Task<UserDto> Get(CancellationToken ct) => await db.ToDtoAsync(await LoadUserAsync(ct), ct);
+    public async Task<UserDto> Get(CancellationToken ct) => await db.ToDtoAsync(await LoadUserAsync(ct), current.SessionKind, ct);
 
     /// <summary>Update the caller's full name, preferred language (ar|en) and the WhatsApp / marketing opt-ins (both default to true).</summary>
     [HttpPut]
@@ -94,7 +94,7 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
         user.WhatsAppOptIn = request.WhatsAppOptIn ?? user.WhatsAppOptIn;
         user.MarketingOptIn = request.MarketingOptIn ?? user.MarketingOptIn;
         await db.SaveChangesAsync(ct);
-        return await db.ToDtoAsync(user, ct);
+        return await db.ToDtoAsync(user, current.SessionKind, ct);
     }
 
     /// <summary>Delete a patient account and its sessions. Eligible booking history stays at the clinic under an anonymous reference: a booking still ahead is cancelled and its note cleared with it, while a note on a visit that already happened keeps the account here for support to review.</summary>
@@ -113,9 +113,16 @@ public class MeController(MoonlightDbContext db, CurrentUser current, TimeProvid
             // between the check and the delete. The restricted foreign keys are a second line of defence.
             var locked = await db.Users.FromSql($"SELECT * FROM users WHERE id = {id} FOR UPDATE").ToListAsync(ct);
             var user = locked.SingleOrDefault();
-            if (user is null || !user.IsActive || user.Role != UserRole.Patient)
+            if (user is null || !user.IsActive)
             {
                 throw new ApiException(ErrorCodes.Unauthorized);
+            }
+
+            // A number that runs a clinic is not deleted from the app: the clinic, its history and its money hang off the
+            // same account. Its own code, not a 401, so the app can say why and point at support (CS0, Dec 28, 2026).
+            if (user.Role != UserRole.Patient)
+            {
+                throw new ApiException(ErrorCodes.StaffAccountInPatientSession);
             }
 
             if (await db.PatientMedicalInfos.AnyAsync(m => m.PatientUserId == id, ct)

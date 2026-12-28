@@ -298,6 +298,18 @@ public static class ErrorCodes
     /// nothing about the amount. Its own code so the desk is told the number, not that something broke (B26, Dec 24, 2026).
     /// </summary>
     public const string PaymentAmountTooLarge = "PAYMENT_AMOUNT_TOO_LARGE";
+    /// <summary>
+    /// A patient session cannot become a clinic session: the app's session answers for the patient alone, so
+    /// /auth/clinic refuses it instead of trading it for a staff token (CS0, Dec 28, 2026).
+    /// </summary>
+    public const string SessionNotStaff = "SESSION_NOT_STAFF";
+
+    /// <summary>
+    /// The account also runs a clinic, so the app cannot delete it: the clinic, its history and its money belong to the
+    /// same account. Its own code so the app can say so instead of answering 401 (CS0, Dec 28, 2026).
+    /// </summary>
+    public const string StaffAccountInPatientSession = "STAFF_ACCOUNT_IN_PATIENT_SESSION";
+
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
     public const string WebsiteDomainNotSet = "WEBSITE_DOMAIN_NOT_SET";
 
@@ -395,6 +407,8 @@ public static class ErrorCodes
         [CalendarSyncFailed] = new(502, "Calendar write failed", "فشلت الكتابة في التقويم", "Google did not accept the calendar write. It is retried on its own and the booking is unaffected.", "لم تقبل Google الكتابة في التقويم. تُعاد المحاولة تلقائيًا، ولم يتأثر الحجز."),
         [CalendarExchangeFailed] = new(502, "Google refused the connection", "رفضت Google الربط", "Google did not accept this connection. Start it again from the doctor's page.", "لم تقبل Google هذا الربط. ابدأه مرة أخرى من صفحة الطبيب."),
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
+        [SessionNotStaff] = new(403, "Not a clinic session", "هذه ليست جلسة عيادة", "This session answers for the patient app. Sign in to the dashboard to work on a clinic.", "هذه الجلسة خاصة بتطبيق المرضى. سجّل الدخول إلى لوحة التحكم للعمل على العيادة."),
+        [StaffAccountInPatientSession] = new(409, "Clinic account", "حساب عيادة", "This number also runs a clinic, so the account cannot be deleted from the app. Contact support.", "هذا الرقم يدير عيادة أيضًا، فلا يمكن حذف الحساب من التطبيق. تواصل مع الدعم."),
         [MethodNotAllowed] = new(405, "Method not allowed", "العملية غير متاحة", "This operation is not available at this address.", "هذه العملية غير متاحة على هذا العنوان."),
         [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),
         [ServiceBusy] = new(503, "Service is busy", "الخدمة مشغولة", "The service is busy right now. Please try again in a few seconds.", "الخدمة مشغولة الآن. حاول مرة أخرى بعد ثوانٍ."),

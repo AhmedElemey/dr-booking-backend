@@ -1,3 +1,4 @@
+using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 
 namespace Moonlight.Api.Features.Auth;
@@ -11,7 +12,24 @@ public sealed record OtpRequestDto(string? Phone);
 /// </summary>
 public sealed record OtpRequestedDto(string DevOtp);
 
-public sealed record OtpVerifyDto(string? Phone, string? Code);
+/// <summary>
+/// The sign-in code and the session the client is asking for. <c>Session</c> is absent for the dashboard and the console;
+/// the app and the website send <c>patient</c>, which answers for the patient alone even when the same phone runs a clinic
+/// (CS0, Dec 28, 2026).
+/// </summary>
+public sealed record OtpVerifyDto(string? Phone, string? Code, string? Session = null);
+
+public static class SessionKinds
+{
+    /// <summary>The session a client asked for: nothing means the account's own session, exactly as before.</summary>
+    public static SessionKind Parse(string? value) => string.IsNullOrWhiteSpace(value)
+        ? SessionKind.Account
+        : value.Trim().ToLowerInvariant() switch
+        {
+            "patient" => SessionKind.Patient,
+            _ => throw ApiException.Validation("session", "session must be 'patient' when it is sent."),
+        };
+}
 
 public sealed record RefreshDto(string? RefreshToken);
 
