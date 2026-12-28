@@ -62,7 +62,7 @@
     "doctorVerification": false,
     "clinicFinance": false,
     "clinicQrCode": false,
-    "clinicSignup": false,
+    "clinicSignup": true,
     "customPermissions": false,
     "patientImport": false,
     "labOrders": false,

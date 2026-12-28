@@ -37,6 +37,18 @@ public sealed class DemoClinicConfigTests
     }
 
     [Fact]
+    public void The_hosted_test_config_turns_the_clinic_signup_form_on()
+    {
+        // The hosted test deployment runs this file (its live switches match it exactly), so this is where the owner tries
+        // the "register your clinic" form. The shipped config keeps it off (Ahmed, Dec 28, 2026).
+        var demo = JsonNode.Parse(File.ReadAllText(Path.Combine(RepoRoot, "clinic.config.demo.json")))!.AsObject();
+        var shipped = JsonNode.Parse(File.ReadAllText(Path.Combine(RepoRoot, "clinic.config.json")))!.AsObject();
+
+        Assert.True(demo["features"]!["clinicSignup"]!.GetValue<bool>());
+        Assert.False(shipped["features"]!["clinicSignup"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void Demo_config_has_the_same_feature_keys_as_the_shipped_config()
     {
         var productionFeatures = JsonNode.Parse(File.ReadAllText(Path.Combine(RepoRoot, "clinic.config.json")))!["features"]!.AsObject();
