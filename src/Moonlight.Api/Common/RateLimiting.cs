@@ -15,6 +15,7 @@ public static class RateLimiting
     private const string OtpRequestPath = "/api/v1/auth/otp/request";
     private const string OtpVerifyPath = "/api/v1/auth/otp/verify";
     private const string ConsoleSessionPath = "/api/v1/console/session";
+    private const string ClinicSignupPath = "/api/v1/clinic-signups";
     private const string PhoneItemKey = "moonlight.otp.phone";
     private const string RefusedLinkKey = "moonlight.rate.refused";
     private const string RefusalWaitKey = "moonlight.rate.refusalWait";
@@ -58,6 +59,12 @@ public static class RateLimiting
                 ("verify-ip", PartitionedRateLimiter.Create<HttpContext, string>(context =>
                     IsOtpVerify(context.Request)
                         ? RateLimitPartition.GetFixedWindowLimiter($"verify-ip:{context.Connection.RemoteIpAddress}", _ => Window(l.OtpVerifyPerIpPerHour, TimeSpan.FromHours(1)))
+                        : RateLimitPartition.GetNoLimiter("none"))),
+                ("signup-min", PhoneLimiter("signup-min", l.ClinicSignupPerPhonePerMinute, TimeSpan.FromMinutes(1), IsClinicSignup)),
+                (HourLink, PhoneLimiter("signup-hour", l.ClinicSignupPerPhonePerHour, TimeSpan.FromHours(1), IsClinicSignup)),
+                ("signup-ip", PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                    IsClinicSignup(context.Request)
+                        ? RateLimitPartition.GetFixedWindowLimiter($"signup-ip:{context.Connection.RemoteIpAddress}", _ => Window(l.ClinicSignupPerIpPerHour, TimeSpan.FromHours(1)))
                         : RateLimitPartition.GetNoLimiter("none"))),
                 (IpLink, PartitionedRateLimiter.Create<HttpContext, string>(context =>
                     IsOtpRequest(context.Request)
@@ -176,7 +183,7 @@ public static class RateLimiting
     public static IApplicationBuilder UseOtpPhoneCapture(this IApplicationBuilder app) =>
         app.Use(async (context, next) =>
         {
-            if (IsOtpRequest(context.Request) || IsOtpVerify(context.Request))
+            if (IsOtpRequest(context.Request) || IsOtpVerify(context.Request) || IsClinicSignup(context.Request))
             {
                 try
                 {
@@ -219,6 +226,9 @@ public static class RateLimiting
     private static bool IsConsoleSignIn(HttpRequest request) =>
         HttpMethods.IsPost(request.Method)
         && request.Path.StartsWithSegments(ConsoleSessionPath, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsClinicSignup(HttpRequest request) =>
+        HttpMethods.IsPost(request.Method) && request.Path.Equals(ClinicSignupPath, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsOtpRequest(HttpRequest request) =>
         HttpMethods.IsPost(request.Method) && request.Path.Equals(OtpRequestPath, StringComparison.OrdinalIgnoreCase);
