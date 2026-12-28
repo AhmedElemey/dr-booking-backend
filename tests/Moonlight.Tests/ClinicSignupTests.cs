@@ -189,6 +189,31 @@ public class ClinicSignupTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task The_admin_can_correct_the_doctor_name_at_approval()
+    {
+        Enable(FeatureKeys.ClinicSignup);
+        var lists = await ListsAsync();
+        var phone = TestWorld.NewPhone();
+        await World.Anonymous().PostAsync("/api/v1/clinic-signups", Form(phone, lists));
+        var id = await RequestIdAsync(phone);
+        var console = await ConsoleAsync();
+
+        var approved = await console.PostAsync($"/api/v1/console/clinic-requests/{id}/approve", new
+        {
+            clinic = ClinicBody(lists),
+            doctorNameAr = "دكتور مصحح",
+            doctorNameEn = "Corrected Doctor",
+        });
+
+        Assert.Equal(200, approved.StatusCode);
+        var doctorId = approved["owner"].GetProperty("doctorId").GetGuid();
+        var doctor = await World.WithDbAsync(d => d.Doctors.AsNoTracking().FirstAsync(x => x.Id == doctorId));
+        // What the admin approved is what the doctor row carries, not what the form typed.
+        Assert.Equal("Corrected Doctor", doctor.NameEn);
+        Assert.Equal("دكتور مصحح", doctor.NameAr);
+    }
+
+    [Fact]
     public async Task Rejecting_needs_a_reason_and_is_recorded()
     {
         Enable(FeatureKeys.ClinicSignup);

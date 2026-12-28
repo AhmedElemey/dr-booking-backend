@@ -14,7 +14,15 @@ namespace Moonlight.Api.Console.Features.Signups;
 /// The console's review of the public "register your clinic" form. Nothing here creates anything until an admin approves,
 /// and the approval is the only place a patient account becomes a doctor account (CS1, issue #290).
 /// </summary>
-public sealed record ApproveClinicRequestDto(CreateClinicDto Clinic, bool? PatientAccountCallConfirmed = null);
+/// <summary>
+/// The approval: the clinic's own fields, the call confirmation when the number already books as a patient, and the
+/// doctor's name as the admin corrected it in the dialog. A name that is not sent falls back to what the doctor typed.
+/// </summary>
+public sealed record ApproveClinicRequestDto(
+    CreateClinicDto Clinic,
+    bool? PatientAccountCallConfirmed = null,
+    string? DoctorNameAr = null,
+    string? DoctorNameEn = null);
 
 public sealed record RejectClinicRequestDto(string? Reason);
 
@@ -117,6 +125,14 @@ public sealed class ClinicRequestService(
         var row = await LockAsync(id, ct);
         RequirePending(row);
 
+        // The admin may correct the doctor's name in the approval dialog; what is approved is what the doctor row carries.
+        new ValidationErrors()
+            .Require(string.IsNullOrWhiteSpace(request.DoctorNameAr) || request.DoctorNameAr.Trim().Length <= 200, "doctorNameAr", "doctorNameAr must be at most 200 characters.")
+            .Require(string.IsNullOrWhiteSpace(request.DoctorNameEn) || request.DoctorNameEn.Trim().Length <= 200, "doctorNameEn", "doctorNameEn must be at most 200 characters.")
+            .ThrowIfAny();
+        var doctorNameAr = string.IsNullOrWhiteSpace(request.DoctorNameAr) ? row.DoctorNameAr : request.DoctorNameAr.Trim();
+        var doctorNameEn = string.IsNullOrWhiteSpace(request.DoctorNameEn) ? row.DoctorNameEn : request.DoctorNameEn.Trim();
+
         var account = await db.Users.FirstOrDefaultAsync(u => u.Phone == row.Phone, ct);
         if (account is { Role: UserRole.Patient } && request.PatientAccountCallConfirmed != true)
         {
@@ -127,10 +143,10 @@ public sealed class ClinicRequestService(
         var clinic = await admin.CreateClinicAsync(request.Clinic, ct);
         var owner = new CreateUserDto(
             row.Phone,
-            account?.FullName ?? row.DoctorNameEn,
+            account?.FullName ?? doctorNameEn,
             UserRole.Doctor,
-            row.DoctorNameAr,
-            row.DoctorNameEn,
+            doctorNameAr,
+            doctorNameEn,
             row.SpecialtyId,
             IsAdmin: true);
         var created = account is { Role: UserRole.Patient }
