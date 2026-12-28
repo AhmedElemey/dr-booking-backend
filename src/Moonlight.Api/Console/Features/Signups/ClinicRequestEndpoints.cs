@@ -141,7 +141,10 @@ public sealed class ClinicRequestService(
             throw new ApiException(ErrorCodes.PhoneInUse);
         }
 
-        if (account is { Role: UserRole.Patient } && request.PatientAccountCallConfirmed != true)
+        // Read before anything is written: the conversion below changes this very entity's role, so asking afterwards would
+        // answer "not a patient" and lose the fact in the audit and in the response (CS1 review, Dec 28, 2026).
+        var wasPatient = account is { Role: UserRole.Patient };
+        if (wasPatient && request.PatientAccountCallConfirmed != true)
         {
             throw new ApiException(ErrorCodes.PatientAccountConfirmationRequired);
         }
@@ -160,8 +163,8 @@ public sealed class ClinicRequestService(
                 doctorNameEn,
                 row.SpecialtyId,
                 IsAdmin: true);
-            created = account is { Role: UserRole.Patient }
-                ? await admin.ConvertPatientToDoctorAsync(account, clinic.Id, owner, ct)
+            created = wasPatient
+                ? await admin.ConvertPatientToDoctorAsync(account!, clinic.Id, owner, ct)
                 : await admin.CreateUserAsync(clinic.Id, owner, ct);
         }
         catch
@@ -181,7 +184,7 @@ public sealed class ClinicRequestService(
             requestId = row.Id,
             clinicId = clinic.Id,
             ownerUserId = created.Id,
-            ownerWasExistingPatient = account is { Role: UserRole.Patient },
+            ownerWasExistingPatient = wasPatient,
             patientAccountCallConfirmed = request.PatientAccountCallConfirmed == true,
         });
         await db.SaveChangesAsync(ct);
@@ -195,7 +198,7 @@ public sealed class ClinicRequestService(
             await ToDtoAsync(row, ct),
             await admin.GetClinicAsync(clinic.Id, ct),
             created,
-            account is { Role: UserRole.Patient });
+            wasPatient);
     }
 
     private static void RequirePending(ClinicSignupRequest row)
