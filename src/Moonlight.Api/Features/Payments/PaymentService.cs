@@ -44,6 +44,29 @@ public sealed record DashboardPaymentDto(
     decimal RefundedEgp = 0m,
     decimal RemainingEgp = 0m);
 
+/// <summary>
+/// A plan payment as the payments screen lists it, across plans: the money the desk took against one installment of one
+/// treatment plan. It names the plan and the installment the same way the printed receipt does, so the row and the
+/// receipt cannot disagree.
+/// </summary>
+public sealed record PlanPaymentRowDto(
+    Guid Id,
+    Guid PlanId,
+    string PlanTitle,
+    Guid InstallmentId,
+    // The plan screen counts installments from one, the stored order from zero.
+    int InstallmentNumber,
+    // The account the plan belongs to, and the family member it is for when that is not the account holder.
+    Guid PatientId,
+    Guid? FamilyMemberId,
+    string PatientName,
+    DashboardDoctorRefDto? Doctor,
+    decimal AmountEgp,
+    PlanPaymentMethod Method,
+    string? ReferenceNumber,
+    DateOnly PaidOn,
+    PlanPaymentStatus Status);
+
 public sealed record WebhookResultDto(bool Handled);
 
 public sealed record RefundPaymentDto(string? Reason);
@@ -358,6 +381,101 @@ public sealed class PaymentService(
             split.Where(x => x.PaymentId == p.Id)
                 .Select(x => new PaymentAllocationDto(x.AppointmentId, x.InstallmentId, x.AmountEgp))
                 .ToList())).ToList();
+    }
+
+    // The money taken against plan installments: the installment tab of the payments screen, across plans. The caller's
+    // clinic, and for a doctor who is not the clinic admin only the plans of his own. A cancelled payment keeps its row,
+    // because the tab is also the record of what was given back; and it is read without the dental switches, so a clinic
+    // that stopped selling plans can still read the money it took.
+    public async Task<List<PlanPaymentRowDto>> PlanPaymentsAsync(DateOnly? from, DateOnly? to, Guid? doctorId, CancellationToken ct)
+    {
+        var clinicId = scope.ClinicId;
+        IQueryable<TreatmentPlanPayment> query = db.TreatmentPlanPayments.AsNoTracking().Where(p => p.ClinicId == clinicId);
+        if (scope.OwnDoctorId is { } own)
+        {
+            query = query.Where(p => p.Installment!.Plan!.DoctorId == own);
+        }
+
+        if (doctorId is { } filter)
+        {
+            query = query.Where(p => p.Installment!.Plan!.DoctorId == filter);
+        }
+
+        // paidOn is the clinic-local day the money was taken, which is the day it counts as collected - the same day the
+        // cash close counts it on - so the range is read on it and not on when the row was typed.
+        if (from is { } f)
+        {
+            query = query.Where(p => p.PaidOn >= f);
+        }
+
+        if (to is { } t)
+        {
+            query = query.Where(p => p.PaidOn <= t);
+        }
+
+        var rows = await query
+            .OrderByDescending(p => p.PaidOn)
+            .ThenByDescending(p => p.CreatedAt)
+            .ThenBy(p => p.Id)
+            .Take(1000)
+            .Select(p => new
+            {
+                p.Id,
+                p.PlanId,
+                p.InstallmentId,
+                p.AmountEgp,
+                p.Method,
+                p.ReferenceNumber,
+                p.PaidOn,
+                p.Status,
+                InstallmentNumber = p.Installment!.SortOrder + 1,
+                Title = p.Installment!.Plan!.Title,
+                DoctorId = p.Installment!.Plan!.DoctorId,
+                PatientUserId = p.Installment!.Plan!.PatientUserId,
+                FamilyMemberId = p.Installment!.Plan!.FamilyMemberId,
+            })
+            .ToListAsync(ct);
+
+        var patientIds = rows.Select(r => r.PatientUserId).Distinct().ToList();
+        var memberIds = rows.Where(r => r.FamilyMemberId is not null).Select(r => r.FamilyMemberId!.Value).Distinct().ToList();
+        var doctorIds = rows.Where(r => r.DoctorId is not null).Select(r => r.DoctorId!.Value).Distinct().ToList();
+        var patients = await db.Users.AsNoTracking()
+            .Where(u => patientIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.FullName })
+            .ToListAsync(ct);
+        var members = await db.FamilyMembers.AsNoTracking()
+            .Where(m => memberIds.Contains(m.Id))
+            .Select(m => new { m.Id, m.FullName })
+            .ToListAsync(ct);
+        var doctors = await db.Doctors.AsNoTracking()
+            .Where(d => doctorIds.Contains(d.Id))
+            .Select(d => new { d.Id, d.NameAr, d.NameEn })
+            .ToListAsync(ct);
+
+        return rows.Select(r =>
+        {
+            // The person the plan is for: the family member when the plan names one, otherwise the account holder.
+            var member = r.FamilyMemberId is { } memberId ? members.FirstOrDefault(m => m.Id == memberId) : null;
+            var patientName = member is not null && !string.IsNullOrWhiteSpace(member.FullName)
+                ? member.FullName
+                : patients.FirstOrDefault(u => u.Id == r.PatientUserId)?.FullName ?? "";
+            var doctor = r.DoctorId is { } id ? doctors.FirstOrDefault(d => d.Id == id) : null;
+            return new PlanPaymentRowDto(
+                r.Id,
+                r.PlanId,
+                r.Title,
+                r.InstallmentId,
+                r.InstallmentNumber,
+                r.PatientUserId,
+                r.FamilyMemberId,
+                patientName,
+                doctor is null ? null : new DashboardDoctorRefDto(doctor.Id, lang.Pick(doctor.NameAr, doctor.NameEn)),
+                r.AmountEgp,
+                r.Method,
+                r.ReferenceNumber,
+                r.PaidOn,
+                r.Status);
+        }).ToList();
     }
 
     // The desk takes the money: records a Paid payment for the appointment, cash unless the desk says otherwise.

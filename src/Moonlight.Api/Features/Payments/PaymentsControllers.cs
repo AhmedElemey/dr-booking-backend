@@ -109,6 +109,18 @@ public class DashboardPaymentsController(PaymentService payments, PatientBalance
         payments.DashboardListAsync(from, to, status, doctorId, ct);
 
     /// <summary>
+    /// The money the clinic took against treatment-plan installments, newest day first (at most 1000). <c>from</c>/<c>to</c>
+    /// are the clinic-local days the money was taken (<c>paidOn</c>), the day the cash close counts it on.
+    /// <c>doctorId</c> keeps one doctor's plans. A cancelled payment is listed, because the tab is also the record of what
+    /// went back, and it is read without the dental switches so a clinic that stopped selling plans still sees the money.
+    /// </summary>
+    [HttpGet("payments/plan")]
+    [RequirePermission(PermissionKeys.PaymentsView)]
+    [ProducesResponseType(typeof(List<PlanPaymentRowDto>), StatusCodes.Status200OK)]
+    public Task<List<PlanPaymentRowDto>> PlanPayments(DateOnly? from, DateOnly? to, Guid? doctorId, CancellationToken ct) =>
+        payments.PlanPaymentsAsync(from, to, doctorId, ct);
+
+    /// <summary>
     /// What the printed receipt for a payment carries, in both languages: the clinic, the patient, the amount, the way it
     /// came in, what it was for, and - when part of it has gone back - the refunded figure and the net paid. The id is a
     /// desk payment or a treatment-plan payment, and the answer says which. The remaining line is the patient's balance as
