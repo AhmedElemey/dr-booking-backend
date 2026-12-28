@@ -102,6 +102,14 @@ public class OtpCode
     public DateTime CreatedAt { get; set; }
 }
 
+// What a session answers for. The account's own role is not enough once one phone is both a patient in the app and a
+// doctor in a clinic: the app's session says Patient here, so nothing it does can open a clinic (CS0, Dec 28, 2026).
+public enum SessionKind
+{
+    Account = 0,
+    Patient = 1,
+}
+
 public class RefreshToken
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -114,6 +122,9 @@ public class RefreshToken
 
     // The clinic this session answers for, so a refresh keeps the clinic the person signed in to.
     public Guid? ClinicId { get; set; }
+
+    // The kind of session this token belongs to, so a refresh can never turn a patient session into a staff one.
+    public SessionKind Kind { get; set; } = SessionKind.Account;
 
     public DateTime ExpiresAt { get; set; }
 

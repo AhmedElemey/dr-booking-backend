@@ -173,7 +173,11 @@ public sealed class AuthService(
     /// The first factor on its own: checks the phone code and returns the account it belongs to, without issuing any
     /// token. The console uses it so that nothing is signed until the authenticator code has passed too.
     /// </summary>
-    public async Task<AuthResponse> VerifyOtpAsync(string? phoneInput, string? code, CancellationToken ct)
+    /// <summary>
+    /// Signs in. <paramref name="kind"/> is the session the caller asked for: a patient session answers for the patient
+    /// alone, even when the same phone also runs a clinic, and everything else is the account's own session as before.
+    /// </summary>
+    public async Task<AuthResponse> VerifyOtpAsync(string? phoneInput, string? code, SessionKind kind, CancellationToken ct)
     {
         var (user, isNew) = await VerifySignInCodeAsync(phoneInput, code, ct);
 
@@ -184,15 +188,22 @@ public sealed class AuthService(
             throw new ApiException(ErrorCodes.OtpInvalid);
         }
 
-        return await IssueAsync(user, Guid.NewGuid(), isNew, ct);
+        return await IssueAsync(user, Guid.NewGuid(), isNew, ct, kind: kind);
     }
 
     /// <summary>
     /// Signs in to one of the person's clinics: the token answers for the clinic they chose. A clinic they hold no
     /// membership in is a 404, so a guessed id tells them nothing.
     /// </summary>
-    public async Task<AuthResponse> ChooseClinicAsync(Guid userId, Guid? clinicId, CancellationToken ct)
+    public async Task<AuthResponse> ChooseClinicAsync(Guid userId, Guid? clinicId, SessionKind kind, CancellationToken ct)
     {
+        // A patient session cannot trade itself for a clinic session: the app's session answers for the patient alone, and
+        // without this the doctor's own app session could open their clinic (CS0, Dec 28, 2026).
+        if (kind == SessionKind.Patient)
+        {
+            throw new ApiException(ErrorCodes.SessionNotStaff);
+        }
+
         new ValidationErrors().Require(clinicId is not null, "clinicId", "clinicId is required.").ThrowIfAny();
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct) ?? throw ApiException.NotFound();
         // A clinic that has been switched off cannot be signed in to, and neither can one the person no longer belongs to.
@@ -255,7 +266,8 @@ public sealed class AuthService(
             throw new ApiException(ErrorCodes.Unauthorized);
         }
 
-        return await IssueAsync(user, stored.FamilyId, false, ct, stored.ClinicId);
+        // The session keeps the kind it signed in with, so a patient session can never refresh into a clinic session.
+        return await IssueAsync(user, stored.FamilyId, false, ct, stored.ClinicId, stored.Kind);
     }
 
     public async Task LogoutAsync(Guid userId, string? refreshToken, CancellationToken ct)
@@ -349,24 +361,33 @@ public sealed class AuthService(
         return false;
     }
 
-    private async Task<AuthResponse> IssueAsync(User user, Guid familyId, bool isNew, CancellationToken ct, Guid? chosenClinic = null)
+    private async Task<AuthResponse> IssueAsync(User user, Guid familyId, bool isNew, CancellationToken ct, Guid? chosenClinic = null, SessionKind kind = SessionKind.Account)
     {
         var now = clock.GetUtcNow().UtcDateTime;
-        var (clinicId, doctorId, isClinicAdmin) = await db.LoadScopeAsync(user, chosenClinic, ct);
+        // A patient session carries no clinic at all: no clinic id, no doctor id and no memberships, so no screen that
+        // reads the token's scope can reach a clinic through it.
+        (Guid? ClinicId, Guid? DoctorId, bool IsClinicAdmin) scope = kind == SessionKind.Patient
+            ? (null, null, false)
+            : await db.LoadScopeAsync(user, chosenClinic, ct);
 
         var refresh = TokenService.NewRefreshToken();
         db.RefreshTokens.Add(new RefreshToken
         {
             UserId = user.Id,
             FamilyId = familyId,
-            ClinicId = clinicId,
+            ClinicId = scope.ClinicId,
+            Kind = kind,
             TokenHash = TokenService.HashRefreshToken(refresh),
             CreatedAt = now,
             ExpiresAt = now + tokens.RefreshLifetime,
         });
         await db.SaveChangesAsync(ct);
 
-        var dto = new UserDto(user.Id, user.Phone, user.FullName, user.Role, user.PreferredLanguage, clinicId, doctorId, isClinicAdmin, user.WhatsAppOptIn, user.MarketingOptIn, user.GovernorateId, user.CityId);
-        return new AuthResponse(tokens.CreateAccessToken(user, clinicId, doctorId), refresh, tokens.AccessTokenSeconds, isNew, dto, await MembershipsAsync(user, ct));
+        var role = kind == SessionKind.Patient ? UserRole.Patient : user.Role;
+        var dto = new UserDto(user.Id, user.Phone, user.FullName, role, user.PreferredLanguage, scope.ClinicId, scope.DoctorId, scope.IsClinicAdmin, user.WhatsAppOptIn, user.MarketingOptIn, user.GovernorateId, user.CityId);
+        IReadOnlyList<MembershipDto> memberships = kind == SessionKind.Patient
+            ? Array.Empty<MembershipDto>()
+            : await MembershipsAsync(user, ct);
+        return new AuthResponse(tokens.CreateAccessToken(user, scope.ClinicId, scope.DoctorId, kind), refresh, tokens.AccessTokenSeconds, isNew, dto, memberships);
     }
 }

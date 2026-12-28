@@ -330,8 +330,19 @@ public static class ServiceRegistration
                     }
 
                     var db = context.HttpContext.RequestServices.GetRequiredService<MoonlightDbContext>();
-                    if (!Guid.TryParse(context.Principal.FindFirst("sub")?.Value, out var id)
-                        || !await db.Users.AnyAsync(u => u.Id == id && u.IsActive && u.Role == UserRole.Patient, context.HttpContext.RequestAborted))
+                    if (!Guid.TryParse(context.Principal.FindFirst("sub")?.Value, out var id))
+                    {
+                        context.Fail("This patient session is no longer valid.");
+                        return;
+                    }
+
+                    // A patient session can belong to an account that also runs a clinic (CS0): the account's own role is
+                    // then Doctor, and the session is what makes it a patient. A platform admin never holds one.
+                    var patientSession = string.Equals(context.Principal.FindFirst("session")?.Value, "patient", StringComparison.Ordinal);
+                    var alive = patientSession
+                        ? await db.Users.AnyAsync(u => u.Id == id && u.IsActive && u.Role != UserRole.PlatformAdmin, context.HttpContext.RequestAborted)
+                        : await db.Users.AnyAsync(u => u.Id == id && u.IsActive && u.Role == UserRole.Patient, context.HttpContext.RequestAborted);
+                    if (!alive)
                     {
                         context.Fail("This patient session is no longer valid.");
                     }

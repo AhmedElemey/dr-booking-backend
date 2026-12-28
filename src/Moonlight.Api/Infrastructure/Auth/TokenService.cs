@@ -21,14 +21,20 @@ public sealed class TokenService(IOptions<JwtOptions> options, TimeProvider cloc
 
     public static SymmetricSecurityKey SigningKey(string key) => new(Encoding.UTF8.GetBytes(key));
 
-    public string CreateAccessToken(User user, Guid? clinicId, Guid? doctorId)
+    public string CreateAccessToken(User user, Guid? clinicId, Guid? doctorId, SessionKind kind = SessionKind.Account)
     {
         var now = clock.GetUtcNow().UtcDateTime;
+        // A patient session answers for the patient alone, whatever the account's own role is: the role claim is Patient
+        // and the session claim is what marks it, so a refresh and every later check can tell the two apart (CS0).
         var claims = new Dictionary<string, object>
         {
             ["sub"] = user.Id.ToString(),
-            ["role"] = user.Role.ToString(),
+            ["role"] = (kind == SessionKind.Patient ? UserRole.Patient : user.Role).ToString(),
         };
+        if (kind == SessionKind.Patient)
+        {
+            claims["session"] = "patient";
+        }
         if (clinicId is { } clinic)
         {
             claims["clinicId"] = clinic.ToString();
