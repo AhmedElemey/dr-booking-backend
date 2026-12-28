@@ -68,6 +68,21 @@ public static partial class PhoneNumber
     // form all accept them.
     private static string Clean(string input)
     {
+        var cleaned = LatinDigits(input);
+        return cleaned.StartsWith("00", StringComparison.Ordinal) ? "+" + cleaned[2..] : cleaned;
+    }
+
+    /// <summary>
+    /// The same text with Arabic-Indic (٠١٢٣٤٥٦٧٨٩) and Persian (۰۱۲۳۴۵۶۷۸۹) digits folded to Latin ones and the spaces,
+    /// dashes and brackets removed, for fields that are digits only, such as the syndicate number (CS1, Dec 28, 2026).
+    /// </summary>
+    public static string LatinDigits(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return "";
+        }
+
         var digits = new StringBuilder(input.Length);
         foreach (var c in input.Trim())
         {
@@ -79,8 +94,7 @@ public static partial class PhoneNumber
             });
         }
 
-        var cleaned = digits.ToString().Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", "");
-        return cleaned.StartsWith("00", StringComparison.Ordinal) ? "+" + cleaned[2..] : cleaned;
+        return digits.ToString().Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", "");
     }
 
     /// <summary>Hides the middle of a number for logs: +201012345678 becomes +2010****78.</summary>

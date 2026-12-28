@@ -43,11 +43,12 @@ public sealed class ClinicSignupService(MoonlightDbContext db, FeatureService fe
         errors.RequireName(request.DoctorNameEn, "doctorNameEn", 200);
         errors.RequireName(request.ClinicNameAr, "clinicNameAr", 200);
         errors.RequireName(request.ClinicNameEn, "clinicNameEn", 200);
-        errors.RequireText(request.SyndicateNumber, "syndicateNumber", 50);
+        // Arabic-Indic and Persian digits are the same number, and the number is digits only: three to twenty of them.
+        var syndicateNumber = PhoneNumber.LatinDigits(request.SyndicateNumber);
         errors.Require(
-            string.IsNullOrWhiteSpace(request.SyndicateNumber) || request.SyndicateNumber.Trim().All(char.IsAsciiDigit),
+            syndicateNumber.Length is >= 3 and <= 20 && syndicateNumber.All(char.IsAsciiDigit),
             "syndicateNumber",
-            "syndicateNumber must be digits only.");
+            "syndicateNumber must be 3 to 20 digits.");
         errors.Require(
             string.IsNullOrWhiteSpace(request.Note) || request.Note.Trim().Length <= 1000,
             "note",
@@ -88,7 +89,7 @@ public sealed class ClinicSignupService(MoonlightDbContext db, FeatureService fe
             ClinicNameEn = request.ClinicNameEn!.Trim(),
             GovernorateId = place.Governorate.Id,
             CityId = place.City.Id,
-            SyndicateNumber = request.SyndicateNumber!.Trim(),
+            SyndicateNumber = syndicateNumber,
             Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
             Status = ClinicSignupStatus.Pending,
             CreatedAt = now,

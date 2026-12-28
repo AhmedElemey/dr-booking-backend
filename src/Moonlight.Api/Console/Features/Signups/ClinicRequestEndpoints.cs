@@ -133,25 +133,44 @@ public sealed class ClinicRequestService(
         var doctorNameAr = string.IsNullOrWhiteSpace(request.DoctorNameAr) ? row.DoctorNameAr : request.DoctorNameAr.Trim();
         var doctorNameEn = string.IsNullOrWhiteSpace(request.DoctorNameEn) ? row.DoctorNameEn : request.DoctorNameEn.Trim();
 
+        // Decided before anything is written: a number that is staff, a super admin or switched off cannot own a clinic,
+        // and a patient's number needs the call first. Refusing here keeps the clinic out of the database entirely.
         var account = await db.Users.FirstOrDefaultAsync(u => u.Phone == row.Phone, ct);
+        if (account is not null && (!account.IsActive || account.Role is UserRole.ClinicStaff or UserRole.PlatformAdmin))
+        {
+            throw new ApiException(ErrorCodes.PhoneInUse);
+        }
+
         if (account is { Role: UserRole.Patient } && request.PatientAccountCallConfirmed != true)
         {
             throw new ApiException(ErrorCodes.PatientAccountConfirmationRequired);
         }
 
         // The clinic and the owner, through the same rules the console's own create screens use.
-        var clinic = await admin.CreateClinicAsync(request.Clinic, ct);
-        var owner = new CreateUserDto(
-            row.Phone,
-            account?.FullName ?? doctorNameEn,
-            UserRole.Doctor,
-            doctorNameAr,
-            doctorNameEn,
-            row.SpecialtyId,
-            IsAdmin: true);
-        var created = account is { Role: UserRole.Patient }
-            ? await admin.ConvertPatientToDoctorAsync(account, clinic.Id, owner, ct)
-            : await admin.CreateUserAsync(clinic.Id, owner, ct);
+        ClinicDto clinic;
+        AdminUserDto created;
+        try
+        {
+            clinic = await admin.CreateClinicAsync(request.Clinic, ct);
+            var owner = new CreateUserDto(
+                row.Phone,
+                account?.FullName ?? doctorNameEn,
+                UserRole.Doctor,
+                doctorNameAr,
+                doctorNameEn,
+                row.SpecialtyId,
+                IsAdmin: true);
+            created = account is { Role: UserRole.Patient }
+                ? await admin.ConvertPatientToDoctorAsync(account, clinic.Id, owner, ct)
+                : await admin.CreateUserAsync(clinic.Id, owner, ct);
+        }
+        catch
+        {
+            // Both create paths refresh the switches cache inside this transaction, so a failure that rolls the clinic back
+            // would leave it in the running server's cache. Refresh it again before the refusal leaves the endpoint.
+            await overrides.RefreshAsync(CancellationToken.None);
+            throw;
+        }
 
         row.Status = ClinicSignupStatus.Approved;
         row.DecidedAt = clock.GetUtcNow().UtcDateTime;
@@ -232,7 +251,7 @@ public sealed class ClinicRequestService(
             city?.NameEn,
             row.SyndicateNumber,
             row.Note,
-            row.Status.ToString(),
+            row.Status.ToString().ToLowerInvariant(),
             row.RejectReason,
             row.CreatedAt,
             row.DecidedAt,

@@ -20,7 +20,9 @@ public static class RateLimiting
     private const string RefusedLinkKey = "moonlight.rate.refused";
     private const string RefusalWaitKey = "moonlight.rate.refusalWait";
     private const string HourWindowPrefix = "moonlight.rate.hour.";
+    private const string SignupHourWindowPrefix = "moonlight.rate.signupHour.";
     private const string HourLink = "hour";
+    private const string SignupHourLink = "signup-hour";
     private const string IpLink = "ip";
 
     public static IServiceCollection AddMoonlightRateLimiting(this IServiceCollection services)
@@ -61,7 +63,7 @@ public static class RateLimiting
                         ? RateLimitPartition.GetFixedWindowLimiter($"verify-ip:{context.Connection.RemoteIpAddress}", _ => Window(l.OtpVerifyPerIpPerHour, TimeSpan.FromHours(1)))
                         : RateLimitPartition.GetNoLimiter("none"))),
                 ("signup-min", PhoneLimiter("signup-min", l.ClinicSignupPerPhonePerMinute, TimeSpan.FromMinutes(1), IsClinicSignup)),
-                (HourLink, PhoneLimiter("signup-hour", l.ClinicSignupPerPhonePerHour, TimeSpan.FromHours(1), IsClinicSignup)),
+                (SignupHourLink, PhoneLimiter("signup-hour", l.ClinicSignupPerPhonePerHour, TimeSpan.FromHours(1), IsClinicSignup)),
                 // A ceiling, not a guard: the site calls this API from its own server, so a whole day's visitors can share
                 // one address. The real limits are the per-phone ones above and the one-request-under-review rule.
                 ("signup-ip", PartitionedRateLimiter.Create<HttpContext, string>(context =>
@@ -100,17 +102,20 @@ public static class RateLimiting
     public static IApplicationBuilder UseOtpHourWindow(this IApplicationBuilder app) =>
         app.Use(async (context, next) =>
         {
-            if (IsOtpRequest(context.Request))
+            if (IsOtpRequest(context.Request) || IsClinicSignup(context.Request))
             {
+                // The form and the login keep separate windows: a phone that asked for a code must not spend the form's
+                // hour, and the other way round (CS1 review, Dec 28, 2026).
+                var prefix = IsClinicSignup(context.Request) ? SignupHourWindowPrefix : HourWindowPrefix;
                 var cache = context.RequestServices.GetRequiredService<IMemoryCache>();
                 var time = context.RequestServices.GetRequiredService<TimeProvider>();
                 var now = time.GetUtcNow();
                 if (context.Items[PhoneItemKey] is string phone)
                 {
-                    StartWindow(cache, HourWindowPrefix + phone, now);
+                    StartWindow(cache, prefix + phone, now);
                 }
 
-                StartWindow(cache, HourWindowPrefix + "ip:" + context.Connection.RemoteIpAddress, now);
+                StartWindow(cache, prefix + "ip:" + context.Connection.RemoteIpAddress, now);
             }
 
             await next();
@@ -138,7 +143,7 @@ public static class RateLimiting
         var hasLease = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var leaseWait);
         var fromLease = hasLease ? (int)Math.Ceiling(leaseWait.TotalSeconds) : (int?)null;
         var (refused, keyType, _) = Refusal(context.HttpContext);
-        if (refused is not (HourLink or IpLink))
+        if (!IsWindowedLink(refused))
         {
             return fromLease;
         }
@@ -166,20 +171,26 @@ public static class RateLimiting
     private static (string Link, string KeyType, bool Found) Refusal(HttpContext http)
     {
         var link = RefusedLink(http) ?? "none";
-        var keyType = link == HourLink && http.Items[PhoneItemKey] is string ? "phone" : "ip";
+        var keyType = link is HourLink or SignupHourLink && http.Items[PhoneItemKey] is string ? "phone" : "ip";
         var cache = http.RequestServices.GetService<IMemoryCache>();
         var found = cache is not null
-            && link is HourLink or IpLink
+            && IsWindowedLink(link)
             && cache.TryGetValue(HourWindowKey(http, link, keyType), out _);
         return (link, keyType, found);
     }
 
     // The cache key for a window, built from the same normalised value the limiter partitions on: the phone as the
     // capture middleware normalised it, or the address as the limiter reads it.
-    private static string HourWindowKey(HttpContext http, string link, string keyType) =>
-        link == HourLink && keyType == "phone" && http.Items[PhoneItemKey] is string phone
-            ? HourWindowPrefix + phone
-            : HourWindowPrefix + "ip:" + http.Connection.RemoteIpAddress;
+    private static string HourWindowKey(HttpContext http, string link, string keyType)
+    {
+        var prefix = link == SignupHourLink ? SignupHourWindowPrefix : HourWindowPrefix;
+        return link is HourLink or SignupHourLink && keyType == "phone" && http.Items[PhoneItemKey] is string phone
+            ? prefix + phone
+            : prefix + "ip:" + http.Connection.RemoteIpAddress;
+    }
+
+    // The links whose refusal answers with the time left in the window they recorded.
+    private static bool IsWindowedLink(string link) => link is HourLink or SignupHourLink or IpLink;
 
     // Reads the phone out of the OTP request body (and rewinds it) so the limiter can partition by phone.
     public static IApplicationBuilder UseOtpPhoneCapture(this IApplicationBuilder app) =>

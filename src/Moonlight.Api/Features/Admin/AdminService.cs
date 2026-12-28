@@ -628,6 +628,11 @@ public sealed class AdminService(
         };
         db.Doctors.Add(doctor);
         db.Memberships.Add(new Membership { UserId = user.Id, ClinicId = clinic.Id, Role = UserRole.Doctor, IsClinicAdmin = request.IsAdmin == true, CreatedAt = now });
+        // Every session the account already holds becomes a patient session in the same transaction: a token issued before
+        // this conversion carries Kind = Account, and its refresh would otherwise hand the app a doctor token.
+        await db.RefreshTokens
+            .Where(t => t.UserId == user.Id && t.Kind != SessionKind.Patient)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.Kind, SessionKind.Patient), ct);
         audit.Add(await ActorAsync(ct), "clinic.member.converted", clinic.Id, new
         {
             userId = user.Id,

@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Microsoft.EntityFrameworkCore;
 
 using Moonlight.Api.Domain;
@@ -127,7 +129,7 @@ public class ClinicSignupTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, approved.StatusCode);
         var clinicId = approved["clinic"].GetProperty("id").GetGuid();
         var ownerId = approved["owner"].GetProperty("id").GetGuid();
-        Assert.Equal("Approved", approved["request"].GetProperty("status").GetString());
+        Assert.Equal("approved", approved["request"].GetProperty("status").GetString());
         Assert.True(await World.WithDbAsync(d => d.Doctors.AnyAsync(x => x.ClinicId == clinicId && x.UserId == ownerId)));
         Assert.True(await World.WithDbAsync(d => d.Memberships.AnyAsync(m => m.UserId == ownerId && m.ClinicId == clinicId && m.IsClinicAdmin)));
 
@@ -189,6 +191,83 @@ public class ClinicSignupTests(PostgresFixture db) : Phase2TestBase(db)
     }
 
     [Fact]
+    public async Task A_session_the_account_already_had_becomes_a_patient_session_after_the_conversion()
+    {
+        Enable(FeatureKeys.ClinicSignup);
+        var lists = await ListsAsync();
+        // A session without the session field, as an older build of the app signs in: Kind = Account.
+        var patient = await World.NewPatientAsync();
+        var phone = patient.User!.Phone;
+        await World.Anonymous().PostAsync("/api/v1/clinic-signups", Form(phone, lists));
+        var id = await RequestIdAsync(phone);
+        var console = await ConsoleAsync();
+
+        Assert.Equal(200, (await console.PostAsync($"/api/v1/console/clinic-requests/{id}/approve", new
+        {
+            clinic = ClinicBody(lists),
+            patientAccountCallConfirmed = true,
+        })).StatusCode);
+
+        var refreshed = await patient.PostAsync("/api/v1/auth/refresh", new { refreshToken = patient.RefreshToken });
+
+        Assert.Equal(200, refreshed.StatusCode);
+        Assert.Equal("Patient", refreshed["user"].GetProperty("role").GetString());
+        Assert.Equal(JsonValueKind.Null, refreshed["user"].GetProperty("clinicId").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_staff_number_cannot_own_a_clinic_and_nothing_is_created()
+    {
+        Enable(FeatureKeys.ClinicSignup);
+        var lists = await ListsAsync();
+        var phone = Staff.User!.Phone;
+        await World.WithDbAsync(async d =>
+        {
+            d.ClinicSignupRequests.Add(new ClinicSignupRequest
+            {
+                DoctorNameAr = "دكتور",
+                DoctorNameEn = "Doctor",
+                Phone = phone,
+                SpecialtyId = lists.SpecialtyId,
+                ClinicNameAr = "عيادة",
+                ClinicNameEn = "Clinic",
+                GovernorateId = lists.GovernorateId,
+                CityId = lists.CityId,
+                SyndicateNumber = "123456",
+                CreatedAt = Factory.Clock.UtcNow,
+            });
+            await d.SaveChangesAsync();
+            return 0;
+        });
+        var id = await RequestIdAsync(phone);
+        var console = await ConsoleAsync();
+        var clinicsBefore = await World.WithDbAsync(d => d.Clinics.CountAsync());
+
+        var refused = await console.PostAsync($"/api/v1/console/clinic-requests/{id}/approve", new { clinic = ClinicBody(lists) });
+
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("PHONE_IN_USE", refused.Code);
+        Assert.Equal(clinicsBefore, await World.WithDbAsync(d => d.Clinics.CountAsync()));
+        Assert.Equal(ClinicSignupStatus.Pending, await World.WithDbAsync(d => d.ClinicSignupRequests.Where(r => r.Id == id).Select(r => r.Status).FirstAsync()));
+    }
+
+    [Fact]
+    public async Task The_syndicate_number_accepts_arabic_digits_and_refuses_short_ones()
+    {
+        Enable(FeatureKeys.ClinicSignup);
+        var lists = await ListsAsync();
+        var phone = TestWorld.NewPhone();
+        var shortNumber = Form(phone, lists);
+        shortNumber["syndicateNumber"] = "12";
+        Assert.Equal(400, (await World.Anonymous().PostAsync("/api/v1/clinic-signups", shortNumber)).StatusCode);
+
+        var arabic = Form(TestWorld.NewPhone(), lists);
+        arabic["syndicateNumber"] = "١٢٣٤٥";
+        Assert.Equal(202, (await World.Anonymous().PostAsync("/api/v1/clinic-signups", arabic)).StatusCode);
+        Assert.True(await World.WithDbAsync(d => d.ClinicSignupRequests.AnyAsync(r => r.SyndicateNumber == "12345")));
+    }
+
+    [Fact]
     public async Task The_admin_can_correct_the_doctor_name_at_approval()
     {
         Enable(FeatureKeys.ClinicSignup);
@@ -228,7 +307,7 @@ public class ClinicSignupTests(PostgresFixture db) : Phase2TestBase(db)
         var rejected = await console.PostAsync($"/api/v1/console/clinic-requests/{id}/reject", new { reason = "بيانات النقابة غير مطابقة" });
 
         Assert.Equal(200, rejected.StatusCode);
-        Assert.Equal("Rejected", rejected["request"].GetProperty("status").GetString());
+        Assert.Equal("rejected", rejected["request"].GetProperty("status").GetString());
         var row = await World.WithDbAsync(d => d.ClinicSignupRequests.AsNoTracking().FirstAsync(r => r.Id == id));
         Assert.Equal("بيانات النقابة غير مطابقة", row.RejectReason);
         Assert.NotNull(row.DecidedAt);
