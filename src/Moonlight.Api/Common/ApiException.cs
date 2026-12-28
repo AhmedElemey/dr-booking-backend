@@ -310,6 +310,15 @@ public static class ErrorCodes
     /// </summary>
     public const string StaffAccountInPatientSession = "STAFF_ACCOUNT_IN_PATIENT_SESSION";
 
+    /// <summary>A clinic signup request that is not under review cannot be approved or rejected twice (CS1, Dec 28, 2026).</summary>
+    public const string ClinicRequestNotPending = "CLINIC_REQUEST_NOT_PENDING";
+
+    /// <summary>
+    /// The number already books as a patient. Approving it turns that account into the doctor account, so the admin has to
+    /// confirm the number by phone first: the form's number is not verified (owner decision, Dec 28, 2026).
+    /// </summary>
+    public const string PatientAccountConfirmationRequired = "PATIENT_ACCOUNT_CONFIRMATION_REQUIRED";
+
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
     public const string WebsiteDomainNotSet = "WEBSITE_DOMAIN_NOT_SET";
 
@@ -409,6 +418,8 @@ public static class ErrorCodes
         [ProviderError] = new(502, "Provider error", "خطأ في مزود الخدمة", "The external provider failed. Please try again later.", "تعذر الاتصال بمزود الخدمة الخارجي. حاول مرة أخرى لاحقا."),
         [SessionNotStaff] = new(403, "Not a clinic session", "هذه ليست جلسة عيادة", "This session answers for the patient app. Sign in to the dashboard to work on a clinic.", "هذه الجلسة خاصة بتطبيق المرضى. سجّل الدخول إلى لوحة التحكم للعمل على العيادة."),
         [StaffAccountInPatientSession] = new(409, "Clinic account", "حساب عيادة", "This number also runs a clinic, so the account cannot be deleted from the app. Contact support.", "هذا الرقم يدير عيادة أيضًا، فلا يمكن حذف الحساب من التطبيق. تواصل مع الدعم."),
+        [ClinicRequestNotPending] = new(409, "Request already decided", "الطلب تمت مراجعته بالفعل", "This request was approved or rejected already. Reload the list to see its state.", "تمت الموافقة على هذا الطلب أو رفضه بالفعل. أعد تحميل القائمة لمعرفة حالته."),
+        [PatientAccountConfirmationRequired] = new(409, "Confirm the number first", "أكّد الرقم أولًا", "This number already books as a patient. Confirm by phone that it belongs to the doctor, then approve.", "هذا الرقم يحجز كمواطن بالفعل. أكّد بمكالمة أنه يخص الطبيب، ثم وافق."),
         [MethodNotAllowed] = new(405, "Method not allowed", "العملية غير متاحة", "This operation is not available at this address.", "هذه العملية غير متاحة على هذا العنوان."),
         [InternalError] = new(500, "Internal error", "خطأ داخلي", "Something went wrong.", "حدث خطأ ما."),
         [ServiceBusy] = new(503, "Service is busy", "الخدمة مشغولة", "The service is busy right now. Please try again in a few seconds.", "الخدمة مشغولة الآن. حاول مرة أخرى بعد ثوانٍ."),
