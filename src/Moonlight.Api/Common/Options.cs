@@ -136,13 +136,15 @@ public sealed class RateLimitOptions
     // source; this bounds the day if a real SMS or WhatsApp provider is switched on. 0 turns the ceiling off.
     public int OtpDailyTotal { get; set; } = 2000;
 
-    // The public "register your clinic" form. A doctor sends one request, so the per-phone limits are the anti-spam guard
-    // and the address limit only stops bulk work through one connection (CS1, issue #290).
+    // The public "register your clinic" form. The per-phone limits are the anti-spam guard: one request a minute and three
+    // an hour per number, and one request under review per number. The address limit is only a ceiling on bulk work
+    // through one connection, and it is loose on purpose: the website calls this API from its own server, so every
+    // visitor can arrive from one address, and a tight cap there would lock out real doctors (CS1, issue #290).
     public int ClinicSignupPerPhonePerMinute { get; set; } = 1;
 
     public int ClinicSignupPerPhonePerHour { get; set; } = 3;
 
-    public int ClinicSignupPerIpPerHour { get; set; } = 10;
+    public int ClinicSignupPerIpPerHour { get; set; } = 200;
 }
 
 public sealed class SmsOptions

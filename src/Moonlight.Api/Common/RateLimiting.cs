@@ -62,6 +62,8 @@ public static class RateLimiting
                         : RateLimitPartition.GetNoLimiter("none"))),
                 ("signup-min", PhoneLimiter("signup-min", l.ClinicSignupPerPhonePerMinute, TimeSpan.FromMinutes(1), IsClinicSignup)),
                 (HourLink, PhoneLimiter("signup-hour", l.ClinicSignupPerPhonePerHour, TimeSpan.FromHours(1), IsClinicSignup)),
+                // A ceiling, not a guard: the site calls this API from its own server, so a whole day's visitors can share
+                // one address. The real limits are the per-phone ones above and the one-request-under-review rule.
                 ("signup-ip", PartitionedRateLimiter.Create<HttpContext, string>(context =>
                     IsClinicSignup(context.Request)
                         ? RateLimitPartition.GetFixedWindowLimiter($"signup-ip:{context.Connection.RemoteIpAddress}", _ => Window(l.ClinicSignupPerIpPerHour, TimeSpan.FromHours(1)))
