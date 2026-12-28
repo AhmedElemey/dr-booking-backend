@@ -7,7 +7,7 @@ Not production. Never enter real patient details. Free hosting may sleep or susp
 Use the Dockerfile on a reviewed commit, Postgres 16, and a new isolated database. Do not reuse a real clinic database.
 
 - `ASPNETCORE_ENVIRONMENT=Staging`
-- `Demo__SeedSyntheticData=true`
+- `Demo__SeedSyntheticData` is **not** set on this deployment (since Dec 5, 2026): demo mode refuses to start with the current credentials (an FCM account is configured and there is no `Auth:FixedOtp`), so the seeded data stays but the mode does not run. The switches come from `clinic.config.demo.json`, and the `clinicSignup` switch is on because the service runs in Staging.
 - `ConnectionStrings__Default`: private Npgsql connection string with TLS
 - `Jwt__Key`: separate generated secret, at least 32 characters
 - `Auth__FixedOtp`: private generated six-digit test PIN, never the public development default
