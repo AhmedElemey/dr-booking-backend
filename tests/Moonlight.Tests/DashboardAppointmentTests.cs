@@ -246,6 +246,39 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         Assert.Equal(1, (await session.GetAsync("/api/v1/appointments"))["totalCount"].GetInt32());
     }
 
+    // The desk types the number the way the patient gave it, and a number pasted out of WhatsApp arrives with a
+    // non-breaking space in it. +20…, 0020… and 01… are one patient, and every shape books on the account that number
+    // already has instead of being refused or creating a second one (the owner's finding on the test build, 29 Dec 2026).
+    [Fact]
+    public async Task On_behalf_booking_takes_the_number_in_every_shape_it_arrives_in()
+    {
+        var patient = await World.NewPatientAsync();
+        var stored = patient.User!.Phone;
+        var shapes = new[]
+        {
+            stored,
+            "00" + stored[1..],
+            "0" + stored[3..],
+            stored.Replace("+20", "+20\u00a0"),
+            "\u200f" + stored + "\u200e",
+        };
+
+        foreach (var phone in shapes)
+        {
+            var booked = await Staff.PostAsync("/api/v1/dashboard/appointments", new
+            {
+                slotId = (await SlotAsync(TimeSpan.FromDays(1))).Id,
+                patientPhone = phone,
+                patientName = "Hoda Samir",
+            });
+            Assert.Equal(201, booked.StatusCode);
+            Assert.Equal(patient.User.Id, booked["patient"].GetProperty("id").GetGuid());
+        }
+
+        // One account, five visits: none of the shapes wrote a second patient down.
+        Assert.Equal(1, await World.WithDbAsync(async d => await d.Users.CountAsync(u => u.Phone == stored)));
+    }
+
     [Fact]
     public async Task On_behalf_booking_reuses_an_existing_patient_and_keeps_their_name()
     {
