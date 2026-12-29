@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -86,10 +87,24 @@ public static partial class PhoneNumber
         var digits = new StringBuilder(input.Length);
         foreach (var c in input.Trim())
         {
+            // A number pasted from a WhatsApp message or a spreadsheet arrives with a space the keyboard never types:
+            // a non-breaking space, a thin space, a dash that is not the ASCII one, or an invisible right-to-left mark
+            // an Arabic screen puts around it. None of them is part of the number, so all of them go before the shape
+            // is read (the owner's finding on the test build, 29 Dec 2026). The shapes of a number itself are unchanged
+            // by this: +20…, 0020… and 01… are read exactly as they were, and a number that is a digit short is still
+            // refused for its length.
+            if (char.IsWhiteSpace(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format)
+            {
+                continue;
+            }
+
             digits.Append(c switch
             {
                 >= '\u0660' and <= '\u0669' => (char)('0' + (c - '\u0660')),
                 >= '\u06F0' and <= '\u06F9' => (char)('0' + (c - '\u06F0')),
+                // Every dash a phone number is written with is the one the shape check strips: hyphen, non-breaking
+                // hyphen, figure dash, en dash, em dash, horizontal bar and the minus sign.
+                '\u2010' or '\u2011' or '\u2012' or '\u2013' or '\u2014' or '\u2015' or '\u2212' => '-',
                 _ => c,
             });
         }

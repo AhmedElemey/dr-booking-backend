@@ -246,6 +246,41 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
         Assert.Equal(1, (await session.GetAsync("/api/v1/appointments"))["totalCount"].GetInt32());
     }
 
+    // The desk types the number the way the patient gave it, and a number pasted out of WhatsApp arrives with a
+    // non-breaking space, a dash that is not the ASCII hyphen, or an invisible direction mark in it. Those characters are
+    // not part of the number: every shape below books on the account the number already has instead of being refused or
+    // creating a second one (the owner's finding on the test build, 29 Dec 2026). Each booking takes its own day, because
+    // two slots of one doctor cannot overlap.
+    [Fact]
+    public async Task On_behalf_booking_takes_the_number_in_every_shape_it_arrives_in()
+    {
+        var patient = await World.NewPatientAsync();
+        var stored = patient.User!.Phone;
+        var local = "0" + stored[3..];
+        var shapes = new[]
+        {
+            local,
+            local[..3] + "\u00a0" + local[3..7] + "\u00a0" + local[7..],
+            local[..3] + "\u2011" + local[3..7] + "\u2011" + local[7..],
+            "\u200f" + local + "\u200e",
+        };
+
+        for (var i = 0; i < shapes.Length; i++)
+        {
+            var booked = await Staff.PostAsync("/api/v1/dashboard/appointments", new
+            {
+                slotId = (await SlotAsync(TimeSpan.FromDays(2 + i))).Id,
+                patientPhone = shapes[i],
+                patientName = "Hoda Samir",
+            });
+            Assert.Equal(201, booked.StatusCode);
+            Assert.Equal(patient.User.Id, booked["patient"].GetProperty("id").GetGuid());
+        }
+
+        // One account, four visits: none of the shapes wrote a second patient down.
+        Assert.Equal(1, await World.WithDbAsync(async d => await d.Users.CountAsync(u => u.Phone == stored)));
+    }
+
     [Fact]
     public async Task On_behalf_booking_reuses_an_existing_patient_and_keeps_their_name()
     {
