@@ -490,7 +490,7 @@ public static class ServiceRegistration
         // CORS
         var corsOrigins = configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
         services.AddCors(options => options.AddDefaultPolicy(policy =>
-            policy.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials().WithExposedHeaders("X-Total-Count", "Retry-After")));
+            policy.WithOrigins(corsOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials().WithExposedHeaders("X-Total-Count", "Retry-After", "X-Leave-Dates")));
 
         // OpenAPI
         services.AddEndpointsApiExplorer();
