@@ -102,7 +102,6 @@ public sealed class LabOrderService(
             ClinicId = scope.ClinicId,
             PatientUserId = request.PatientUserId,
             FamilyMemberId = request.FamilyMemberId,
-            DoctorId = request.DoctorId,
             AppointmentId = request.AppointmentId,
             Tooth = request.Tooth,
             WorkType = "",
@@ -129,7 +128,7 @@ public sealed class LabOrderService(
             throw ApiException.NotFound();
         }
 
-        RequireOwnName(request.DoctorId);
+        order.DoctorId = OwnDoctorOrNamed(request.DoctorId);
 
         db.LabOrders.Add(order);
         await db.SaveChangesAsync(ct);
@@ -146,9 +145,8 @@ public sealed class LabOrderService(
             throw ApiException.NotFound();
         }
 
-        RequireOwnName(request.DoctorId);
+        order.DoctorId = OwnDoctorOrNamed(request.DoctorId);
         order.FamilyMemberId = request.FamilyMemberId;
-        order.DoctorId = request.DoctorId;
         order.AppointmentId = request.AppointmentId;
         order.Tooth = request.Tooth;
         order.LabName = request.LabName;
@@ -266,15 +264,24 @@ public sealed class LabOrderService(
         return created;
     }
 
-    // A doctor writes a lab order in his own name only; the clinic admin writes one for any doctor of the clinic (the
-    // owner's decision, 29 Dec 2026). A colleague of the same clinic is refused by the role and not by the scope, so it is
-    // a 403 rather than the 404 another clinic's doctor gets.
-    private void RequireOwnName(Guid? named)
+    // A non-admin doctor's order is always his own: an empty doctorId becomes his, on create and on update, so an update
+    // never clears his name, and another doctor's id is refused by the role (403), never confused with the 404 another
+    // clinic's doctor gets from the scope check. The desk and the clinic admin keep naming any doctor of the clinic
+    // (the owner's decision, 29 Dec 2026).
+    private Guid? OwnDoctorOrNamed(Guid? named)
     {
-        if (named is { } doctorId && scope.IsDoctor && !scope.IsClinicAdmin && doctorId != current.DoctorId)
+        if (!scope.IsDoctor || scope.IsClinicAdmin)
+        {
+            return named;
+        }
+
+        var own = current.DoctorId ?? throw new ApiException(ErrorCodes.Forbidden);
+        if (named is { } other && other != own)
         {
             throw new ApiException(ErrorCodes.Forbidden);
         }
+
+        return own;
     }
 
     private async Task<LabOrder> FindAsync(Guid id, CancellationToken ct)

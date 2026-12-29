@@ -226,6 +226,24 @@ public class LabOrderTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(201, (await ClinicAdmin.PostAsync(Route, new { patientUserId, doctorId = Doctor.Id, workType = "Bridge" })).StatusCode);
     }
 
+    // An order with no doctor named is the doctor's own, on create and on update: the dashboard form has no doctor field
+    // for him, and an update must never clear his name (Claude's review of 8a65bab, 29 Dec 2026).
+    [Fact]
+    public async Task A_doctor_who_names_no_doctor_gets_himself_on_create_and_on_update()
+    {
+        Enable(FeatureKeys.LabOrders);
+        var (patientUserId, _) = await SeenPatientAsync();
+
+        var created = await DoctorSession.PostAsync(Route, new { patientUserId, workType = "Crown" });
+        Assert.Equal(201, created.StatusCode);
+        Assert.Equal(Doctor.Id, created["doctorId"].GetGuid());
+
+        var updated = await DoctorSession.PutAsync($"{Route}/{created.Id}", new { patientUserId, workType = "Zirconia crown" });
+        Assert.Equal(200, updated.StatusCode);
+        Assert.Equal(Doctor.Id, updated["doctorId"].GetGuid());
+        Assert.Equal((Guid?)Doctor.Id, await World.WithDbAsync(d => d.LabOrders.AsNoTracking().Where(o => o.Id == created.Id).Select(o => o.DoctorId).FirstAsync()));
+    }
+
     // The doctor on an order is a doctor of this clinic (the owner's decision, 29 Dec 2026): another clinic's doctor is a
     // 404 on the way in and on the way out, never an order that carries a stranger's name.
     [Fact]
