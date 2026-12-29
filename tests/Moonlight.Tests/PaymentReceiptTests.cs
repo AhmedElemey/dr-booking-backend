@@ -68,10 +68,11 @@ public class PaymentReceiptTests(PostgresFixture db) : Phase2TestBase(db)
         // The payment's own short id, never a running number that would read as a document number.
         Assert.Equal(paymentId.ToString("N")[..8].ToUpperInvariant(), receipt["receiptId"].GetString());
 
-        // What it was for is the visit, and nothing about the work done in it.
+        // What it was for is the visit, and nothing about the work done in it. The day is written the way a person reads
+        // it - "29 Dec 2026" and «29 ديسمبر 2026» - never as an ISO stamp (29 Dec 2026, the owner's finding).
         var line = Assert.Single(receipt["for"].EnumerateArray().ToList());
-        Assert.StartsWith("visit on ", line.GetProperty("en").GetString());
-        Assert.StartsWith("زيارة يوم ", line.GetProperty("ar").GetString());
+        Assert.Matches(@"^visit on \d{1,2} [A-Z][a-z]{2} \d{4}$", line.GetProperty("en").GetString());
+        Assert.Matches(@"^زيارة يوم \d{1,2} [^\s]+ \d{4}$", line.GetProperty("ar").GetString());
 
         // The remaining is the balance the same caller reads on the payments screen, to the piaster.
         Assert.Equal(await ScreenRemainingAsync(patientUserId), receipt["remainingEgp"].GetDecimal());
