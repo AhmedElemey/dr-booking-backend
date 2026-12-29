@@ -362,6 +362,9 @@ public class MockPaymentTests(PostgresFixture db) : Phase2TestBase(db, new Dicti
         Assert.Equal("Paid", cash["paymentStatus"].GetString());
         var again = await Staff.PostAsync($"{Dash(id)}/mark-paid");
         Assert.Equal("PAYMENT_NOT_ALLOWED", again.Code);
+        // The desk was refused a cash payment, so the message must not talk about paying online (29 Dec 2026).
+        Assert.DoesNotContain("online", again["detail"].GetString(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("إلكتروني", again["detail"].GetString(), StringComparison.Ordinal);
 
         var list = await Staff.GetAsync("/api/v1/dashboard/payments?status=Paid");
         var item = Assert.Single(list.Body.EnumerateArray());
