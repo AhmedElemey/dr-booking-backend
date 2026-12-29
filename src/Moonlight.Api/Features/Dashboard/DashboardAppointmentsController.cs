@@ -338,7 +338,11 @@ public class DashboardAppointmentsController(AppointmentService appointments, Da
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] CompleteAppointmentDto? request,
         CancellationToken ct) => appointments.CompleteAsync(id, request, ct);
 
-    /// <summary>Mark a started appointment NoShow, with the desk's reason when it sends one (picklist code plus free text).</summary>
+    /// <summary>
+    /// Mark a no-show: an appointment that is Confirmed or CheckedIn, with the desk's reason when it sends one (picklist
+    /// code plus free text). A visit that was already started is Completed, not a no-show, so this route never moves an
+    /// InProgress one.
+    /// </summary>
     [HttpPost("{id:guid}/no-show")]
     [ProducesResponseType(typeof(DashboardAppointmentDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
