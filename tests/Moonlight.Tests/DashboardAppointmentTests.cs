@@ -249,7 +249,8 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
     // The desk types the number the way the patient gave it, and a number pasted out of WhatsApp arrives with a
     // non-breaking space, a dash that is not the ASCII hyphen, or an invisible direction mark in it. Those characters are
     // not part of the number: every shape below books on the account the number already has instead of being refused or
-    // creating a second one (the owner's finding on the test build, 29 Dec 2026).
+    // creating a second one (the owner's finding on the test build, 29 Dec 2026). Each booking takes its own day, because
+    // two slots of one doctor cannot overlap.
     [Fact]
     public async Task On_behalf_booking_takes_the_number_in_every_shape_it_arrives_in()
     {
@@ -264,12 +265,12 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
             "\u200f" + local + "\u200e",
         };
 
-        foreach (var phone in shapes)
+        for (var i = 0; i < shapes.Length; i++)
         {
             var booked = await Staff.PostAsync("/api/v1/dashboard/appointments", new
             {
-                slotId = (await SlotAsync(TimeSpan.FromDays(1))).Id,
-                patientPhone = phone,
+                slotId = (await SlotAsync(TimeSpan.FromDays(2 + i))).Id,
+                patientPhone = shapes[i],
                 patientName = "Hoda Samir",
             });
             Assert.Equal(201, booked.StatusCode);

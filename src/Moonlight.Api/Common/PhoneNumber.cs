@@ -90,8 +90,9 @@ public static partial class PhoneNumber
             // A number pasted from a WhatsApp message or a spreadsheet arrives with a space the keyboard never types:
             // a non-breaking space, a thin space, a dash that is not the ASCII one, or an invisible right-to-left mark
             // an Arabic screen puts around it. None of them is part of the number, so all of them go before the shape
-            // is read: reception pasted «+20…» and was told it was not a phone number (the owner's finding on the test
-            // build, 29 Dec 2026).
+            // is read (the owner's finding on the test build, 29 Dec 2026). The shapes of a number itself are unchanged
+            // by this: +20…, 0020… and 01… are read exactly as they were, and a number that is a digit short is still
+            // refused for its length.
             if (char.IsWhiteSpace(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format)
             {
                 continue;
