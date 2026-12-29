@@ -77,9 +77,11 @@ public class PaymentReceiptTests(PostgresFixture db) : Phase2TestBase(db)
         // The remaining is the balance the same caller reads on the payments screen, to the piaster.
         Assert.Equal(await ScreenRemainingAsync(patientUserId), receipt["remainingEgp"].GetDecimal());
 
-        // Nothing has gone back, so neither of those two figures is printed.
-        Assert.Equal(JsonValueKind.Null, receipt.Body.GetProperty("refundedEgp").ValueKind);
-        Assert.Equal(JsonValueKind.Null, receipt.Body.GetProperty("netPaidEgp").ValueKind);
+        // Nothing has gone back, and the two figures still arrive as numbers: 0 given back and the whole amount kept.
+        // A null here is printed as "null" by any screen that shows the field as it arrives (the owner's finding,
+        // 29 Dec 2026).
+        Assert.Equal(0m, receipt["refundedEgp"].GetDecimal());
+        Assert.Equal(300m, receipt["netPaidEgp"].GetDecimal());
     }
 
     [Fact]
@@ -151,6 +153,9 @@ public class PaymentReceiptTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal("plan", receipt["kind"].GetString());
         Assert.Equal("Recorded", receipt["status"].GetString());
         Assert.Equal(400m, receipt["amountEgp"].GetDecimal());
+        // A plan payment has nothing refunded on it either, and the two figures are numbers all the same.
+        Assert.Equal(0m, receipt["refundedEgp"].GetDecimal());
+        Assert.Equal(400m, receipt["netPaidEgp"].GetDecimal());
         Assert.Equal("InstaPay", receipt["method"].GetString());
         Assert.Equal("Hala Samir", receipt["patientName"].GetString());
         // The plan and its installment, never the procedure or the tooth.

@@ -34,9 +34,11 @@ public sealed record PaymentReceiptDto(
     // Cash, InstaPay or wallet at the desk, or Online for a payment the provider took.
     string Method,
     IReadOnlyList<ReceiptLineDto> For,
-    // Only when something has been given back: what went back and what the clinic kept.
-    decimal? RefundedEgp,
-    decimal? NetPaidEgp,
+    // Always a figure, never null: what went back and what the clinic kept. A receipt with nothing given back says 0,
+    // so a screen that prints the field as it arrives prints a number instead of the word "null" (the owner's finding,
+    // 29 Dec 2026).
+    decimal RefundedEgp,
+    decimal NetPaidEgp,
     decimal? RemainingEgp,
     string DisclaimerAr,
     string DisclaimerEn);
@@ -130,7 +132,8 @@ public sealed class PaymentReceiptService(
             ?? payment.Appointment?.Patient?.FullName
             ?? await NameOfAsync(patientUserId, null, ct);
 
-        var refunded = payment.RefundedEgp > 0 ? payment.RefundedEgp : (decimal?)null;
+        // Nothing given back is 0, not a missing figure: the two columns are the same shape on every receipt.
+        var refunded = payment.RefundedEgp;
         return new PaymentReceiptDto(
             payment.Id,
             ShortId(payment.Id),
@@ -147,7 +150,7 @@ public sealed class PaymentReceiptService(
             payment.Method.ToString(),
             lines,
             refunded,
-            refunded is null ? null : payment.AmountEgp - payment.RefundedEgp,
+            payment.AmountEgp - refunded,
             await RemainingAsync(patientUserId, ct),
             DisclaimerAr,
             DisclaimerEn);
@@ -173,9 +176,10 @@ public sealed class PaymentReceiptService(
             payment.AmountEgp,
             payment.Method.ToString(),
             [PlanLine(plan.Title, payment.Installment!.SortOrder + 1)],
-            // A plan payment is cancelled with a reason, never refunded in part: there is no refunded figure to print.
-            null,
-            null,
+            // A plan payment is cancelled with a reason, never refunded in part, so nothing has gone back on it: the
+            // figure is 0 and the net paid is the whole amount, never a null the screen would print as "null".
+            0m,
+            payment.AmountEgp,
             await RemainingAsync(plan.PatientUserId, ct),
             DisclaimerAr,
             DisclaimerEn);
