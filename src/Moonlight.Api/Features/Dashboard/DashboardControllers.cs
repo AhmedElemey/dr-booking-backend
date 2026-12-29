@@ -112,14 +112,27 @@ public class DashboardDoctorsController(DoctorManagementService doctors) : Contr
 [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
 public class DashboardSlotsController(SlotService slots) : ControllerBase
 {
-    /// <summary>Slot calendar (<c>from</c>/<c>to</c> are clinic-local dates, at most 31 days). Reserved slots embed the appointment and patient.</summary>
+    /// <summary>
+    /// Slot calendar (<c>from</c>/<c>to</c> are clinic-local dates, at most 31 days). Reserved slots embed the appointment
+    /// and patient. The days the doctor is away inside the window come back in <c>X-Leave-Dates</c> (clinic-local
+    /// <c>yyyy-MM-dd</c>, comma separated, and absent when there are none): the desk may not read the leaves themselves,
+    /// and it still has to know which days to grey out. The reason is never sent.
+    /// </summary>
     [HttpGet]
     [ProducesResponseType(typeof(List<ManagedSlotDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
-    public Task<List<ManagedSlotDto>> List(Guid id, DateOnly? from, DateOnly? to, SlotStatus? status, CancellationToken ct) =>
-        slots.ListAsync(id, from, to, status, ct);
+    public async Task<List<ManagedSlotDto>> List(Guid id, DateOnly? from, DateOnly? to, SlotStatus? status, CancellationToken ct)
+    {
+        var (calendar, leaveDates) = await slots.ListAsync(id, from, to, status, ct);
+        if (leaveDates.Count > 0)
+        {
+            Response.Headers["X-Leave-Dates"] = string.Join(",", leaveDates.Select(d => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)));
+        }
 
-    /// <summary>Create one open slot. SLOT_OVERLAP when it overlaps another slot of the doctor.</summary>
+        return calendar;
+    }
+
+    /// <summary>Create one open slot. SLOT_OVERLAP when it overlaps another slot of the doctor, DOCTOR_ON_LEAVE on a day the doctor is away, CLINIC_CLOSED on a clinic holiday.</summary>
     [HttpPost]
     [ProducesResponseType(typeof(ManagedSlotDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]

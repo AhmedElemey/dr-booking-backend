@@ -30,13 +30,20 @@ public sealed class SlotService(
 
     private DateTime Now => clock.GetUtcNow().UtcDateTime;
 
-    public async Task<List<ManagedSlotDto>> ListAsync(Guid doctorId, DateOnly? from, DateOnly? to, SlotStatus? status, CancellationToken ct)
+    public async Task<(List<ManagedSlotDto> Slots, IReadOnlyList<DateOnly> LeaveDates)> ListAsync(Guid doctorId, DateOnly? from, DateOnly? to, SlotStatus? status, CancellationToken ct)
     {
         var doctor = await scope.RequireDoctorAsync(doctorId, ct);
         var zone = ClinicTime.FindZone(doctor.Clinic!.Timezone);
         var fromDate = from ?? ClinicTime.LocalDate(Now, zone);
         var toDate = to ?? fromDate.AddDays(6);
         RequireRange(fromDate, toDate, MaxCalendarDays);
+
+        // The days the doctor is away inside the same window: the desk may not read the leaves themselves (reception is
+        // refused there) and it still has to grey those days out, so the calendar answers with the dates. The dates only,
+        // never the reason, and nothing at all while the switch is off (the owner's decision, 29 Dec 2026).
+        var leaveDates = (await leaves.ActiveDatesAsync(doctor.ClinicId, doctor.Id, fromDate, toDate, ct))
+            .OrderBy(d => d)
+            .ToList();
 
         var (start, end) = ClinicTime.DayRangeUtc(fromDate, toDate, zone);
         var query = db.Slots.AsNoTracking().Where(s => s.DoctorId == doctorId && s.StartsAt >= start && s.StartsAt < end);
@@ -53,11 +60,12 @@ public sealed class SlotService(
 
         // F1: a reserved slot names the patient it holds, and the number only for a caller who may read it.
         var phoneVisible = await permissions.HasAsync(PermissionKeys.PatientsPhone, ct);
-        return slots.Select(x =>
+        var rows = slots.Select(x =>
         {
             appointments.TryGetValue(x.Id, out var appointment);
             return ToDto(x, zone, appointment, phoneVisible);
         }).ToList();
+        return (rows, leaveDates);
     }
 
     public async Task<ManagedSlotDto> CreateAsync(Guid doctorId, CreateSlotDto request, CancellationToken ct)
@@ -92,6 +100,17 @@ public sealed class SlotService(
                     ["date"] = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     ["holiday"] = holiday.NameEn,
                 });
+        }
+
+        // The doctor's own leave closes his calendar the same way a clinic holiday does, and for the same reason: a slot
+        // opened on a day he is away is a time nobody can take. The bulk helper and the templates already skip those
+        // days, so the single slot was the one door left open (the owner's decision, 29 Dec 2026). DoctorLeaveService
+        // answers nothing while the switch is off, so a clinic that never turned it on creates slots as it always did.
+        if ((await leaves.ActiveDatesAsync(doctor.ClinicId, doctor.Id, date, date, ct)).Contains(date))
+        {
+            throw new ApiException(
+                ErrorCodes.DoctorOnLeave,
+                extensions: new Dictionary<string, object?> { ["date"] = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) });
         }
 
         var slot = NewSlot(doctor, startsAt, endsAt);

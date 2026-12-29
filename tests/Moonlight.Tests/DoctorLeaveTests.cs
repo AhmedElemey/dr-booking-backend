@@ -14,6 +14,19 @@ public class DoctorLeaveTests(PostgresFixture db) : Phase2TestBase(db)
 {
     private string Leaves(Guid doctorId) => $"/api/v1/dashboard/doctors/{doctorId}/leaves";
 
+    private string Slots(Guid doctorId) => $"/api/v1/dashboard/doctors/{doctorId}/slots";
+
+    // One open slot at ten in the morning on a clinic day, in the shape the slot route takes.
+    private object SlotBody(DateOnly day, int hour = 10)
+    {
+        Assert.True(ClinicTime.TryLocalToUtc(day.ToDateTime(new TimeOnly(hour, 0)), Cairo, out var start));
+        return new
+        {
+            startsAt = start.ToString("yyyy-MM-ddTHH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
+            endsAt = start.AddMinutes(30).ToString("yyyy-MM-ddTHH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture),
+        };
+    }
+
     private Task<Resp> LeaveAsync(Session session, Guid doctorId, DateOnly from, DateOnly to, string? reason = "إجازة سنوية") =>
         session.PostAsync(Leaves(doctorId), new
         {
@@ -344,5 +357,73 @@ public class DoctorLeaveTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, response.StatusCode);
         Assert.Contains(response["days"].EnumerateArray(),
             d => d.GetProperty("date").GetString() == leaveDay.ToString("yyyy-MM-dd"));
+    }
+
+    // A single slot is a piece of the doctor's calendar, so the leave closes it the way a clinic holiday does: the bulk
+    // helper and the templates already skipped those days, and this was the one door left open (the owner's decision,
+    // 29 Dec 2026). The answer is DOCTOR_ON_LEAVE with the day, the same code the booking refuses with.
+    [Fact]
+    public async Task A_single_slot_cannot_be_opened_on_a_leave_day()
+    {
+        Enable(FeatureKeys.DoctorLeave);
+        var day = await DayAsync(3);
+        Assert.Equal(201, (await LeaveAsync(ClinicAdmin, Doctor.Id, day, day)).StatusCode);
+
+        var refused = await Staff.PostAsync(Slots(Doctor.Id), SlotBody(day));
+        Assert.Equal(409, refused.StatusCode);
+        Assert.Equal("DOCTOR_ON_LEAVE", refused.Code);
+        Assert.Equal(day.ToString("yyyy-MM-dd"), refused.Body.GetProperty("date").GetString());
+
+        // The day after is his again, so the refusal is the leave and not the whole calendar.
+        Assert.Equal(201, (await Staff.PostAsync(Slots(Doctor.Id), SlotBody(day.AddDays(1)))).StatusCode);
+    }
+
+    // With the switch off the leave means nothing at all, exactly as before the feature existed.
+    [Fact]
+    public async Task With_the_switch_off_a_single_slot_opens_on_a_leave_day()
+    {
+        Enable(FeatureKeys.DoctorLeave);
+        var day = await DayAsync(3);
+        Assert.Equal(201, (await LeaveAsync(ClinicAdmin, Doctor.Id, day, day)).StatusCode);
+
+        Disable(FeatureKeys.DoctorLeave);
+        Assert.Equal(201, (await Staff.PostAsync(Slots(Doctor.Id), SlotBody(day))).StatusCode);
+    }
+
+    // A cancelled leave keeps its row for the history and gives the day back: the slot opens again.
+    [Fact]
+    public async Task A_cancelled_leave_opens_the_day_for_a_single_slot_again()
+    {
+        Enable(FeatureKeys.DoctorLeave);
+        var day = await DayAsync(3);
+        var leaveId = (await LeaveAsync(ClinicAdmin, Doctor.Id, day, day)).Id;
+        Assert.Equal(409, (await Staff.PostAsync(Slots(Doctor.Id), SlotBody(day))).StatusCode);
+
+        Assert.Equal(200, (await ClinicAdmin.PostAsync($"{Leaves(Doctor.Id)}/{leaveId}/cancel", new { note = "رجع بدري" })).StatusCode);
+        Assert.Equal(201, (await Staff.PostAsync(Slots(Doctor.Id), SlotBody(day))).StatusCode);
+    }
+
+    // The desk may not read the leaves themselves (reception is refused there) and still has to grey those days out, so
+    // the slot calendar carries the dates in X-Leave-Dates: the dates only, never the reason (the owner's decision,
+    // 29 Dec 2026).
+    [Fact]
+    public async Task The_slot_calendar_carries_the_leave_dates_and_never_the_reason()
+    {
+        Enable(FeatureKeys.DoctorLeave);
+        var day = await DayAsync(3);
+        Assert.Equal(201, (await LeaveAsync(ClinicAdmin, Doctor.Id, day, day, "إجازة سنوية")).StatusCode);
+
+        var url = $"{Slots(Doctor.Id)}?from={day.AddDays(-1):yyyy-MM-dd}&to={day.AddDays(1):yyyy-MM-dd}";
+        var response = await Staff.Client.GetAsync(url);
+        Assert.Equal(200, (int)response.StatusCode);
+        var dates = response.Headers.TryGetValues("X-Leave-Dates", out var values) ? string.Join(",", values) : "";
+        Assert.Equal(day.ToString("yyyy-MM-dd"), dates);
+        Assert.DoesNotContain("إجازة سنوية", await response.Content.ReadAsStringAsync());
+
+        // With the switch off the calendar says nothing about leaves at all.
+        Disable(FeatureKeys.DoctorLeave);
+        var off = await Staff.Client.GetAsync(url);
+        Assert.Equal(200, (int)off.StatusCode);
+        Assert.False(off.Headers.Contains("X-Leave-Dates"));
     }
 }
