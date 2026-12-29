@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Moonlight.Api.Common;
 using Moonlight.Api.Domain;
 using Moonlight.Api.Features.Dashboard;
+using Moonlight.Api.Features.Flags;
 using Moonlight.Api.Infrastructure;
 
 namespace Moonlight.Api.Features.Payments;
@@ -50,7 +51,8 @@ public sealed record PaymentReceiptDto(
 public sealed class PaymentReceiptService(
     MoonlightDbContext db,
     DashboardScope scope,
-    PatientBalanceService balances)
+    PatientBalanceService balances,
+    FeatureService features)
 {
     public const string DisclaimerAr = "هذا إيصال دفع وليس فاتورة ضريبية.";
     public const string DisclaimerEn = "This is a payment receipt, not a tax invoice.";
@@ -68,6 +70,20 @@ public sealed class PaymentReceiptService(
             .Include(p => p.Appointment!).ThenInclude(a => a.FamilyMember)
             .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
             .FirstOrDefaultAsync(p => p.Id == paymentId, ct);
+
+        // A desk payment and a plan payment are separate tables, so the id is looked for in both before anything else
+        // answers: a payment outside the caller's scope is a 404 whatever the paymentReceipts switch says. Read from
+        // the attribute the switch answered 403 FEATURE_DISABLED first and told the caller the id exists, which is the
+        // one thing a scoped route never does (the owner's finding on the test build, 29 Dec 2026).
+        var planPayment = payment is null
+            ? await PlanPayments().AsNoTracking()
+                .Include(p => p.Installment!).ThenInclude(i => i.Plan)
+                .FirstOrDefaultAsync(p => p.Id == paymentId, ct) ?? throw ApiException.NotFound()
+            : null;
+
+        // The switch answers for the clinic that owns the row, which is the caller's own clinic once the row is in scope.
+        features.Require(FeatureKeys.PaymentReceipts, clinic.Id);
+
         if (payment is not null)
         {
             // A receipt is a paper that says money was taken, so only money that was: a pending, failed or cancelled
@@ -80,13 +96,9 @@ public sealed class PaymentReceiptService(
             return await DeskAsync(payment, clinic, zone, ct);
         }
 
-        var planPayment = await PlanPayments().AsNoTracking()
-            .Include(p => p.Installment!).ThenInclude(i => i.Plan)
-            .FirstOrDefaultAsync(p => p.Id == paymentId, ct) ?? throw ApiException.NotFound();
-
         // A plan payment is Recorded or Cancelled, and a cancelled one took nothing: the row stays for the history, and
         // it gets no receipt.
-        if (planPayment.Status is not PlanPaymentStatus.Recorded)
+        if (planPayment!.Status is not PlanPaymentStatus.Recorded)
         {
             throw new ApiException(ErrorCodes.ReceiptNotAvailable);
         }

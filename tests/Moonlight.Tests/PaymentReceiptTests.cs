@@ -318,4 +318,25 @@ public class PaymentReceiptTests(PostgresFixture db) : Phase2TestBase(db)
         var receipt = await Staff.GetAsync(Receipt(Guid.NewGuid()));
         Assert.Equal(404, receipt.StatusCode);
     }
+
+    // The scope answers before the switch: another clinic's payment is not found whatever this clinic's paymentReceipts
+    // switch says. Before this the switch was read from the attribute, so the answer was FEATURE_DISABLED and the
+    // payment id was confirmed to a clinic that may not read it (the owner's finding on the test build, 29 Dec 2026).
+    [Fact]
+    public async Task Another_clinics_payment_is_not_found_before_the_switch_is_asked()
+    {
+        var (_, paymentId, _) = await PaidVisitAsync();
+        var otherClinic = await World.NewClinicAsync("Another clinic");
+        var otherStaff = await World.LoginAsync(await World.NewStaffAsync(otherClinic));
+
+        // The switch is off for both clinics: the clinic that owns the payment is refused by the switch, and the other
+        // clinic is refused by the scope, on the very same payment id.
+        var own = await Staff.GetAsync(Receipt(paymentId));
+        Assert.Equal(403, own.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", own.Code);
+
+        var theirs = await otherStaff.GetAsync(Receipt(paymentId));
+        Assert.Equal(404, theirs.StatusCode);
+        Assert.Equal("NOT_FOUND", theirs.Code);
+    }
 }

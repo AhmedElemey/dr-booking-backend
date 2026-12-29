@@ -205,6 +205,31 @@ public class PartialRefundTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(0m, (await PaymentAsync(paymentId)).RefundedEgp);
     }
 
+    // The scope answers before the switch does. A clinic admin of another clinic, on this clinic's payment, is told the
+    // payment is not there whatever his own switches say; before this he was told FEATURE_DISABLED, which answered a
+    // question about a payment he may not read and told him the id exists (the owner's finding on the test build,
+    // 29 Dec 2026).
+    [Fact]
+    public async Task Another_clinics_payment_is_not_found_before_the_switch_is_asked()
+    {
+        var (appointmentId, paymentId, _) = await PaidVisitAsync();
+        var otherClinic = await World.NewClinicAsync("Another clinic");
+        var otherAdmin = await World.LoginAsync(await World.NewStaffAsync(otherClinic, isAdmin: true));
+
+        // The switch is off for both clinics: the clinic that owns the payment is refused by the switch, and the other
+        // clinic is refused by the scope, in the same breath and on the same payment id.
+        var own = await RefundAsync(paymentId, 50m, "خصم", appointmentId);
+        Assert.Equal(403, own.StatusCode);
+        Assert.Equal("FEATURE_DISABLED", own.Code);
+
+        var theirs = await RefundAsync(paymentId, 50m, "خصم", appointmentId, otherAdmin);
+        Assert.Equal(404, theirs.StatusCode);
+        Assert.Equal("NOT_FOUND", theirs.Code);
+
+        // Nothing was written down either way.
+        Assert.Equal(0m, (await PaymentAsync(paymentId)).RefundedEgp);
+    }
+
     [Fact]
     public async Task The_refund_lands_in_the_revenue_report_on_its_own_day_and_in_the_csv()
     {

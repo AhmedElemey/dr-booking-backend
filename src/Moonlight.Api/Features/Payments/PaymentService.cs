@@ -654,6 +654,11 @@ public sealed class PaymentService(
             .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
             .FirstOrDefaultAsync(p => p.Id == paymentId, ct) ?? throw ApiException.NotFound();
 
+        // The switch is read only once the payment is known to be in the caller's scope, so a payment of another clinic
+        // is a 404 whatever the caller's switches say. Read from the attribute it answered 403 FEATURE_DISABLED first,
+        // before the scope was ever looked at (the owner's finding on the test build, 29 Dec 2026).
+        features.Require(FeatureKeys.PartialRefund, payment.ClinicId);
+
         // Only money the desk wrote down: the provider's money is refunded through the provider, whole.
         if (payment.Method == PaymentMethod.Online)
         {

@@ -125,11 +125,11 @@ public class DashboardPaymentsController(PaymentService payments, PatientBalance
     /// came in, what it was for, and - when part of it has gone back - the refunded figure and the net paid. The id is a
     /// desk payment or a treatment-plan payment, and the answer says which. The remaining line is the patient's balance as
     /// this caller already sees it on the payments screen, and is left out when that screen does not show them the patient.
-    /// 404 for a payment outside the caller's scope, 403 FEATURE_DISABLED while the paymentReceipts switch is off.
+    /// 404 for a payment outside the caller's scope, and only then 403 FEATURE_DISABLED while the paymentReceipts switch
+    /// is off: the scope is checked first, so a payment of another clinic is never a switch answer.
     /// </summary>
     [HttpGet("payments/{id:guid}/receipt")]
     [RequirePermission(PermissionKeys.PaymentsView)]
-    [RequireFeature(FeatureKeys.PaymentReceipts)]
     [ProducesResponseType(typeof(PaymentReceiptDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status404NotFound)]
@@ -200,10 +200,10 @@ public class DashboardPaymentsController(PaymentService payments, PatientBalance
     /// for a doctor). The payment stays Paid until everything has been given back. 400 when the amount is zero or negative
     /// or the reason is empty; 409 REFUND_EXCEEDS_PAID when the amount is more than is left on the payment or more than
     /// was paid for the visit; 409 INVALID_TRANSITION when the payment is not Paid; 403 FEATURE_DISABLED while the switch
-    /// is off. Answers the payment with refundedEgp and remainingEgp.
+    /// is off, which is read only after the payment is found in the caller's scope. Answers the payment with refundedEgp
+    /// and remainingEgp.
     /// </summary>
     [HttpPost("payments/{id:guid}/partial-refund")]
-    [RequireFeature(FeatureKeys.PartialRefund)]
     [ProducesResponseType(typeof(DashboardPaymentDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status403Forbidden)]
