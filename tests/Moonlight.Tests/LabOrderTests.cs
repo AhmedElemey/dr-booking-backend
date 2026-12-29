@@ -197,4 +197,27 @@ public class LabOrderTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, fitted.StatusCode);
         Assert.Equal("Fitted", fitted["status"].GetString());
     }
+
+    // The doctor on an order is a doctor of this clinic (the owner's decision, 29 Dec 2026): another clinic's doctor is a
+    // 404 on the way in and on the way out, never an order that carries a stranger's name.
+    [Fact]
+    public async Task An_order_cannot_name_a_doctor_of_another_clinic()
+    {
+        Enable(FeatureKeys.LabOrders);
+        var (patientUserId, _) = await SeenPatientAsync();
+        var otherClinic = await World.NewClinicAsync("Other clinic");
+        var stranger = await World.NewDoctorAsync(otherClinic, "Dr Stranger");
+
+        var refused = await Staff.PostAsync(Route, new { patientUserId, doctorId = stranger.Id, workType = "Crown" });
+        Assert.Equal(404, refused.StatusCode);
+        Assert.Equal("NOT_FOUND", refused.Code);
+
+        // This clinic's own doctor is accepted, and the order cannot then be moved to the stranger.
+        var created = await Staff.PostAsync(Route, new { patientUserId, doctorId = Doctor.Id, workType = "Crown" });
+        Assert.Equal(201, created.StatusCode);
+        var moved = await Staff.PutAsync($"{Route}/{created.Id}", new { patientUserId, doctorId = stranger.Id, workType = "Crown" });
+        Assert.Equal(404, moved.StatusCode);
+        Assert.Equal("NOT_FOUND", moved.Code);
+        Assert.Equal((Guid?)Doctor.Id, await World.WithDbAsync(d => d.LabOrders.AsNoTracking().Where(o => o.Id == created.Id).Select(o => o.DoctorId).FirstAsync()));
+    }
 }

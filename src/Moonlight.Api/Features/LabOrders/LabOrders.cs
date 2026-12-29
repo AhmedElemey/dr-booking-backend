@@ -122,6 +122,14 @@ public sealed class LabOrderService(
             throw ApiException.NotFound();
         }
 
+        // The doctor on the order is a doctor of this clinic: another clinic's doctor is a 404, the answer every scoped
+        // route gives a row that is not the caller's, and never an order that carries a stranger's name. The check is the
+        // clinic's list, not the caller's own: a doctor may write an order that names a colleague.
+        if (request.DoctorId is { } doctorId && !await db.Doctors.AnyAsync(d => d.Id == doctorId && d.ClinicId == scope.ClinicId, ct))
+        {
+            throw ApiException.NotFound();
+        }
+
         db.LabOrders.Add(order);
         await db.SaveChangesAsync(ct);
         return await LoadAsync(order.Id, ct);
@@ -130,6 +138,11 @@ public sealed class LabOrderService(
     public async Task<LabOrderDto> UpdateAsync(Guid id, SaveLabOrderDto request, CancellationToken ct)
     {
         var order = await FindAsync(id, ct);
+        // The same rule as writing one: the doctor the order is moved to has to be a doctor of this clinic.
+        if (request.DoctorId is { } doctorId && !await db.Doctors.AnyAsync(d => d.Id == doctorId && d.ClinicId == scope.ClinicId, ct))
+        {
+            throw ApiException.NotFound();
+        }
         order.FamilyMemberId = request.FamilyMemberId;
         order.DoctorId = request.DoctorId;
         order.AppointmentId = request.AppointmentId;

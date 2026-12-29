@@ -5,8 +5,8 @@ namespace Moonlight.Tests;
 
 // Ahmed, Dec 19, 2026, after the permissions merge: the lab's work and the shelf go on the clinic's matrix too, and the
 // money they write stays with the expenses key. Today's rules are the default, so a clinic that never opens the
-// permissions screen keeps what it had: everyone in the clinic sees the lab and the stock, and only the admin records
-// what either of them cost.
+// permissions screen keeps what it had: reception sees the lab and the stock, the doctor sees the lab only (the owner's
+// decision, 29 Dec 2026), and only the admin records what either of them cost.
 public class LabInventoryPermissionTests(PostgresFixture db) : Phase2TestBase(db)
 {
     private const string Lab = "/api/v1/dashboard/lab-orders";
@@ -62,6 +62,29 @@ public class LabInventoryPermissionTests(PostgresFixture db) : Phase2TestBase(db
         // The admin holds them whatever the matrix says: the floor is today's admin rights.
         Assert.Equal(200, (await ClinicAdmin.GetAsync(Lab)).StatusCode);
         Assert.Equal(200, (await ClinicAdmin.GetAsync(Items)).StatusCode);
+    }
+
+    // A doctor's work is the lab, not the shelf (the owner's decision, 29 Dec 2026). The lab orders stay open to him and
+    // the stock answers 403, because the doctor's role no longer carries inventory.view or inventory.edit.
+    [Fact]
+    public async Task A_doctor_has_the_lab_and_not_the_stock()
+    {
+        Enable(FeatureKeys.LabOrders, FeatureKeys.Inventory, FeatureKeys.CustomPermissions);
+        var patientUserId = await SeenPatientAsync();
+
+        // His own work: he reads the lab and writes an order for himself.
+        Assert.Equal(200, (await DoctorSession.GetAsync(Lab)).StatusCode);
+        Assert.Equal(201, (await DoctorSession.PostAsync(Lab, new { patientUserId, doctorId = Doctor.Id, workType = "Crown" })).StatusCode);
+
+        // The shelf is not his: reading it, adding an item and moving stock are all refused by the permission, not by the
+        // switch.
+        Assert.Equal(403, (await DoctorSession.GetAsync(Items)).StatusCode);
+        Assert.Equal(403, (await DoctorSession.PostAsync(Items, new { name = "Composite", unit = "box", quantity = 1m, minQuantity = 0m })).StatusCode);
+        Assert.Equal(403, (await DoctorSession.PostAsync($"{Items}/{Guid.NewGuid()}/movements", new { kind = "In", quantity = 1 })).StatusCode);
+
+        // The clinic admin still holds both, and reception still holds the stock: the change is the doctor's own list.
+        Assert.Equal(200, (await ClinicAdmin.GetAsync(Items)).StatusCode);
+        Assert.Equal(200, (await Staff.GetAsync(Items)).StatusCode);
     }
 
     // The money: an order's cost and a purchase both write an expense, so both ask expenses.edit. Reception never held
