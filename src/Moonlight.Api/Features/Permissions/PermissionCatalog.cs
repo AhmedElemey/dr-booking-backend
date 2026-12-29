@@ -112,16 +112,18 @@ public static class PermissionCatalog
             "فتح قائمة أسعار الإجراءات.", "Open the procedure price list.", true, true),
         new(PermissionKeys.ProceduresEdit, "procedures", "تعديل أسعار الإجراءات", "Edit procedure prices",
             "إضافة إجراء وتعديل سعره وتعطيله.", "Add a procedure, change its price and switch it off.", false, false),
-        // The lab's work and the shelf are the clinic's own records, open to everyone in it today, so both roles keep
-        // them by default. Their money (recording an order's cost, a purchase) stays with expenses.edit below.
+        // The lab's work is the doctor's own, and the shelf is the clinic's stock, so the defaults split them: a doctor
+        // writes and follows his lab orders, and the stock is reception's. The money of either (recording an order's
+        // cost, a purchase) stays with expenses.edit below. (The owner's decision, 29 Dec 2026: a doctor has lab orders
+        // and no stock.)
         new(PermissionKeys.LabView, "lab", "عرض طلبات المعمل", "View lab orders",
             "فتح طلبات المعامل وحالة كل طلب.", "Open the lab orders and where each one stands.", true, true),
         new(PermissionKeys.LabEdit, "lab", "إدارة طلبات المعمل", "Manage lab orders",
             "كتابة طلب معمل وتعديله وتغيير حالته.", "Write a lab order, change it and move it along.", true, true),
         new(PermissionKeys.InventoryView, "inventory", "عرض المخزون", "View the stock",
-            "فتح المخزون وحركته.", "Open the stock and its movements.", true, true),
+            "فتح المخزون وحركته.", "Open the stock and its movements.", false, true),
         new(PermissionKeys.InventoryEdit, "inventory", "إدارة المخزون", "Manage the stock",
-            "إضافة صنف وتعديله والصرف منه وتسجيل حركة.", "Add an item, change it, take from it and record a movement.", true, true),
+            "إضافة صنف وتعديله والصرف منه وتسجيل حركة.", "Add an item, change it, take from it and record a movement.", false, true),
         // Closing the day's cash box. Nobody holds it by default: the owner hands it to whoever counts the drawer, so a
         // receptionist can close a day without being made the clinic admin (Ahmed, Dec 22, 2026).
         new(PermissionKeys.FinanceCashClose, "finance", "إغلاق صندوق اليوم", "Close the cash box",

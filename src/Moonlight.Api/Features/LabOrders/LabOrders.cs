@@ -102,7 +102,6 @@ public sealed class LabOrderService(
             ClinicId = scope.ClinicId,
             PatientUserId = request.PatientUserId,
             FamilyMemberId = request.FamilyMemberId,
-            DoctorId = request.DoctorId,
             AppointmentId = request.AppointmentId,
             Tooth = request.Tooth,
             WorkType = "",
@@ -122,6 +121,15 @@ public sealed class LabOrderService(
             throw ApiException.NotFound();
         }
 
+        // The doctor on the order is a doctor of this clinic: another clinic's doctor is a 404, the answer every scoped
+        // route gives a row that is not the caller's, and never an order that carries a stranger's name.
+        if (request.DoctorId is { } doctorId && !await db.Doctors.AnyAsync(d => d.Id == doctorId && d.ClinicId == scope.ClinicId, ct))
+        {
+            throw ApiException.NotFound();
+        }
+
+        order.DoctorId = OwnDoctorOrNamed(request.DoctorId);
+
         db.LabOrders.Add(order);
         await db.SaveChangesAsync(ct);
         return await LoadAsync(order.Id, ct);
@@ -130,8 +138,15 @@ public sealed class LabOrderService(
     public async Task<LabOrderDto> UpdateAsync(Guid id, SaveLabOrderDto request, CancellationToken ct)
     {
         var order = await FindAsync(id, ct);
+        // The same rules as writing one: the doctor the order is moved to has to be a doctor of this clinic, and a doctor
+        // moves an order to nobody but himself.
+        if (request.DoctorId is { } doctorId && !await db.Doctors.AnyAsync(d => d.Id == doctorId && d.ClinicId == scope.ClinicId, ct))
+        {
+            throw ApiException.NotFound();
+        }
+
+        order.DoctorId = OwnDoctorOrNamed(request.DoctorId);
         order.FamilyMemberId = request.FamilyMemberId;
-        order.DoctorId = request.DoctorId;
         order.AppointmentId = request.AppointmentId;
         order.Tooth = request.Tooth;
         order.LabName = request.LabName;
@@ -247,6 +262,26 @@ public sealed class LabOrderService(
         };
         db.ClinicExpenseCategories.Add(created);
         return created;
+    }
+
+    // A non-admin doctor's order is always his own: an empty doctorId becomes his, on create and on update, so an update
+    // never clears his name, and another doctor's id is refused by the role (403), never confused with the 404 another
+    // clinic's doctor gets from the scope check. The desk and the clinic admin keep naming any doctor of the clinic
+    // (the owner's decision, 29 Dec 2026).
+    private Guid? OwnDoctorOrNamed(Guid? named)
+    {
+        if (!scope.IsDoctor || scope.IsClinicAdmin)
+        {
+            return named;
+        }
+
+        var own = current.DoctorId ?? throw new ApiException(ErrorCodes.Forbidden);
+        if (named is { } other && other != own)
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
+
+        return own;
     }
 
     private async Task<LabOrder> FindAsync(Guid id, CancellationToken ct)

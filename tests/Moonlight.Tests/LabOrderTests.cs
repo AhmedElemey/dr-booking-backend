@@ -197,4 +197,73 @@ public class LabOrderTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(200, fitted.StatusCode);
         Assert.Equal("Fitted", fitted["status"].GetString());
     }
+
+    // A doctor writes a lab order in his own name only, and the clinic admin writes one for any doctor of the clinic (the
+    // owner's decision, 29 Dec 2026): a colleague is refused by the role, and the order cannot be moved to him either.
+    [Fact]
+    public async Task A_doctor_writes_a_lab_order_in_his_own_name_only()
+    {
+        Enable(FeatureKeys.LabOrders);
+        var (patientUserId, _) = await SeenPatientAsync();
+        var colleague = await World.NewDoctorAsync(Clinic, "Dr Colleague");
+
+        // His own name: written.
+        var mine = await DoctorSession.PostAsync(Route, new { patientUserId, doctorId = Doctor.Id, workType = "Crown" });
+        Assert.Equal(201, mine.StatusCode);
+
+        // A colleague of the same clinic: refused by the role.
+        var refused = await DoctorSession.PostAsync(Route, new { patientUserId, doctorId = colleague.Id, workType = "Crown" });
+        Assert.Equal(403, refused.StatusCode);
+        Assert.Equal("FORBIDDEN", refused.Code);
+
+        // Nor can he move his own order onto the colleague.
+        var moved = await DoctorSession.PutAsync($"{Route}/{mine.Id}", new { patientUserId, doctorId = colleague.Id, workType = "Crown" });
+        Assert.Equal(403, moved.StatusCode);
+        Assert.Equal((Guid?)Doctor.Id, await World.WithDbAsync(d => d.LabOrders.AsNoTracking().Where(o => o.Id == mine.Id).Select(o => o.DoctorId).FirstAsync()));
+
+        // The clinic admin writes one for either doctor.
+        Assert.Equal(201, (await ClinicAdmin.PostAsync(Route, new { patientUserId, doctorId = colleague.Id, workType = "Bridge" })).StatusCode);
+        Assert.Equal(201, (await ClinicAdmin.PostAsync(Route, new { patientUserId, doctorId = Doctor.Id, workType = "Bridge" })).StatusCode);
+    }
+
+    // An order with no doctor named is the doctor's own, on create and on update: the dashboard form has no doctor field
+    // for him, and an update must never clear his name (Claude's review of 8a65bab, 29 Dec 2026).
+    [Fact]
+    public async Task A_doctor_who_names_no_doctor_gets_himself_on_create_and_on_update()
+    {
+        Enable(FeatureKeys.LabOrders);
+        var (patientUserId, _) = await SeenPatientAsync();
+
+        var created = await DoctorSession.PostAsync(Route, new { patientUserId, workType = "Crown" });
+        Assert.Equal(201, created.StatusCode);
+        Assert.Equal(Doctor.Id, created["doctorId"].GetGuid());
+
+        var updated = await DoctorSession.PutAsync($"{Route}/{created.Id}", new { patientUserId, workType = "Zirconia crown" });
+        Assert.Equal(200, updated.StatusCode);
+        Assert.Equal(Doctor.Id, updated["doctorId"].GetGuid());
+        Assert.Equal((Guid?)Doctor.Id, await World.WithDbAsync(d => d.LabOrders.AsNoTracking().Where(o => o.Id == created.Id).Select(o => o.DoctorId).FirstAsync()));
+    }
+
+    // The doctor on an order is a doctor of this clinic (the owner's decision, 29 Dec 2026): another clinic's doctor is a
+    // 404 on the way in and on the way out, never an order that carries a stranger's name.
+    [Fact]
+    public async Task An_order_cannot_name_a_doctor_of_another_clinic()
+    {
+        Enable(FeatureKeys.LabOrders);
+        var (patientUserId, _) = await SeenPatientAsync();
+        var otherClinic = await World.NewClinicAsync("Other clinic");
+        var stranger = await World.NewDoctorAsync(otherClinic, "Dr Stranger");
+
+        var refused = await Staff.PostAsync(Route, new { patientUserId, doctorId = stranger.Id, workType = "Crown" });
+        Assert.Equal(404, refused.StatusCode);
+        Assert.Equal("NOT_FOUND", refused.Code);
+
+        // This clinic's own doctor is accepted, and the order cannot then be moved to the stranger.
+        var created = await Staff.PostAsync(Route, new { patientUserId, doctorId = Doctor.Id, workType = "Crown" });
+        Assert.Equal(201, created.StatusCode);
+        var moved = await Staff.PutAsync($"{Route}/{created.Id}", new { patientUserId, doctorId = stranger.Id, workType = "Crown" });
+        Assert.Equal(404, moved.StatusCode);
+        Assert.Equal("NOT_FOUND", moved.Code);
+        Assert.Equal((Guid?)Doctor.Id, await World.WithDbAsync(d => d.LabOrders.AsNoTracking().Where(o => o.Id == created.Id).Select(o => o.DoctorId).FirstAsync()));
+    }
 }

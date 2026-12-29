@@ -1280,6 +1280,13 @@ public class DashboardIsolationTests(PostgresFixture db) : IClassFixture<Postgre
         "POST /api/v1/dashboard/finance/cash-close",
         "GET /api/v1/dashboard/finance/cash-close/history",
         "POST /api/v1/dashboard/finance/cash-close/{id}/reopen",
+        // The stock is the clinic's, not the doctor's (the owner's decision, 29 Dec 2026): the doctor's role carries the
+        // lab and no inventory key, so every stock route is refused by the permission before the clinic check runs.
+        "GET /api/v1/dashboard/inventory/items",
+        "POST /api/v1/dashboard/inventory/items",
+        "PUT /api/v1/dashboard/inventory/items/{id}",
+        "POST /api/v1/dashboard/inventory/items/{id}/movements",
+        "GET /api/v1/dashboard/inventory/items/{id}/movements",
         "GET /api/v1/dashboard/permissions",
         "GET /api/v1/dashboard/reports/revenue",
         "GET /api/v1/dashboard/patients/{userId}/access-log",
