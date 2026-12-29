@@ -123,12 +123,13 @@ public sealed class LabOrderService(
         }
 
         // The doctor on the order is a doctor of this clinic: another clinic's doctor is a 404, the answer every scoped
-        // route gives a row that is not the caller's, and never an order that carries a stranger's name. The check is the
-        // clinic's list, not the caller's own: a doctor may write an order that names a colleague.
+        // route gives a row that is not the caller's, and never an order that carries a stranger's name.
         if (request.DoctorId is { } doctorId && !await db.Doctors.AnyAsync(d => d.Id == doctorId && d.ClinicId == scope.ClinicId, ct))
         {
             throw ApiException.NotFound();
         }
+
+        RequireOwnName(request.DoctorId);
 
         db.LabOrders.Add(order);
         await db.SaveChangesAsync(ct);
@@ -138,11 +139,14 @@ public sealed class LabOrderService(
     public async Task<LabOrderDto> UpdateAsync(Guid id, SaveLabOrderDto request, CancellationToken ct)
     {
         var order = await FindAsync(id, ct);
-        // The same rule as writing one: the doctor the order is moved to has to be a doctor of this clinic.
+        // The same rules as writing one: the doctor the order is moved to has to be a doctor of this clinic, and a doctor
+        // moves an order to nobody but himself.
         if (request.DoctorId is { } doctorId && !await db.Doctors.AnyAsync(d => d.Id == doctorId && d.ClinicId == scope.ClinicId, ct))
         {
             throw ApiException.NotFound();
         }
+
+        RequireOwnName(request.DoctorId);
         order.FamilyMemberId = request.FamilyMemberId;
         order.DoctorId = request.DoctorId;
         order.AppointmentId = request.AppointmentId;
@@ -260,6 +264,17 @@ public sealed class LabOrderService(
         };
         db.ClinicExpenseCategories.Add(created);
         return created;
+    }
+
+    // A doctor writes a lab order in his own name only; the clinic admin writes one for any doctor of the clinic (the
+    // owner's decision, 29 Dec 2026). A colleague of the same clinic is refused by the role and not by the scope, so it is
+    // a 403 rather than the 404 another clinic's doctor gets.
+    private void RequireOwnName(Guid? named)
+    {
+        if (named is { } doctorId && scope.IsDoctor && !scope.IsClinicAdmin && doctorId != current.DoctorId)
+        {
+            throw new ApiException(ErrorCodes.Forbidden);
+        }
     }
 
     private async Task<LabOrder> FindAsync(Guid id, CancellationToken ct)
