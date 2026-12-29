@@ -225,7 +225,29 @@ public sealed class PaymentReceiptService(
     }
 
     private static ReceiptLineDto VisitLine(DateOnly day) =>
-        new($"زيارة يوم {day:yyyy-MM-dd}", $"visit on {day:yyyy-MM-dd}");
+        new($"زيارة يوم {ReadableDate(day, arabic: true)}", $"visit on {ReadableDate(day, arabic: false)}");
+
+    // A receipt is read by a person at the desk, so the day is written the way the rest of the screen writes it, never as
+    // an ISO stamp: "29 Dec 2026" and «29 ديسمبر 2026». The month names are held here rather than taken from the machine's
+    // culture, because the printed receipt must read the same on every host (F5, 29 Dec 2026).
+    private static readonly string[] MonthNamesAr =
+    [
+        "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+        "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+    ];
+
+    private static readonly string[] MonthNamesEn =
+    [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+
+    internal static string ReadableDate(DateOnly day, bool arabic)
+    {
+        var months = arabic ? MonthNamesAr : MonthNamesEn;
+        // Latin digits on both lines: the receipt's amounts, its short id and its dates read the same way.
+        return $"{day.Day} {months[day.Month - 1]} {day.Year}";
+    }
 
     // The installment as the plan screen numbers it: the stored order is counted from zero, the receipt from one.
     private static ReceiptLineDto PlanLine(string title, int installment) =>
