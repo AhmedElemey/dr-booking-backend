@@ -632,6 +632,21 @@ public sealed class PaymentService(
     /// </summary>
     public async Task<DashboardPaymentDto> PartialRefundAsync(Guid paymentId, PartialRefundRequestDto request, CancellationToken ct)
     {
+        // Two refunds of the same payment at the same moment must not both read the same remainder and give it back
+        // twice, so the payment's row is locked for the length of this transaction and the second call waits its turn:
+        // it then reads what the first one left and is refused if there is nothing left (Ahmed, Dec 21, 2026).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM payments WHERE id = {0} FOR UPDATE", [paymentId], ct);
+
+        // The payment is looked up before the admin check, the same order the whole refund uses: a payment outside the
+        // caller's scope is a 404 and never confirms it exists, and only a payment the caller may see can answer 403 for
+        // the role. Checking the role first made the same doctor get 403 from the partial refund and 404 from the whole
+        // refund on the same payment (the owner's finding on the test build, 29 Dec 2026).
+        var payment = await VisiblePayments()
+            .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
+            .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
+            .FirstOrDefaultAsync(p => p.Id == paymentId, ct) ?? throw ApiException.NotFound();
+
         // A partial refund is the clinic admin's own decision, not a permission the owner hands out: the money stays in
         // the books as a paid visit that gave some of it back.
         await scope.RequireClinicAdminAsync(ct);
@@ -642,17 +657,6 @@ public sealed class PaymentService(
             .ThrowIfAny();
         var amount = request.AmountEgp!.Value;
         var reason = request.Reason!.Trim();
-
-        // Two refunds of the same payment at the same moment must not both read the same remainder and give it back
-        // twice, so the payment's row is locked for the length of this transaction and the second call waits its turn:
-        // it then reads what the first one left and is refused if there is nothing left (Ahmed, Dec 21, 2026).
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlRawAsync("SELECT 1 FROM payments WHERE id = {0} FOR UPDATE", [paymentId], ct);
-
-        var payment = await VisiblePayments()
-            .Include(p => p.Appointment!).ThenInclude(a => a.Slot!).ThenInclude(s => s.Doctor)
-            .Include(p => p.Appointment!).ThenInclude(a => a.Patient)
-            .FirstOrDefaultAsync(p => p.Id == paymentId, ct) ?? throw ApiException.NotFound();
 
         // Only money the desk wrote down: the provider's money is refunded through the provider, whole.
         if (payment.Method == PaymentMethod.Online)

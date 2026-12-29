@@ -282,6 +282,49 @@ public class PartialRefundTests(PostgresFixture db) : Phase2TestBase(db)
         Assert.Equal(PaymentStatus.Paid, payment.Status);
     }
 
+    // The two refund endpoints answer the same question the same way: a payment outside the doctor's scope is a 404 from
+    // both, and one inside his scope that he may not refund is a 403 from both. Before this, the partial refund checked
+    // the admin role first and answered 403 where the whole refund answered 404 for the very same payment (the owner's
+    // finding on the test build, 29 Dec 2026).
+    [Fact]
+    public async Task The_two_refund_endpoints_answer_a_doctor_the_same_way()
+    {
+        // The doctor's own visit, paid at the desk: inside his scope, but a refund is the clinic admin's decision.
+        var (_, ownPaymentId, _) = await PaidVisitAsync();
+
+        var ownPartial = await DoctorSession.PostAsync($"{Payments}/{ownPaymentId}/partial-refund", new { amountEgp = 50m, reason = "خصم متأخر" });
+        Assert.Equal(403, ownPartial.StatusCode);
+        Assert.Equal("FORBIDDEN", ownPartial.Code);
+        var ownWhole = await DoctorSession.PostAsync($"{Payments}/{ownPaymentId}/refund", new { reason = "خصم متأخر" });
+        Assert.Equal(403, ownWhole.StatusCode);
+        Assert.Equal("FORBIDDEN", ownWhole.Code);
+
+        // Another doctor's visit in the same clinic: outside his scope, so neither endpoint may confirm it exists.
+        var otherDoctor = await World.NewDoctorAsync(Clinic, "Dr Other");
+        var otherPatient = await World.NewPatientAsync();
+        var otherSlot = await World.NewSlotAsync(otherDoctor, TimeSpan.FromHours(2));
+        var otherBooked = await otherPatient.PostAsync("/api/v1/appointments", new { slotId = otherSlot.Id, serviceId = Service.Id });
+        Assert.Equal(201, otherBooked.StatusCode);
+        Factory.Clock.Advance(TimeSpan.FromHours(3));
+        Assert.Equal(200, (await Staff.PostAsync($"{Dash(otherBooked.Id)}/complete")).StatusCode);
+        Assert.Equal(200, (await Staff.PostAsync($"{Dash(otherBooked.Id)}/mark-paid")).StatusCode);
+        var foreignPaymentId = await World.WithDbAsync(d => d.Payments.AsNoTracking()
+            .Where(p => p.AppointmentId == otherBooked.Id && p.Status == PaymentStatus.Paid)
+            .Select(p => p.Id)
+            .FirstAsync());
+
+        var foreignPartial = await DoctorSession.PostAsync($"{Payments}/{foreignPaymentId}/partial-refund", new { amountEgp = 50m, reason = "خصم متأخر" });
+        Assert.Equal(404, foreignPartial.StatusCode);
+        Assert.Equal("NOT_FOUND", foreignPartial.Code);
+        var foreignWhole = await DoctorSession.PostAsync($"{Payments}/{foreignPaymentId}/refund", new { reason = "خصم متأخر" });
+        Assert.Equal(404, foreignWhole.StatusCode);
+        Assert.Equal("NOT_FOUND", foreignWhole.Code);
+
+        // Nothing moved on either payment.
+        Assert.Equal(PaymentStatus.Paid, (await PaymentAsync(ownPaymentId)).Status);
+        Assert.Equal(PaymentStatus.Paid, (await PaymentAsync(foreignPaymentId)).Status);
+    }
+
     private static JsonElement Row(Resp response, Guid userId)
     {
         foreach (var row in response.Body.EnumerateArray())
