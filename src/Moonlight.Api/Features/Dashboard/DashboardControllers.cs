@@ -123,13 +123,13 @@ public class DashboardSlotsController(SlotService slots) : ControllerBase
     [ProducesResponseType(typeof(ApiProblem), StatusCodes.Status400BadRequest)]
     public async Task<List<ManagedSlotDto>> List(Guid id, DateOnly? from, DateOnly? to, SlotStatus? status, CancellationToken ct)
     {
-        var (slots, leaveDates) = await slots.ListAsync(id, from, to, status, ct);
+        var (calendar, leaveDates) = await slots.ListAsync(id, from, to, status, ct);
         if (leaveDates.Count > 0)
         {
             Response.Headers["X-Leave-Dates"] = string.Join(",", leaveDates.Select(d => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)));
         }
 
-        return slots;
+        return calendar;
     }
 
     /// <summary>Create one open slot. SLOT_OVERLAP when it overlaps another slot of the doctor, DOCTOR_ON_LEAVE on a day the doctor is away, CLINIC_CLOSED on a clinic holiday.</summary>
