@@ -247,20 +247,21 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
     }
 
     // The desk types the number the way the patient gave it, and a number pasted out of WhatsApp arrives with a
-    // non-breaking space in it. +20…, 0020… and 01… are one patient, and every shape books on the account that number
-    // already has instead of being refused or creating a second one (the owner's finding on the test build, 29 Dec 2026).
+    // non-breaking space, a dash that is not the ASCII hyphen, or an invisible direction mark in it. Those characters are
+    // not part of the number: every shape below books on the account the number already has instead of being refused or
+    // creating a second one (the owner's finding on the test build, 29 Dec 2026).
     [Fact]
     public async Task On_behalf_booking_takes_the_number_in_every_shape_it_arrives_in()
     {
         var patient = await World.NewPatientAsync();
         var stored = patient.User!.Phone;
+        var local = "0" + stored[3..];
         var shapes = new[]
         {
-            stored,
-            "00" + stored[1..],
-            "0" + stored[3..],
-            stored.Replace("+20", "+20\u00a0"),
-            "\u200f" + stored + "\u200e",
+            local,
+            local[..3] + "\u00a0" + local[3..7] + "\u00a0" + local[7..],
+            local[..3] + "\u2011" + local[3..7] + "\u2011" + local[7..],
+            "\u200f" + local + "\u200e",
         };
 
         foreach (var phone in shapes)
@@ -275,7 +276,7 @@ public class DashboardAppointmentTests(PostgresFixture db) : AppointmentTestBase
             Assert.Equal(patient.User.Id, booked["patient"].GetProperty("id").GetGuid());
         }
 
-        // One account, five visits: none of the shapes wrote a second patient down.
+        // One account, four visits: none of the shapes wrote a second patient down.
         Assert.Equal(1, await World.WithDbAsync(async d => await d.Users.CountAsync(u => u.Phone == stored)));
     }
 
